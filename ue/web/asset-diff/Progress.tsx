@@ -103,9 +103,12 @@ export function DiffLoading({
         )}
         <span className={cn('ue:text-footnote', ueBusy ? 'ue:text-warning' : 'ue:text-subtle')}>
           {ueBusy
-            ? t('UE 已经 {n} 秒没读完：可能在 PIE、加载或编译着色器，忙完会接着读；一直不动可以取消后到「UE 插件」做连接诊断', {
-                n: runSec,
-              })
+            ? t(
+                'UE 已经 {n} 秒没读完：可能在 PIE、加载或编译着色器，忙完会接着读；一直不动可以取消后到「UE 插件」做连接诊断',
+                {
+                  n: runSec,
+                },
+              )
             : t('读过的版本按文件内容记在数据目录，再看不用重读')}
         </span>
       </div>

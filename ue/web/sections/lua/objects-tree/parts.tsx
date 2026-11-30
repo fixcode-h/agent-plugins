@@ -9,7 +9,15 @@ import type { ObjState } from './tree-model.ts'
  */
 export type ShownState = ObjState | 'destroyed'
 
-const STATES: Record<ShownState, { dot: 'ok' | 'muted' | 'warn' | 'danger'; tone: 'ok' | 'muted' | 'warn' | 'danger'; label: () => string; hint: () => string }> = {
+const STATES: Record<
+  ShownState,
+  {
+    dot: 'ok' | 'muted' | 'warn' | 'danger'
+    tone: 'ok' | 'muted' | 'warn' | 'danger'
+    label: () => string
+    hint: () => string
+  }
+> = {
   alive: { dot: 'ok', tone: 'ok', label: () => t('活着'), hint: () => t('UObject 有效，实例表能读能调') },
   garbage: {
     dot: 'muted',
@@ -56,7 +64,11 @@ export function StateLegend() {
   return (
     <div className={cn('ue:flex ue:flex-wrap ue:gap-x-3 ue:gap-y-1 ue:border-t ue:border-line ue:px-3 ue:py-1.5')}>
       {(Object.keys(STATES) as ShownState[]).map((k) => (
-        <span key={k} title={STATES[k].hint()} className="ue:flex ue:items-center ue:gap-1 ue:text-caption ue:text-subtle">
+        <span
+          key={k}
+          title={STATES[k].hint()}
+          className="ue:flex ue:items-center ue:gap-1 ue:text-caption ue:text-subtle"
+        >
           <Dot tone={STATES[k].dot} /> {STATES[k].label()}
         </span>
       ))}

@@ -48,15 +48,17 @@ export function RowTable({
       mark: mark(''),
       cell: (r) => <span className="ue:whitespace-nowrap">{r.name}</span>,
     },
-    ...(d?.columns ?? []).map((c): EntryCol<TableRow> => ({
-      key: c.name,
-      head: c.name,
-      sub: c.type,
-      num: /^(int|uint|float|double)/.test(c.type),
-      onHead: () => onSort(nextSort(sort, c.name)),
-      mark: mark(c.name),
-      cell: (r) => <CellView value={r.values[c.name]} type={c.type} />,
-    })),
+    ...(d?.columns ?? []).map(
+      (c): EntryCol<TableRow> => ({
+        key: c.name,
+        head: c.name,
+        sub: c.type,
+        num: /^(int|uint|float|double)/.test(c.type),
+        onHead: () => onSort(nextSort(sort, c.name)),
+        mark: mark(c.name),
+        cell: (r) => <CellView value={r.values[c.name]} type={c.type} />,
+      }),
+    ),
   ]
   return (
     <Card

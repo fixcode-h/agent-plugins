@@ -29,7 +29,9 @@ export function GroupView({
   const sample = list.find((o) => classesOf(o).includes(name))
   const parents = sample ? classesOf(sample).slice(classesOf(sample).indexOf(name) + 1) : []
   const subs = [...new Set(list.filter((o) => o.class !== name).map((o) => o.class))].sort()
-  const boundMods = [...new Set(list.filter((o) => by === 'module' || o.class === name).map((o) => o.module))].filter(Boolean)
+  const boundMods = [...new Set(list.filter((o) => by === 'module' || o.class === name).map((o) => o.module))].filter(
+    Boolean,
+  )
   const file = by === 'module' ? mods.data?.items.find((m) => m.name === name)?.file : undefined
   const Icon = by === 'module' ? Braces : Component
 
@@ -86,7 +88,9 @@ export function GroupView({
       </div>
       <div className="ue:min-h-0 ue:flex-1 ue:overflow-auto">
         <h3 className="ue:sticky ue:top-0 ue:z-1 ue:border-b ue:border-line ue:bg-card ue:px-4 ue:py-1 ue:text-caption ue:font-medium ue:text-muted">
-          {by === 'class' ? t('这个类和子类的对象（{n}）', { n: list.length }) : t('绑定这个模块的对象（{n}）', { n: list.length })}
+          {by === 'class'
+            ? t('这个类和子类的对象（{n}）', { n: list.length })
+            : t('绑定这个模块的对象（{n}）', { n: list.length })}
         </h3>
         {list.map((o) => (
           <button
@@ -103,7 +107,9 @@ export function GroupView({
             <span className="ue:truncate ue:font-mono ue:text-caption ue:text-muted">
               {by === 'module' ? o.class : o.module}
             </span>
-            <span className="ue:truncate ue:text-caption ue:text-subtle">{o.world ? worldName(o.world) : o.state === 'noworld' ? worldName('') : ''}</span>
+            <span className="ue:truncate ue:text-caption ue:text-subtle">
+              {o.world ? worldName(o.world) : o.state === 'noworld' ? worldName('') : ''}
+            </span>
             <span>{stateOf(o) !== 'alive' && <StateBadge state={stateOf(o)} />}</span>
           </button>
         ))}

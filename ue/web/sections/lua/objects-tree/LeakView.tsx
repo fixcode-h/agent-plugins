@@ -28,10 +28,7 @@ export function LeakView({ item, onGcAndScan, busy }: { item: LeakItem; onGcAndS
         ]
   const lua: [string, ReactNode][] = [
     [t('实例表'), t('还在，Lua 的垃圾回收收不掉')],
-    [
-      t('谁拿着'),
-      item.path ? <span className="ue:font-mono">{item.path}</span> : t('只有 UnLua 的对象表拿着它'),
-    ],
+    [t('谁拿着'), item.path ? <span className="ue:font-mono">{item.path}</span> : t('只有 UnLua 的对象表拿着它')],
   ]
   return (
     <div className="ue:flex ue:min-h-0 ue:min-w-0 ue:flex-1 ue:flex-col ue:overflow-auto">

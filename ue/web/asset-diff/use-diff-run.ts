@@ -8,7 +8,11 @@ import { h, t } from '../host.ts'
  * 版本差异的取数：点开一对版本才算（用户 2026-11-19），算过的这次打开里记着（左栏小标签从这里来）；
  * 读取中的分步进度经推送来（服务端 asset-diff/progress.ts），按请求号对上；能取消、能带「启动后台编辑器」重试
  */
-export function useDiffRun(projectId: string, pkg: string, pair: { key: string; from: string | null; to: string } | null) {
+export function useDiffRun(
+  projectId: string,
+  pkg: string,
+  pair: { key: string; from: string | null; to: string } | null,
+) {
   const done = useRef(new Map<string, AssetDiff>())
   const [, bump] = useState(0)
   const [since, setSince] = useState(0)

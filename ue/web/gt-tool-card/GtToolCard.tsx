@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, ExternalLink, FlaskConical, Play } from 'lucide-react'
+import { ChevronDown, ChevronRight, CircleX, ExternalLink, FlaskConical, Play } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { ToolCardProps } from '../../../sdk/web.ts'
 import { op, ppost } from '../api.ts'
@@ -12,6 +12,8 @@ import { gametestRoute, runSub } from './link.ts'
 import { phaseProgress, runPhase, runResult, runTarget, tallyOf, type RunPhase, type RunTally } from './state.ts'
 import { LivePhases, type GtOutline } from './LivePhases.tsx'
 import { GameLine } from './GameLine.tsx'
+import { PHASE_TITLE } from '../sections/uekit/gt-rows/phases.ts'
+import { durText } from '../sections/uekit/gt-rows/tree-view.ts'
 
 const PHASE: Record<RunPhase, { tone: Tone; label: () => string }> = {
   starting: { tone: 'run', label: () => t('启动中') },
@@ -40,7 +42,8 @@ export function GtToolCard({ args, output, running, failed, projectId }: ToolCar
   const res = runResult(output)
   const [job, setJob] = useState<GtJob>()
   const [tally, setTally] = useState<RunTally>()
-  const [open, setOpen] = useState(false)
+  // 人点过的按人点的；没点过时跑着展开、跑完收起（用户 2026-11-30）
+  const [manual, setManual] = useState<boolean>()
   const [outline, setOutline] = useState<GtOutline>()
   const project = projectId ?? ''
 
@@ -69,6 +72,9 @@ export function GtToolCard({ args, output, running, failed, projectId }: ToolCar
   })
 
   // 展开跑着的卡片时读一次脚本的三段顶层步骤：没跑到的步骤也列出来（读不到就只列跑过的）
+  const phase = runPhase({ calling: running, failed, error: res.error, runId: res.runId, job, tally })
+  const live = phase === 'running' || phase === 'starting' || phase === 'paused'
+  const open = manual ?? live
   const wantOutline = open && !!project && !!target.scenario && !outline
   useEffect(() => {
     if (!wantOutline) return
@@ -81,8 +87,6 @@ export function GtToolCard({ args, output, running, failed, projectId }: ToolCar
     }
   }, [wantOutline, project, target.scenario])
 
-  const phase = runPhase({ calling: running, failed, error: res.error, runId: res.runId, job, tally })
-  const live = phase === 'running' || phase === 'starting' || phase === 'paused'
   // 跑完了：步数按报告里列出来的步骤数（循环轮询同一步只算一次），不用作业的记录条数（用户 2026-11-30：8 条「查交互物实例 ID」把步数撑大）
   const finished = !!job && !live && phase !== 'error' && phase !== 'unknown'
   useEffect(() => {
@@ -111,7 +115,7 @@ export function GtToolCard({ args, output, running, failed, projectId }: ToolCar
         <button
           type="button"
           aria-expanded={open}
-          onClick={() => setOpen((v) => !v)}
+          onClick={() => setManual(!open)}
           className="ue:flex ue:min-w-0 ue:flex-1 ue:items-center ue:gap-2 ue:text-left"
         >
           {open ? (
@@ -130,6 +134,7 @@ export function GtToolCard({ args, output, running, failed, projectId }: ToolCar
               {progress ?? (live ? t('第 {n}/{m} 步', { n: done, m: total }) : t('{n} 步', { n: done || total }))}
               {/* 游戏被停时那一步是被打断的、不是失败，不报「失败 N 步」 */}
               {phase !== 'aborted' && !!failedSteps && ` · ${t('失败 {n} 步', { n: failedSteps })}`}
+              {!live && tally?.ms !== undefined && ` · ${t('用时 {d}', { d: durText(tally.ms) })}`}
             </span>
           )}
         </button>
@@ -155,6 +160,30 @@ export function GtToolCard({ args, output, running, failed, projectId }: ToolCar
       </div>
       {/* 跑着、或游戏被停的时候才显示：跑完以后游戏怎样和这次运行没关系了（报告里有当时的情况） */}
       {(live || phase === 'aborted') && <GameLine game={job?.game} />}
+      {/* 收起时失败多留一行：第一个失败的步骤和原因，不用点开就知道坏在哪 */}
+      {!open && !live && tally?.first && (
+        <button
+          type="button"
+          data-gt-first-fail
+          onClick={() => setManual(true)}
+          className="ue:flex ue:w-full ue:min-w-0 ue:items-center ue:gap-2 ue:pr-2.5 ue:pb-1.5 ue:pl-8 ue:text-left ue:text-caption"
+        >
+          <CircleX className="ue:h-3.5 ue:w-3.5 ue:shrink-0 ue:text-danger" />
+          <span className="ue:flex ue:shrink-0 ue:items-center ue:gap-1 ue:text-subtle">
+            {[PHASE_TITLE[tally.first.phase](), ...tally.first.blocks].map((c, i) => (
+              <span key={i} className="ue:flex ue:items-center ue:gap-1">
+                {c}
+                <ChevronRight className="ue:h-3 ue:w-3 ue:opacity-60" />
+              </span>
+            ))}
+            <span className="ue:text-fg">{tally.first.title}</span>
+          </span>
+          <span className="ue:min-w-0 ue:flex-1 ue:truncate ue:text-danger">{tally.first.message}</span>
+          {tally.failed > 1 && (
+            <span className="ue:shrink-0 ue:text-subtle">{t('还有 {n} 步', { n: tally.failed - 1 })}</span>
+          )}
+        </button>
+      )}
       {open && (
         <div className="ue:border-t ue:border-line">
           {res.error ? (
@@ -162,8 +191,8 @@ export function GtToolCard({ args, output, running, failed, projectId }: ToolCar
           ) : live ? (
             <LivePhases job={job} outline={outline} />
           ) : res.runId && project ? (
-            <div className="ue:max-h-96 ue:overflow-auto">
-              <RunReport project={project} runId={res.runId} active={false} onSelect={() => undefined} />
+            <div className="ue:max-h-[32rem] ue:overflow-auto">
+              <RunReport project={project} runId={res.runId} active={false} onSelect={() => undefined} inCard />
             </div>
           ) : (
             <p className="ue:px-3 ue:py-2 ue:text-subtle">{t('没有这次运行的记录')}</p>

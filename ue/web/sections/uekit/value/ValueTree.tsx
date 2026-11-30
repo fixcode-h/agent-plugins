@@ -147,6 +147,9 @@ function kidsOf(v: unknown): [string, unknown][] {
   return Object.entries(v).filter(([key]) => key !== '$more')
 }
 
+/** 这个值能不能点开看（对象、数组、表、结构体）：报告里的变量小签据此决定能不能点 */
+export const canExpand = (v: unknown) => isObjRef(v) || kidsOf(v).length > 0
+
 function Row({
   project,
   k,

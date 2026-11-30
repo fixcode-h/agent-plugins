@@ -35,7 +35,8 @@ function requestAdd(c: CmdCtx, g: HookGroup) {
 /** 复制的附带 GM 只在面板里留一份（不进系统剪贴板：和步骤 JSON 的复制粘贴分开，不会粘成一步） */
 let copied: GtStep | undefined
 
-const stepOf = (c: CmdCtx) => (c.selected.length === 1 ? (getAt(c.doc, c.selected[0]) as GtStep | undefined) : undefined)
+const stepOf = (c: CmdCtx) =>
+  c.selected.length === 1 ? (getAt(c.doc, c.selected[0]) as GtStep | undefined) : undefined
 
 const ADD_LABEL: Record<HookGroup, () => string> = {
   before: () => t('附带 GM：执行前加一条…'),

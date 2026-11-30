@@ -15,7 +15,12 @@ function MarkupView({ data }: UmgViewProps) {
       return undefined
     }
   }, [data.configText])
-  if (!doc) return <div className="ue:p-4 ue:text-sm ue:text-muted-foreground">{t('配置读不懂，画不出标记视图：先在「配置原文」把它修好')}</div>
+  if (!doc)
+    return (
+      <div className="ue:p-4 ue:text-sm ue:text-muted-foreground">
+        {t('配置读不懂，画不出标记视图：先在「配置原文」把它修好')}
+      </div>
+    )
   return (
     <div className="ue:h-full ue:overflow-auto">
       <ForgeMarkupView doc={doc} />
@@ -23,4 +28,7 @@ function MarkupView({ data }: UmgViewProps) {
   )
 }
 
-addUmgView({ id: 'markup', label: () => t('标记视图'), when: ({ data }) => !!data.configText, View: MarkupView }, 'config')
+addUmgView(
+  { id: 'markup', label: () => t('标记视图'), when: ({ data }) => !!data.configText, View: MarkupView },
+  'config',
+)

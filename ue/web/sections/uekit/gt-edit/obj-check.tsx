@@ -35,11 +35,14 @@ export function useObjCheck(project: string, doc: GtScript | undefined, onPick: 
     <div className="ue:flex ue:flex-wrap ue:items-center ue:gap-x-2 ue:gap-y-1 ue:border-b ue:border-line ue:px-4 ue:py-1.5 ue:text-footnote">
       <ScanSearch className="ue:h-3.5 ue:w-3.5 ue:shrink-0 ue:text-subtle" />
       <span className="ue:text-fg">
-        {t('核对了 {n} 个对象：{f} 个找得到，{m} 个此刻找不到（画布上标黄）。只看此刻的游戏，后面步骤才出现的对象找不到是正常的', {
-          n: res.found + res.missing.length,
-          f: res.found,
-          m: res.missing.length,
-        })}
+        {t(
+          '核对了 {n} 个对象：{f} 个找得到，{m} 个此刻找不到（画布上标黄）。只看此刻的游戏，后面步骤才出现的对象找不到是正常的',
+          {
+            n: res.found + res.missing.length,
+            f: res.found,
+            m: res.missing.length,
+          },
+        )}
       </span>
       {res.missing.slice(0, 6).map((id) => (
         <button
@@ -54,7 +57,13 @@ export function useObjCheck(project: string, doc: GtScript | undefined, onPick: 
           {id.startsWith('#') ? t('第 {k} 步里的对象', { k: id.slice(1) }) : id}
         </button>
       ))}
-      <ui.IconButton icon={X} size="sm" className="ue:ml-auto" label={t('清掉核对结果')} onClick={() => setRes(undefined)} />
+      <ui.IconButton
+        icon={X}
+        size="sm"
+        className="ue:ml-auto"
+        label={t('清掉核对结果')}
+        onClick={() => setRes(undefined)}
+      />
     </div>
   )
   return { start, checking, banner, missing: res?.steps }

@@ -165,7 +165,10 @@ export function ObjPane({
           a={a}
           b={b}
           onRestore={sel.obj === self ? onRestore : undefined}
-          onHistory={onHistory && ((p) => onHistory(refOf(mode, sel.obj, sel.obj === self, p), `${sel.name} · ${p.label || p.name}`))}
+          onHistory={
+            onHistory &&
+            ((p) => onHistory(refOf(mode, sel.obj, sel.obj === self, p), `${sel.name} · ${p.label || p.name}`))
+          }
         />
       </section>
     </div>

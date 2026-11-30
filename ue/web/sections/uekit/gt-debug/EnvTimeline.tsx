@@ -1,4 +1,4 @@
-import { Activity } from 'lucide-react'
+import { Activity, ChevronDown, ChevronRight } from 'lucide-react'
 import { useState } from 'react'
 import { h, t } from '../../../host.ts'
 import type { GtEnvEvent } from '../gt-run/types.ts'
@@ -26,39 +26,69 @@ const clock = (atMs?: number) => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 }
 
-/** stepName：步骤路径换成报告里的步骤标题（没有就原样显示路径），用户认得「点交互按钮」认不得「steps.0」 */
+/** 一条事件：时间、什么事、在哪一步 */
+function EnvItem({ e, stepName }: { e: GtEnvEvent; stepName?: (path: string) => string }) {
+  const { cn } = h()
+  return (
+    <>
+      <span className="ue:shrink-0 ue:font-mono ue:text-subtle">{clock(e.atMs)}</span>
+      <span className={cn('ue:shrink-0', SERIOUS.has(e.kind) ? 'ue:text-warning' : 'ue:text-fg')}>
+        {KIND[e.kind]?.() ?? e.kind}
+      </span>
+      <span className="ue:min-w-0 ue:truncate ue:text-subtle" title={[e.step, e.note].filter(Boolean).join(' · ')}>
+        {[e.step && t('在「{step}」', { step: stepName?.(e.step) ?? e.step }), e.note].filter(Boolean).join(' · ')}
+      </span>
+    </>
+  )
+}
+
+/**
+ * stepName：步骤路径换成报告里的步骤标题（没有就原样显示路径），用户认得「点交互按钮」认不得「steps.0」。
+ * 用户 2026-11-30：只有一两条、又都不影响结果时直接写成一行（以前收成灰字「环境事件 1 条」，看不出能点开）；
+ * 多了才收起，标题带折叠箭头
+ */
 export function EnvTimeline({ events, stepName }: { events: GtEnvEvent[]; stepName?: (path: string) => string }) {
   const { cn } = h()
   const serious = events.some((e) => SERIOUS.has(e.kind))
   const [open, setOpen] = useState(serious)
   if (!events.length) return null
+  if (!serious && events.length <= 2)
+    return (
+      <div
+        data-gt-env={events.length}
+        className="ue:flex ue:min-w-0 ue:flex-1 ue:items-center ue:gap-2 ue:text-caption"
+      >
+        <Activity className="ue:h-3 ue:w-3 ue:shrink-0 ue:text-subtle" />
+        <span className="ue:shrink-0 ue:text-subtle">{t('环境')}</span>
+        {events.map((e, i) => (
+          <span key={i} className="ue:flex ue:min-w-0 ue:items-center ue:gap-2">
+            {i > 0 && <span className="ue:text-subtle">·</span>}
+            <EnvItem e={e} stepName={stepName} />
+          </span>
+        ))}
+      </div>
+    )
+  const Chev = open ? ChevronDown : ChevronRight
   return (
-    <div data-gt-env={events.length} className="ue:px-4 ue:pb-2 ue:text-caption">
+    <div data-gt-env={events.length} className="ue:min-w-0 ue:flex-1 ue:text-caption">
       <button
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className={cn('ue:flex ue:items-center ue:gap-1', serious ? 'ue:text-warning' : 'ue:text-subtle')}
+        className={cn(
+          'ue:flex ue:items-center ue:gap-1 ue:hover:text-fg',
+          serious ? 'ue:text-warning' : 'ue:text-subtle',
+        )}
       >
+        <Chev className="ue:h-3 ue:w-3" />
         <Activity className="ue:h-3 ue:w-3" />
         {t('环境事件 {n} 条', { n: events.length })}
       </button>
       {open && (
-        <ol className="ue:mt-1 ue:flex ue:flex-col ue:gap-0.5 ue:border-l ue:border-line ue:pl-3">
+        <ol className="ue:mt-1 ue:ml-1.5 ue:flex ue:flex-col ue:gap-0.5 ue:border-l ue:border-line ue:pl-3">
           {events.map((e, i) => (
             <li key={i} className="ue:flex ue:min-w-0 ue:gap-2">
-              <span className="ue:shrink-0 ue:font-mono ue:text-subtle">{clock(e.atMs)}</span>
-              <span className={cn('ue:shrink-0', SERIOUS.has(e.kind) ? 'ue:text-warning' : 'ue:text-fg')}>
-                {KIND[e.kind]?.() ?? e.kind}
-              </span>
-              <span
-                className="ue:min-w-0 ue:truncate ue:text-subtle"
-                title={[e.step, e.note].filter(Boolean).join(' · ')}
-              >
-                {[e.step && t('在「{step}」', { step: stepName?.(e.step) ?? e.step }), e.note]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </span>
+              <EnvItem e={e} stepName={stepName} />
             </li>
           ))}
         </ol>
