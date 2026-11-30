@@ -47,6 +47,7 @@ import { GtStepHistory } from '../GtStepHistory.tsx'
 import { loadReport, type GtRunSummary } from '../gt-run/types.ts'
 import { lastRunMarks, type LastRunMarks } from '../gt-flow/last-run.ts'
 import { LookObj } from '../gt-debug/LookObj.tsx'
+import { useFixApply } from '../gt-debug/use-fix-apply.ts'
 import { RunBanner, type EditRun } from './RunBanner.tsx'
 import { LibDriftBar } from '../gt-objects/LibDriftBar.tsx'
 import { usePublishOpenScript } from '../gt-objects/open-script.ts'
@@ -227,6 +228,7 @@ export function GtEditor({
   useEffect(() => {
     if (debug.flow.active) setSide('report')
   }, [debug.flow.active])
+  const onFix = useFixApply(s.doc, (d, what) => apply(d, what), debug.run)
   // 这个脚本最近 10 次运行（gt.history，跨编辑器会话）：运行面板的「历史」页、检查器里这一步的「最近几次」；
   // 旧 GameTest 没有这个操作时是 undefined。跑完一次（lastRun 换了）重拉
   const [history, setHistory] = useState<GtHistoryRun[]>()
@@ -496,6 +498,7 @@ export function GtEditor({
                     open={reportReq ?? openRun}
                     disk={!live}
                     step={{ res: stepTry.res, busy: stepTry.busy, n: stepTab }}
+                    onFix={onFix}
                   />
                 ) : s.selected.length && cmdCtx ? (
                   <Inspector
