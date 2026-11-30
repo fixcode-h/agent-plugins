@@ -6,6 +6,7 @@ import { gtLibrary } from './gt-author/library.ts'
 import { gtEdit } from './gt-author/edit.ts'
 import { scenarioRoot } from './gt-disk.ts'
 import { gtProps } from './gt-ref/tool.ts'
+import { gtScreen } from './gt-ref/screen.ts'
 import { gtVerdict, withBlockedHint } from './gt-verdict.ts'
 import { JOB_WAIT_DEFAULT_MS, jobProgress, waitIdle, waitJob } from './gt-job-wait.ts'
 import { readLocal } from '../store.ts'
@@ -97,6 +98,7 @@ const LOOK = [
   'gmRecent',
   'history',
   'docs',
+  'screen',
 ] as const
 
 /** 用户刚在 GM 页调过的 GM → 能直接放进脚本的 gm.run 步骤（测试页梳理 F5）；对象调用那种记录不是 GM，跳过 */
@@ -136,6 +138,8 @@ async function look(op: Op, a: Record<string, unknown>, ctx: Parameters<typeof g
       return out(await gtApi(op, a, ctx))
     case 'props':
       return out(await gtProps(op, a), STRUCT_MAX)
+    case 'screen':
+      return out(await gtScreen(op, a), STRUCT_MAX)
     case 'scenarios':
       return out(await op('gt.scenarios', { query: a.query, limit: 100 }))
     case 'library':
@@ -156,7 +160,7 @@ async function look(op: Op, a: Record<string, unknown>, ctx: Parameters<typeof g
 export const GT_TOOL = tool(
   'ue_gametest',
   'GameTest：在 PIE / 游戏进程里跑 UI 和玩法测试脚本（场景根下的 JSON，schemaVersion 5；对象引用 {class, in?, ident}、部件 {obj, part}，属性路径 @/子控件.属性、@.属性、@#Lua字段、@:状态；写法按技能 ue-gametest-authoring）。' +
-    'look what=…：status 连接；props 属性树和推荐标识；widgets WBP 控件树；vars 字段和函数；api 接口库；actions 动作字段；docs 查写法（先查它，别读插件源码）；scenarios 场景；library 公共库（写前先查）；gmRecent 刚执行的 GM；history 最近结果。' +
+    'look what=…：status 连接；props 属性树和推荐标识；widgets WBP 控件树；screen 此刻屏上控件（含列表条目），带 node 出它的引用；vars 字段和函数；api 接口库；actions 动作字段；docs 查写法（先查它，别读插件源码）；scenarios 场景；library 公共库（写前先查）；gmRecent 刚执行的 GM；history 最近结果。' +
     '写测试：look→写文件→validate；改已有场景用 edit 按步骤 id 增删改（改完自动校验），不整份重写。' +
     'run：scenario（可带 params、from / to / through 步骤 id，停住后 resume）、steps + name 或批量 tag / scenarios，马上返回编号；job 等进度（最多 45 秒）；report 报告（截图、日志、坐标）；step 执行一步（只查状态用 ue_lua eval）；resolve 核对引用；inspect 看视口某点；stop 停。' +
     '预备段自动开游戏，不写 pie.start；aborted 就重跑。编辑器没开时 look、report 读磁盘。跑场景文件通过的 report / job 算完成依据。',
@@ -206,6 +210,7 @@ export const GT_TOOL = tool(
     runId: { type: 'string' },
     waitMs: { type: 'number', description: 'job：等几毫秒' },
     last: { type: 'number' },
+    node: { type: 'string', description: 'look screen：出这个控件的引用' },
     x: { type: 'number', description: 'inspect：视口坐标 0–1' },
     y: { type: 'number' },
   },
