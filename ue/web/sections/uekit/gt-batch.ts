@@ -12,7 +12,10 @@ import type { Scenario } from './GtMenus.tsx'
 export function mergeJobEvent(old: GtJob | undefined, j: GtJob & { lastStep?: GtJob['steps'][number] }): GtJob {
   const steps = old?.runId === j.runId ? [...(old?.steps ?? [])] : []
   // 按段 + 调用链 + 路径认同一条：预备、结束、子脚本里的步骤 index 会和主流程的重（GameTest 2.8.0）
-  if (j.lastStep && !steps.some((s) => recordKey(s) === recordKey(j.lastStep!))) steps.push(j.lastStep)
+  // 同一条推两次只留一条；循环里同一步每轮各推一条（iter 不同）都留着，列表里由 callTree 合成一行并数执行次数
+  const same = (a: GtJob['steps'][number], b: GtJob['steps'][number]) =>
+    recordKey(a) === recordKey(b) && (a as { iter?: number }).iter === (b as { iter?: number }).iter
+  if (j.lastStep && !steps.some((s) => same(s, j.lastStep!))) steps.push(j.lastStep)
   // 推送事件的 phase 是作业进度（progress / finished），跑到哪段在 section（GameTest 2.9.5）；
   // 不换的话卡片拿 progress 当段名，标题退回「第 27/39 步」、预备段一直显示等待。旧 GameTest 没有 section，按记录推
   const section = (j as { section?: unknown }).section

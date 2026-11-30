@@ -1,6 +1,15 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
-import { blockParents, callTree, groupPhases, outcomeOf, pendingRows, phaseOf, recordKey } from './phases.ts'
+import {
+  blockParents,
+  callTree,
+  groupPhases,
+  listedSteps,
+  outcomeOf,
+  pendingRows,
+  phaseOf,
+  recordKey,
+} from './phases.ts'
 
 const r = (o: Record<string, unknown>) => ({ index: 0, status: 'succeeded', ...o }) as never
 
@@ -177,4 +186,55 @@ test('子脚本里的记录按调用那一步的路径归段；附带 GM 跟主�
   assert.equal(phaseOf(r({ path: 'teardown.0.do.0' })), 'teardown')
   assert.deepEqual(blockParents('setup.0.do.1.hooks.ok.0'), ['setup.0'])
   assert.deepEqual(blockParents('steps.2.then.0.do.3'), ['steps.2', 'steps.2.then.0'])
+})
+
+test('循环轮询里同一步每轮一条记录：合成一行，记最后一次和跑了几次（用户 2026-11-30）', () => {
+  const recs = [
+    r({ setup: true, path: 'setup.0', title: '生成测试 NPC' }),
+    ...Array.from({ length: 8 }, (_, i) =>
+      r({ setup: true, path: 'setup.1.do.0', title: '查交互物实例 ID', iter: i, message: i < 7 ? '-1' : '8' }),
+    ),
+    r({ setup: true, path: 'setup.1', action: 'loop', block: true, title: '等交互物创建' }),
+  ]
+  const rows = callTree(recs)
+  assert.deepEqual(
+    rows.map((x) => [x.key, x.depth, x.times]),
+    [
+      ['setup.0', 0, undefined],
+      ['setup.1', 0, undefined],
+      ['setup.1.do.0', 1, 8],
+    ],
+  )
+  assert.equal((rows[2].step as unknown as { message: string }).message, '8')
+  // 步数按列出来的行数：块那一步不算、8 轮算一步
+  assert.equal(listedSteps(recs).length, 2)
+})
+
+test('循环里的块（如果）每轮合进同一行，块里的步骤也合；多步的循环体按第一次出现的顺序', () => {
+  const round = () => [
+    r({ path: 'steps.0.do.0' }),
+    r({ path: 'steps.0.do.1.then.0' }),
+    r({ path: 'steps.0.do.1', action: 'if', block: true }),
+  ]
+  const rows = callTree([...round(), ...round(), ...round(), r({ path: 'steps.0', action: 'loop', block: true })])
+  assert.deepEqual(
+    rows.map((x) => [x.key, x.depth, x.times]),
+    [
+      ['steps.0', 0, undefined],
+      ['steps.0.do.0', 1, 3],
+      ['steps.0.do.1', 1, 3],
+      ['steps.0.do.1.then.0', 2, 3],
+    ],
+  )
+})
+
+test('循环还在跑：合并后的行照样挂在块的占位行下面', () => {
+  const rows = callTree([r({ path: 'steps.0.do.0' }), r({ path: 'steps.0.do.0' })])
+  assert.deepEqual(
+    rows.map((x) => [x.key, x.depth, !!x.step, x.times]),
+    [
+      ['steps.0', 0, false, undefined],
+      ['steps.0.do.0', 1, true, 2],
+    ],
+  )
 })
