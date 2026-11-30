@@ -2488,7 +2488,6 @@
   "被点的": "Clicked",
   "按下那一刻": "At the moment of the press",
   "命中 {n} 个": "{n} matches",
-  "没有字段": "No fields",
   "条目怎么认": "How entries are identified",
   "录制时自动挑的": "Picked while recording",
   "按规则": "By rule",
@@ -3119,8 +3118,6 @@
   "记警告继续": "Warn and continue",
   "最多触发": "Trigger at most",
   "正在执行的那一步要点的就在这个界面里时不触发": "Don't trigger when the current step targets this UI",
-  "搜字段名、说明": "Search field name, description",
-  "只读函数": "Read-only function",
   "可以": "OK",
   "在哪找": "Search in",
   "选一个变量当条件": "Pick a variable as condition",
@@ -3232,7 +3229,6 @@
   "展开调用（换成副本）": "Inline call (replace with a copy)",
   "这一块的守护": "Guards for this block",
   "只在跑这一块时盯着，和脚本、全局的守护一起生效；出了这一块就不管": "Watched only while this block runs, together with script and global guards; ignored outside the block",
-  "调不了": "Can't be called",
   "GameTest · 调试和运行面板": "GameTest · Debug and run panel",
   "从游戏里抓": "Pick from game",
   "此刻 = {v}": "Now = {v}",
@@ -4392,7 +4388,6 @@
   "运行状态 {n}": "Runtime state {n}",
   "搜函数": "Search functions",
   "这个对象没绑 Lua，或 Lua 文件里没有声明": "This object has no Lua binding, or the Lua file declares nothing",
-  "来源对象只列方法；属性在 GameTest 的选对象面板里看": "Source objects only list methods; view properties in GameTest's object picker",
   "在左边「加对象」选一个游戏里的对象": "Use \"Add object\" on the left to pick an in-game object",
   "重命名": "Rename",
   "对象列表 {n}": "Objects {n}",
@@ -5376,5 +5371,9 @@
   "看这次的报告": "View this run's report",
   "上次通过": "Last run passed",
   "上次：{what}": "Last: {what}",
-  "上次运行：{p}/{n} 步通过": "Last run: {p}/{n} steps passed"
+  "上次运行：{p}/{n} 步通过": "Last run: {p}/{n} steps passed",
+  "来源对象的属性只给看：改值用设属性步骤": "Source object properties are view-only: use a Set Property step to change values",
+  "来源对象没有运行状态": "Source objects have no runtime states",
+  "带参数的函数不能直接当条件：先用对象调用存下返回值（saveAs），再判断这个变量": "Functions with parameters can't be used as a condition directly: save the return value with an object call (saveAs), then check that variable",
+  "这个字段拼不成条件：换一个，或直接在条件里写路径": "This field can't be turned into a condition: pick another, or write the path in the condition directly"
 }

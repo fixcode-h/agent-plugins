@@ -52,3 +52,12 @@ test('edit：move 到别的步骤后面；有一条做不了就整个不改', ()
   assert.ok('error' in bad && /第 2 条/.test(bad.error))
   assert.ok('error' in applyEditOps(doc(), []))
 })
+
+test('edit：doc 改顶层字段，null 删掉；三段不经 doc 改', () => {
+  const r = applyEditOps(doc(), [{ op: 'doc', fields: { vars: { n: 1 }, name: null } }])
+  assert.ok(!('error' in r))
+  assert.deepEqual((r.doc as Record<string, unknown>).vars, { n: 1 })
+  assert.equal('name' in r.doc, false)
+  const bad = applyEditOps(doc(), [{ op: 'doc', fields: { steps: [] } }])
+  assert.ok('error' in bad && /insert/.test(bad.error))
+})

@@ -16,8 +16,15 @@ const guess = [process.argv[2], '../uekit', '../UEKit', '../../uekit', '../../UE
 const uekit = guess.find((d) => existsSync(path.join(d, 'docs', 'game-test-actions.json')))
 if (!uekit) throw new Error(`找不到 UEKit 检出（要有 docs/game-test-actions.json）：试过 ${guess.join('、')}`)
 
-/** 三份文档：短名（查询结果里的前缀）→ 文件 */
-const DOCS = { test: 'game-test.md', script: 'game-test-script.md', ref: 'game-test-ref.md' }
+/** UEKit 的文档：短名（查询结果里的前缀）→ 文件；历史和迁移（game-test-history.md）不打包，免得 Agent 照旧写法写 */
+const DOCS = {
+  test: 'game-test.md',
+  script: 'game-test-script.md',
+  ref: 'game-test-ref.md',
+  recipe: 'game-test-recipes.md',
+}
+/** 本仓库自己的说明（写测试的做法，技能里只放核心、细节在这里），和 UEKit 的文档一起按小节查 */
+const LOCAL = { guide: path.join(REPO, 'ue', 'server', 'uekit', 'gt-docs', 'guide.md') }
 
 /** 按 ## / ### 切小节（代码块里的 # 不算），id = 短名#标题里的编号或标题 */
 function sections(short, text) {
@@ -31,7 +38,11 @@ function sections(short, text) {
     if (m) {
       if (m[1] === '##') h2 = m[2]
       const num = m[2].match(/^(\d+(?:\.\d+)*)[.\s]/)?.[1]
-      cur = { id: `${short}#${num ?? m[2].replace(/（[^）]*）|`/g, '').trim()}`, title: m[1] === '###' && h2 ? `${h2} › ${m[2]}` : m[2], text: '' }
+      cur = {
+        id: `${short}#${num ?? m[2].replace(/（[^）]*）|`/g, '').trim()}`,
+        title: m[1] === '###' && h2 ? `${h2} › ${m[2]}` : m[2],
+        text: '',
+      }
       out.push(cur)
       continue
     }
@@ -46,15 +57,18 @@ const bundle = {
   version: actions.version,
   common: actions.common,
   actions: actions.actions,
-  sections: Object.entries(DOCS).flatMap(([short, file]) =>
-    sections(short, readFileSync(path.join(uekit, 'docs', file), 'utf8')),
-  ),
+  sections: [
+    ...Object.entries(DOCS).map(([short, file]) => [short, path.join(uekit, 'docs', file)]),
+    ...Object.entries(LOCAL),
+  ].flatMap(([short, file]) => sections(short, readFileSync(file, 'utf8'))),
 }
 const dest = path.join(REPO, 'ue', 'server', 'uekit', 'gt-docs', 'bundle.gen.ts')
 writeFileSync(
   dest,
-  `// 生成物：node ue/scripts/sync-gametest-docs.mjs（来源 UEKit 的 docs/game-test*.md、game-test-actions.json），不手改\n` +
+  `// 生成物：node ue/scripts/sync-gametest-docs.mjs（来源 UEKit 的 docs/game-test*.md、game-test-actions.json 和本目录的 guide.md），不手改\n` +
     `import type { GtDocsBundle } from './types.ts'\n\n` +
     `export const GT_DOCS: GtDocsBundle = ${JSON.stringify(bundle)}\n`,
 )
-console.log(`✓ GameTest ${bundle.version} 的文档 ${bundle.sections.length} 节、动作 ${bundle.actions.length} 个 → ${path.relative(REPO, dest)}`)
+console.log(
+  `✓ GameTest ${bundle.version} 的文档 ${bundle.sections.length} 节、动作 ${bundle.actions.length} 个 → ${path.relative(REPO, dest)}`,
+)
