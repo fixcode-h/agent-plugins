@@ -7,6 +7,7 @@ import { remoteManifest } from '../uelink.ts'
 import { extensionStatus } from './catalog.ts'
 import { keyRulesAction, readKeyFields } from './gt-keys.ts'
 import { tidyAction } from './gt-tidy.ts'
+import { gtCoverage, gtOverview } from './gt-stats/index.ts'
 import { readAliases } from './gt-vars-file.ts'
 import { luaChainGroups, luaGroup } from './gt-author/lua-vars.ts'
 import { cppMembers } from '../catalog/cpp-members.ts'
@@ -137,6 +138,12 @@ export async function extRoute(ctx: OpCtx, route: string, b: Body, url: URL): Pr
     case 'POST ext/gt/ocr':
       // 录完停止后、或步骤列表「识别截图文字」：给截图补 hint.ocr（gt-shots.ts）
       return ocrScenario(p.root, b)
+    case 'POST ext/gt/overview':
+      // 左栏「总览」：脚本 × 最近 14 次、新坏的、时好时坏、Agent 常错（gt-stats/）
+      return { ...(await gtOverview(p, b)) }
+    case 'POST ext/gt/coverage':
+      // 总览的覆盖地图：跑过的脚本碰过的 WBP / GM 对照全部（gt-stats/）
+      return { ...(await gtCoverage(p)) }
     case 'POST ext/gt/shots':
       // 删除录制截图：一个场景的或全部；action=size 只看占用
       return b.action === 'size' ? shotsSize(p.root) : deleteShots(p.root, b)

@@ -525,6 +525,7 @@ export function GtEditor({
           doc={s.doc}
           scenario={scenario.relativePath}
           onRun={debug.confirmParams}
+          onRunMatrix={debug.confirmMatrix}
           onCancel={debug.cancelParams}
         />
       )}

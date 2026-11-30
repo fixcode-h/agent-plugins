@@ -15,6 +15,8 @@ import { ms } from './gt-run/step-parts.tsx'
 /** 批量运行（gt.run tag= / scenarios=）的进度和结果：作业状态和 gt.job 事件里的 batch */
 export interface GtBatchItem {
   scenario: string
+  /** 按表跑的那一行（GameTest 2.13.0） */
+  row?: string
   name?: string
   status: 'pending' | 'running' | 'passed' | 'failed' | 'error' | 'skipped' | string
   runId?: string
@@ -88,7 +90,9 @@ export function GtBatchBar({
                 n: Math.min((running >= 0 ? running : done) + 1, batch.total),
                 m: batch.total,
               })
-            : t('批量运行完成 · {m} 个场景', { m: batch.total })}
+            : items.some((x) => x.row)
+              ? t('按表跑完成 · {m} 行', { m: batch.total })
+              : t('批量运行完成 · {m} 个场景', { m: batch.total })}
         </span>
         {batch.label && <span className="ue:truncate ue:font-mono ue:text-subtle">{batch.label}</span>}
         <span className="ue:text-success ue:tabular-nums">{t('通过 {n}', { n: batch.passed })}</span>
@@ -122,7 +126,8 @@ export function GtBatchBar({
         <div className="ue:min-h-0 ue:overflow-auto">
           {items.map((x) => (
             <button
-              key={x.scenario}
+              // 按表跑时同一份脚本有很多行：按行区分
+              key={`${x.scenario}#${x.row ?? ''}`}
               type="button"
               onClick={() => onOpen?.(x.scenario)}
               className="ue:grid ue:h-8 ue:w-full ue:cursor-pointer ue:grid-cols-[18px_minmax(0,1fr)_auto] ue:items-center ue:gap-2 ue:border-t ue:border-line/55 ue:px-4 ue:text-left ue:text-footnote ue:hover:bg-sel/50"
@@ -130,6 +135,7 @@ export function GtBatchBar({
               <ItemIcon s={x.status} />
               <span className="ue:flex ue:min-w-0 ue:items-center ue:gap-2">
                 <span className="ue:truncate ue:text-fg">{x.name || x.scenario}</span>
+                {x.row && <span className="ue:shrink-0 ue:font-mono ue:text-muted">{x.row}</span>}
                 {x.message ? (
                   <span
                     className={cn(
