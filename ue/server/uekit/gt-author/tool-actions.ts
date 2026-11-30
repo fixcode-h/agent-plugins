@@ -5,7 +5,7 @@ import { readApiFile } from './api-file.ts'
 import { readLuaFns } from '../gt-luafn/store.ts'
 import { luaRoot } from './lua-files.ts'
 import { luaGroup, mergeLuaGroups, type VarGroup } from './lua-vars.ts'
-import { validateScript } from './validate.ts'
+import { validateWithFixes } from './fixes/validate-fix.ts'
 
 /**
  * ue_gametest 给 Agent「不录制、从代码写回放」的四个 action（定稿 11 节、GameTest 脚本协议 10 节）：
@@ -180,5 +180,5 @@ export function offlineApi(doc: A, a: A) {
 }
 
 export async function gtValidate(op: Op, a: A, ctx: OpCtx) {
-  return validateScript(op, a, ctx, await editorOpen(ctx))
+  return validateWithFixes(op, a, ctx, await editorOpen(ctx))
 }

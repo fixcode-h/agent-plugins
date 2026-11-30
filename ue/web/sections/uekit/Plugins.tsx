@@ -192,6 +192,7 @@ function PluginList() {
           engine={project.engine.version}
           vcs={project.vcs !== 'none'}
           actions={actions}
+          live={(state?.instances ?? []).some((i) => i.kind === 'editor' && i.online)}
         />
         {job.data && (
           <JobBar

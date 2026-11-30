@@ -12,6 +12,8 @@ export interface LibArgs {
   dir?: string
   toDir?: string
   name?: string
+  /** create：新脚本的内容（乱点「存成脚本」带过来的步骤）；不给时建空脚本 */
+  doc?: Record<string, unknown>
 }
 
 /** 一种整理动作：一个动作一个处理函数，在 index.ts 的表里登记 */

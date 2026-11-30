@@ -1,6 +1,6 @@
 /**
  * 步骤失败时「让 Agent 看」交给「游戏测试」角色的第一句话（定稿 11.1；发给 Agent 的提示词不翻译）。
- * 只给这次失败的事实和证据位置，怎么判断、怎么改在技能 ue-gametest-authoring 的「失败了怎么办」里。
+ * 只给这次失败的事实和证据位置，怎么判断、怎么改在写法说明的「失败了怎么判断」（look what=docs query=guide#失败了怎么判断）里。
  * 关键是先分清「游戏有问题」还是「脚本写得不对」：前者不改脚本去迁就，后者改脚本、校验、再跑。
  */
 export interface AgentLookInput {
@@ -65,7 +65,7 @@ export function agentLookPrompt(x: AgentLookInput) {
     selector,
     ...(fact.length ? ['报告里的细节：', ...fact] : []),
     '',
-    '请按技能「失败了怎么判断」来：',
+    '请按写法说明「失败了怎么判断」来（ue_gametest action=look what=docs query=guide#失败了怎么判断）：',
     '1. 先读证据和场景文件，再读这一步涉及的界面、点击处理和相关玩法代码（Lua / 蓝图 / C++），判断是游戏有问题还是脚本写得不对。',
     '2. 脚本的问题（选择器变了、少等了异步界面、准备状态没做、弹窗没守护……）：改脚本，validate 通过后 run 验证，告诉我改了什么。',
     '3. 游戏的问题：不要改脚本去迁就它，告诉我现象、对应的代码位置和你认为的原因；能用 ue_gametest step 单步、resolve 核对选择器、look what=vars 读变量复现的，附上结果。',

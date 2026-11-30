@@ -15,6 +15,8 @@ export type EditOp =
   | { op: 'set'; id: string; params?: Record<string, unknown>; fields?: Record<string, unknown> }
   | { op: 'remove'; id: string }
   | { op: 'move'; id: string; after?: string; before?: string; section?: Section }
+  /** 改场景顶层（objects、vars、params、name、tags…），值写 null 删掉；三段和 kind / schemaVersion 不走这里 */
+  | { op: 'doc'; fields: Record<string, unknown> }
 
 type Section = 'setup' | 'steps' | 'teardown'
 const SECTIONS = new Set<string>(['setup', 'steps', 'teardown'])
@@ -85,7 +87,22 @@ function setFields(step: GtStep, params?: Record<string, unknown>, fields?: Reco
   return next
 }
 
+/** 顶层不许经 doc 改的：三段用 insert / move，kind / schemaVersion 是格式本身 */
+const DOC_FIXED = new Set(['setup', 'steps', 'teardown', 'kind', 'schemaVersion'])
+
+function setDoc(doc: GtScript, fields: unknown): { doc: GtScript; ids: string[] } | { error: string } {
+  if (!isObj(fields) || !Object.keys(fields).length) return { error: 'doc 要给 fields：{objects: …, vars: …}' }
+  const bad = Object.keys(fields).filter((k) => DOC_FIXED.has(k))
+  if (bad.length) return { error: `doc 不改 ${bad.join('、')}（三段的步骤用 insert / move / remove）` }
+  const next = structuredClone(doc) as Record<string, unknown>
+  for (const [k, v] of Object.entries(fields))
+    if (v === null) delete next[k]
+    else next[k] = structuredClone(v)
+  return { doc: next as GtScript, ids: [] }
+}
+
 function applyOne(doc: GtScript, o: EditOp): { doc: GtScript; ids: string[] } | { error: string } {
+  if (o.op === 'doc') return setDoc(doc, o.fields)
   if (o.op === 'insert') {
     const steps = o.steps ?? (o.step ? [o.step] : [])
     if (!steps.length || !steps.every(isStep)) return { error: 'insert 要给 steps（或 step），每步要有 action' }
@@ -116,7 +133,7 @@ function applyOne(doc: GtScript, o: EditOp): { doc: GtScript; ids: string[] } | 
     const r = move(doc, p, at.slot, at.index)
     return r ? { doc: r.doc, ids: [o.id] } : { error: `挪不了 ${o.id}（不能挪进它自己里面）` }
   }
-  return { error: `不认识的 op：${String((o as { op?: unknown }).op)}（insert / replace / set / remove / move）` }
+  return { error: `不认识的 op：${String((o as { op?: unknown }).op)}（insert / replace / set / remove / move / doc）` }
 }
 
 /** 按顺序做完全部改法；有一条做不了就整个不改，error 写第几条、为什么 */

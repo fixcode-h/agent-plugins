@@ -12,7 +12,7 @@ import { saveThenAssert } from './save-then-assert.ts'
 
 /**
  * 写法建议：一条规则一个文件，在这里登记一行。只报 warning、不挡运行。
- * 起因：Agent 写的脚本一项一个节点（同一时刻的检查拆开、存变量再断言、复制准备步骤），见技能「写紧凑」一节。
+ * 起因：Agent 写的脚本一项一个节点（同一时刻的检查拆开、存变量再断言、复制准备步骤），见写法说明 guide#写紧凑：一个意图一个节点。
  */
 const rules: StyleRule[] = [
   fixedWait,
