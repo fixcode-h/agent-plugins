@@ -323,7 +323,7 @@ export function bpGraph(doc: GtScript, o: GraphOptions = {}): BpGraph {
   }
 
   function root(y: number) {
-    // 三段（用户 2026-11-27）：执行前 → 执行（原来的「开始」）→ 执行后，三个事件节点每个脚本都有、不能删；空的段运行时跳过
+    // 三段（用户 2026-11-27）：预备 → 开始 → 结束（2026-11-30 从预备 / 开始 / 结束改名），三个事件节点每个脚本都有、不能删；空的段运行时跳过
     const lanes: [string, 'setup' | 'start' | 'teardown', 'setup' | 'steps' | 'teardown'][] = [
       [SETUP_KEY, 'setup', 'setup'],
       [START_KEY, 'start', 'steps'],

@@ -17,11 +17,12 @@ type Step = GtJob['steps'][number]
 export type GtOutline = Partial<Record<PhaseKey, Record<string, unknown>[]>>
 
 /**
- * 跑着时卡片展开的内容：按执行前 / 执行 / 执行后分三段（用户 2026-11-27），正在跑的那段展开，其余折成一行摘要（点开看），
- * 子脚本里的步骤缩进挂在调用那一步下面；还没跑到的步骤也列出来，不打勾，跑完才打勾
+ * 跑着时卡片展开的内容：按预备 / 开始 / 结束分三段、按顺序跑（用户 2026-11-27、11-30），正在跑的那段展开，其余折成一行摘要（点开看），
+ * 子脚本、块里的步骤缩进挂在调用 / 块那一步下面，块跑完（没失败）就收成一行；还没跑到的步骤也列出来，不打勾，跑完才打勾
  */
 export function LivePhases({ job, outline }: { job?: GtJob; outline?: GtOutline }) {
-  const steps = job?.steps ?? []
+  // 附带 GM 外面包的那层（<路径>#hooks）不列：主步骤和每条附带 GM 各有一条记录（和报告一致）
+  const steps = (job?.steps ?? []).filter((s) => !String(s.path ?? '').endsWith('#hooks'))
   const groups = groupPhases(steps, { live: true, phase: job?.phase, phases: job?.phases })
   // 人点过的按人点的，没点过的跟着跑到哪段走
   const [manual, setManual] = useState<Partial<Record<PhaseKey, boolean>>>({})
@@ -31,13 +32,18 @@ export function LivePhases({ job, outline }: { job?: GtJob; outline?: GtOutline 
         const def = outline?.[g.phase]
         const waiting = g.state === 'running' || g.state === 'pending'
         const later = waiting ? pendingRows(g.phase, steps, g.rows, def, g.state === 'running') : []
-        const all = [...g.rows, ...later]
+        // 跑完的块只留块那一行，块里的步骤看报告：列出来的行和「第 n/m 步」对得上
+        const visible = g.rows.filter((r) => !r.inDone)
+        const all = [...visible, ...later]
         const open = manual[g.phase] ?? g.state === 'running'
         const canOpen = all.length > 0
         // 列不下时：已跑完的留最近几步，接着是下一步和后面的
-        const start = Math.max(0, Math.min(g.rows.length - DONE_KEEP, all.length - LIVE_ROWS))
+        const start = Math.max(0, Math.min(visible.length - DONE_KEEP, all.length - LIVE_ROWS))
         const shown = all.slice(start, start + LIVE_ROWS)
-        const after = all.length - start - shown.length
+        // 「前面 / 后面几步」只数顶层（和「第 n/m 步」一个口径），块里的行不算
+        const tops = (rows: TreeRow<Step>[]) => rows.filter((r) => r.depth === 0).length
+        const before = tops(all.slice(0, start))
+        const after = tops(all.slice(start + shown.length))
         return (
           <div key={g.phase} className="ue:py-0.5">
             <PhaseRow
@@ -49,9 +55,9 @@ export function LivePhases({ job, outline }: { job?: GtJob; outline?: GtOutline 
             />
             {open && canOpen && (
               <ul className="ue:flex ue:flex-col ue:gap-1 ue:pb-1">
-                {start > 0 && <More text={t('前面 {n} 步已跑完', { n: start })} />}
+                {start > 0 && <More text={before ? t('前面 {n} 步已跑完', { n: before }) : '…'} />}
                 {shown.map((row, i) => (
-                  <LiveRow key={start + i} row={row} outline={def} />
+                  <LiveRow key={start + i} row={row} phase={g.phase} outline={def} />
                 ))}
                 {after > 0 && <More text={t('后面还有 {n} 步', { n: after })} />}
               </ul>
@@ -72,13 +78,23 @@ function More({ text }: { text: string }) {
   )
 }
 
-/** 调用占位行、没跑到的行显示的名称：脚本里写的名称 / 按动作拼的一句 */
-const nameOf = (key: string, outline?: Record<string, unknown>[]) => {
-  const def = outline?.find((d) => d.id === key)
-  return def ? stepTitle(def) : t('调用 {name}', { name: key })
+/** 调用 / 块占位行显示的名称：脚本里写的名称 / 按动作拼的一句；顶层的块按序号对到脚本，块里的块只有路径 */
+const nameOf = (row: TreeRow<Step>, phase: PhaseKey, outline?: Record<string, unknown>[]) => {
+  const at = new RegExp(`^${phase}\\.(\\d+)$`).exec(row.key)
+  const def = outline?.find((d) => d.id === row.key) ?? (at ? outline?.[Number(at[1])] : undefined)
+  if (def) return stepTitle(def)
+  return row.kind === 'block' ? t('步骤 {name}', { name: row.key }) : t('调用 {name}', { name: row.key })
 }
 
-function LiveRow({ row, outline }: { row: TreeRow<Step>; outline?: Record<string, unknown>[] }) {
+function LiveRow({
+  row,
+  phase,
+  outline,
+}: {
+  row: TreeRow<Step>
+  phase: PhaseKey
+  outline?: Record<string, unknown>[]
+}) {
   const { cn } = h()
   const pad = { paddingLeft: 22 + row.depth * 18 }
   if (row.pending)
@@ -96,11 +112,11 @@ function LiveRow({ row, outline }: { row: TreeRow<Step>; outline?: Record<string
       </li>
     )
   if (!row.step)
-    // 子脚本还在跑：调用那一步的记录要等它跑完才有，先列一行占位，子步骤挂在下面
+    // 子脚本、块还在跑：调用 / 块那一步的记录要等它跑完才有，先列一行占位，里面的步骤挂在下面
     return (
       <li className="ue:flex ue:min-w-0 ue:items-center ue:gap-2" style={pad}>
         <StepIcon live />
-        <span className="ue:truncate ue:text-fg">{nameOf(row.key, outline)}</span>
+        <span className="ue:truncate ue:text-fg">{nameOf(row, phase, outline)}</span>
       </li>
     )
   const s = row.step

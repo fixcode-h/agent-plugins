@@ -3,7 +3,7 @@
  * 跑的是哪个脚本、这次的运行号、现在怎样。不依赖 React，单测直接跑（state.test.ts）
  */
 import type { GtJob } from '../sections/uekit/gt-run/types.ts'
-import { outcomeOf, PHASE_TITLE, type PhaseKey, type PhaseRecord } from '../sections/uekit/gt-rows/phases.ts'
+import { groupPhases, outcomeOf, PHASE_TITLE, type PhaseRecord } from '../sections/uekit/gt-rows/phases.ts'
 import { t } from '../host.ts'
 
 /** 这次调用跑的是什么：脚本路径、按标签批量、临时步骤 */
@@ -48,7 +48,7 @@ export type RunPhase = 'starting' | 'running' | 'passed' | 'failed' | 'blocked' 
 export interface RunTally {
   total: number
   failed: number
-  /** 执行前没通过：前置不满足（GameTest 2.8.0） */
+  /** 预备段没通过：前置不满足（GameTest 2.8.0） */
   blocked?: boolean
 }
 
@@ -105,13 +105,16 @@ export function liveStepLine(s: {
 }
 
 /**
- * 卡片头上的进度：GameTest 2.8.0 起按段数「执行 第 3/5 步」（只数这段顶层的节点），不再拿已完成记录数比计划步数
- * （子脚本、循环里的记录会让它超过，出现「第 9/8 步」）。旧 GameTest 没有 phases 时返回 undefined，照旧显示
+ * 卡片头上的进度：GameTest 2.8.0 起按段数「开始 第 3/5 步」（只数这段顶层的节点），不再拿已完成记录数比计划步数
+ * （子脚本、循环里的记录会让它超过，出现「第 9/8 步」）。跑到哪段、做了几步和展开后的分段同一份算法（groupPhases），
+ * 推送事件里没有段名（GameTest 2.9.5 前）时按记录推。旧 GameTest 没有 phases 时返回 undefined，照旧显示
  */
-export function phaseProgress(job?: Pick<GtJob, 'phase' | 'phases'>): string | undefined {
-  const p = job?.phase as PhaseKey | undefined
-  const c = p && job?.phases?.[p]
-  if (!p || !c) return undefined
-  const n = Math.min(c.done + 1, c.total)
-  return t('{phase} 第 {n}/{m} 步', { phase: PHASE_TITLE[p](), n, m: c.total })
+export function phaseProgress(job?: Pick<GtJob, 'phase' | 'phases' | 'steps'>): string | undefined {
+  if (!job?.phases) return undefined
+  const g = groupPhases(job.steps ?? [], { live: true, phase: job.phase, phases: job.phases }).find(
+    (x) => x.state === 'running',
+  )
+  if (!g || !g.total) return undefined
+  const n = Math.min(g.done + 1, g.total)
+  return t('{phase} 第 {n}/{m} 步', { phase: PHASE_TITLE[g.phase](), n, m: g.total })
 }

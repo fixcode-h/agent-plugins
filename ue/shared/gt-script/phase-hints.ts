@@ -1,11 +1,11 @@
 import type { GtScript, GtStep } from './types.ts'
 
 /**
- * 三段分得对不对（GameTest 2.8.0，用户 2026-11-27）：执行段开头只是在准备和检查前置、执行段末尾只是在收拾现场的步骤，
- * 该放执行前 / 执行后。服务端写法检查（style_precheck_in_steps / style_cleanup_in_steps）和编辑页列表的「挪到执行前」共用这一份
+ * 三段分得对不对（GameTest 2.8.0，用户 2026-11-27）：开始段开头只是在准备和检查前置、开始段末尾只是在收拾现场的步骤，
+ * 该放预备 / 结束。服务端写法检查（style_precheck_in_steps / style_cleanup_in_steps）和编辑页列表的「挪到预备」共用这一份
  */
 
-/** 玩家的操作：执行段从第一个这样的步骤开始才算真开始玩 */
+/** 玩家的操作：开始段从第一个这样的步骤开始才算真开始玩 */
 const INTERACT = new Set([
   'click',
   'drag',
@@ -22,7 +22,7 @@ const INTERACT = new Set([
   'lua',
   'luafn',
 ])
-/** 准备环境、只读检查：可以放执行前的 */
+/** 准备环境、只读检查：可以放预备的 */
 const PREP = new Set([
   'pie.start',
   'level.load',
@@ -51,7 +51,7 @@ const steps = (doc: GtScript) =>
   (Array.isArray(doc.steps) ? doc.steps : []).filter((s): s is GtStep => !!s && typeof s === 'object')
 
 /**
- * 执行段开头有几步只是准备和检查前置：至少 2 步，既有准备环境的一步、又有一个检查时才算（只是先等个状态、记个基准值的不算），否则返回 0
+ * 开始段开头有几步只是准备和检查前置：至少 2 步，既有准备环境的一步、又有一个检查时才算（只是先等个状态、记个基准值的不算），否则返回 0
  */
 export function precheckRun(doc: GtScript): number {
   const list = steps(doc)
@@ -67,7 +67,7 @@ const CLEANUP = /exit|close|reset|restore|cleanup|teardown|退出|关闭|恢复|
 const text = (s: GtStep) =>
   [s.title, s.note, s.api, s.script, s.cmd, s.target].filter((v) => typeof v === 'string').join(' ')
 
-/** 执行段末尾有几步是在收拾现场（退出玩法、关界面、恢复状态） */
+/** 开始段末尾有几步是在收拾现场（退出玩法、关界面、恢复状态） */
 export function cleanupRun(doc: GtScript): number {
   const list = steps(doc)
   let n = 0
@@ -80,7 +80,7 @@ export function cleanupRun(doc: GtScript): number {
   return n
 }
 
-/** 把执行段开头 / 末尾的 count 步挪到执行前末尾 / 执行后开头 */
+/** 把开始段开头 / 末尾的 count 步挪到预备末尾 / 结束开头 */
 export function moveToPhase(doc: GtScript, to: 'setup' | 'teardown', count: number): GtScript {
   const list = steps(doc)
   if (count <= 0 || count > list.length) return doc

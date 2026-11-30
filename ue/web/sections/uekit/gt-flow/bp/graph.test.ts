@@ -220,7 +220,7 @@ test('子图：里面加的、断开的节点记在这一层，块删了跟着�
   assert.equal(layoutOf(gone).loose, undefined)
 })
 
-test('三段事件（执行前 / 执行 / 执行后）每个脚本都有，从上到下排；后面接各自的步骤', () => {
+test('三段事件（预备 / 开始 / 结束）每个脚本都有，从上到下排；后面接各自的步骤', () => {
   const d: GtScript = {
     schemaVersion: 5,
     steps: [{ id: 's1', action: 'key', key: 'E' }],

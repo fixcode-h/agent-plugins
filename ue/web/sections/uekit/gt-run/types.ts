@@ -18,7 +18,7 @@ export interface GtJob {
   planned?: number
   failed: number
   steps: GtStep[]
-  /** 结论（GameTest 2.8.0）：blocked = 执行前没通过（前置不满足） */
+  /** 结论（GameTest 2.8.0）：blocked = 预备没通过（前置不满足） */
   outcome?: 'passed' | 'failed' | 'blocked'
   blockedStep?: string
   blockedReason?: string

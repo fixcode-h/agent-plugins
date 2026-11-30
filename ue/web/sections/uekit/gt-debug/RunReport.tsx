@@ -110,7 +110,7 @@ export function RunReport({
   )
 }
 
-/** 报告的一行：子脚本里的步骤（calls）按层缩进；调用还没记录时只有占位 */
+/** 报告的一行：子脚本里的步骤（calls）、块里的步骤按层缩进；调用 / 块还没记录时（停在里面）只有占位 */
 function ReportRow({
   row,
   doc,
@@ -127,7 +127,9 @@ function ReportRow({
   if (!s)
     return (
       <li className="ue:py-1 ue:pr-4 ue:text-footnote ue:text-muted" style={{ paddingLeft: 16 + row.depth * 18 }}>
-        {t('调用 {name}', { name: row.key })}
+        {row.kind === 'block'
+          ? titleOfKey(doc, row.key).title || t('步骤 {name}', { name: row.key })
+          : t('调用 {name}', { name: row.key })}
       </li>
     )
   // 子脚本里的步骤路径相对子脚本：不对到这份脚本的节点上

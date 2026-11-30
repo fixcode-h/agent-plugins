@@ -5,7 +5,7 @@ import { h, t } from '../../../host.ts'
 const PHASES = ['setup', 'steps', 'teardown'] as const
 
 /**
- * 三段（执行前 / 执行 / 执行后）合起来的步数：顶层几步、展开后一共几个叶子步骤
+ * 三段（预备 / 开始 / 结束）合起来的步数：顶层几步、展开后一共几个叶子步骤
  * （块本身不算，块里的一层层数进去；守护里的不算）。各段自己的步数在段小节头上
  */
 export function mainCounts(doc: GtScript) {

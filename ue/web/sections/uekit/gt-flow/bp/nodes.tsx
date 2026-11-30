@@ -176,7 +176,7 @@ export const BpEventNode = memo(function BpEventNode({ data }: Props) {
       </NodeCard>
     )
   }
-  // 三段事件（执行前 / 执行 / 执行后）的名字、图标、颜色和列表、对话卡片同一份（gt-rows/PhaseHead.tsx）
+  // 三段事件（预备 / 开始 / 结束）的名字、图标、颜色和列表、对话卡片同一份（gt-rows/PhaseHead.tsx）
   const phase = n.kind === 'setup' ? 'setup' : n.kind === 'teardown' ? 'teardown' : n.entry ? undefined : 'steps'
   const meta = phase && PHASE_META[phase]
   const Icon = meta ? meta.icon : LogIn

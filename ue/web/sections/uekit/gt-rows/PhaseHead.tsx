@@ -27,7 +27,7 @@ export const PHASE_META: Record<
   setup: {
     title: PHASE_TITLE.setup,
     hint: () => t('把环境准备好、确认前置条件都在；这里失败算「前置不满足」，不算测试失败'),
-    add: () => t('加执行前步骤'),
+    add: () => t('加预备步骤'),
     icon: ClipboardList,
     tone: 'proj-ico',
   },
@@ -41,7 +41,7 @@ export const PHASE_META: Record<
   teardown: {
     title: PHASE_TITLE.teardown,
     hint: () => t('跑完、失败、前置不满足、按停止后都会做；这里失败只记警告'),
-    add: () => t('加执行后步骤'),
+    add: () => t('加结束步骤'),
     icon: Eraser,
     tone: 'warning',
   },
