@@ -127,6 +127,21 @@ function cap(list: unknown[], n = 40) {
   return list.length > n ? { list: list.slice(0, n), more: list.length - n } : { list }
 }
 
+/**
+ * GameTest 2.10.0 及以前的校验 bug：条件里的对象判断 {obj, prop, op, value}、obj.wait 被当成「判断项」再核一遍字段，
+ * 报「判断项 不认识字段 obj」（2.10.1 修）。写法是对的，Agent 以前看到它就绕开对象判断改写 Lua（2026-11-30 碰杯对话），
+ * 这里标出来让它别改写法、请用户升级
+ */
+const OBJ_COND_BUG =
+  '标了 knownBug 的错误是 GameTest 2.10.0 及以前的校验 bug（对象判断的写法没错）：GameTest 2.10.1 修了，请用户在 UE 页升级 GameTest 并重新编译；不要为了绕开它把对象判断改成 Lua 或别的写法'
+
+function markObjCondBug(e: unknown) {
+  const x = e as Obj
+  return x && x.code === 'unknown_field' && /^判断项 不认识字段 (obj|action|id|title|note|timeoutMs|onFail)（/.test(String(x.message))
+    ? { ...x, knownBug: true }
+    : e
+}
+
 export async function validateScript(op: Op, a: Obj, ctx: OpCtx, online: boolean) {
   const scen = await scenarioRoot(ctx.project.root)
   const input = await loadInput(ctx.project.root, scen, a)
@@ -154,8 +169,15 @@ export async function validateScript(op: Op, a: Obj, ctx: OpCtx, online: boolean
     if (res) {
       const extra = await runChecks(panelOnlyChecks(), env)
       const warnings = [...((res.warnings as unknown[]) ?? []), ...extra.warnings]
-      const errors = [...((res.errors as unknown[]) ?? []), ...extra.errors]
-      return { ...res, ok: !errors.length, errors, warnings }
+      const errors = [...((res.errors as unknown[]) ?? []), ...extra.errors].map(markObjCondBug)
+      const bug = errors.some((x) => (x as Obj).knownBug)
+      return {
+        ...res,
+        ok: !errors.length,
+        errors,
+        warnings,
+        ...(bug ? { note: OBJ_COND_BUG } : {}),
+      }
     }
   }
   const r = await runChecks(offlineChecks(), env)

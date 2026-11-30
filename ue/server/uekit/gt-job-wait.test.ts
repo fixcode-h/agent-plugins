@@ -119,3 +119,29 @@ test('job：停在 to / through 上（paused）马上返回，提示 resume', as
   assert.equal(r.paused, true)
   assert.match(String(r.hint), /resume=true/)
 })
+
+test('等待时报进度：段、正在跑的步骤、已等秒数（用户 2026-11-30：卡片上只有「没有输出」）', async () => {
+  const { jobProgress } = await import('./gt-job-wait.ts')
+  const line = jobProgress(
+    {
+      busy: true,
+      phase: 'steps',
+      phases: { steps: { done: 2, total: 7 } },
+      at: 'p_ready_a',
+      steps: [{ id: 'p_ready_a', title: '查碰杯模块', iter: 2 }],
+    },
+    15000,
+  )
+  assert.equal(line, '开始段 2/7 · 查碰杯模块（第 3 轮） · 已等 15 秒')
+  const c = clock()
+  const ticks: string[] = []
+  let n = 0
+  await waitJob(async () => ({ busy: ++n < 3, phase: 'setup' }), {
+    waitMs: 10000,
+    sleep: c.sleep,
+    now: c.now,
+    onTick: (j, ms) => ticks.push(jobProgress(j, ms)),
+  })
+  assert.equal(ticks.length, 3)
+  assert.match(ticks[0], /^预备段 · 已等 0 秒$/)
+})

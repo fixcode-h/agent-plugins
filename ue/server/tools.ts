@@ -682,6 +682,7 @@ export function ueTools(projectId: string, root: string, agent: string): McpTool
         project,
         actor: { kind: 'agent', taskId: mctx.taskId, agent },
         confirm: mctx.confirm,
+        progress: mctx.progress,
         target: target && (target.instance !== undefined || target.world) ? target : undefined,
       }
       try {
