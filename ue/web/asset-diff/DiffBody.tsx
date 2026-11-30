@@ -70,15 +70,7 @@ export function DiffBody({
         ))}
       </nav>
       {curTab === 'widgets' ? (
-        <ObjPane
-          mode="widgets"
-          objs={diff.widgets}
-          assetName={name}
-          only={only}
-          a={a}
-          b={b}
-          onHistory={onHistory}
-        />
+        <ObjPane mode="widgets" objs={diff.widgets} assetName={name} only={only} a={a} b={b} onHistory={onHistory} />
       ) : curTab === 'anims' ? (
         <AnimPane anims={diff.anims} only={only} a={a} b={b} />
       ) : curTab === 'graph' ? (

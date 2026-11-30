@@ -20,7 +20,15 @@ const SRC: Record<string, () => string> = { cpp: () => 'C++', bp: () => t('蓝�
  * 左边成员面板、右边调用卡或改值，和 GM 页对象调用同一套组件和执行路径（runCall → gt.step obj.call，改值 → SetVarPane）；
  * 底下「存进对象库」「在 GM 对象调用里打开」：要反复用、要存成 GM 时去 GM 页的完整工作台
  */
-export function ObjDialog({ obj, onClose, tab: tab0 = 'fns' }: { obj: GmObject; onClose: () => void; tab?: MemberTab }) {
+export function ObjDialog({
+  obj,
+  onClose,
+  tab: tab0 = 'fns',
+}: {
+  obj: GmObject
+  onClose: () => void
+  tab?: MemberTab
+}) {
   const { ui } = h()
   const ue = useUe()
   const project = ue.project.id

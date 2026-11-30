@@ -147,12 +147,14 @@ function pinsOf(step: GtStep, path: GtPath, folded: boolean): BpPin[] {
   const next: BpPin = { id: 'next', kind: 'next', at: { slot, index: index + 1 } }
   const slots = folded ? [] : slotsOf(step)
   return [
-    ...slots.map((r): BpPin => ({
-      id: `s:${pathStr(r.key)}`,
-      kind: r.kind,
-      index: r.index,
-      at: { slot: [...path, ...r.key], index: 0 },
-    })),
+    ...slots.map(
+      (r): BpPin => ({
+        id: `s:${pathStr(r.key)}`,
+        kind: r.kind,
+        index: r.index,
+        at: { slot: [...path, ...r.key], index: 0 },
+      }),
+    ),
     next,
   ]
 }

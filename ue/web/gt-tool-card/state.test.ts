@@ -39,7 +39,7 @@ test('状态：调用中、跑着、通过、失败；别的运行的作业不�
     { status: 'failed', warn: true },
     { status: 'succeeded', block: true },
   ])
-  assert.deepEqual(tally, { total: 3, failed: 1 })
+  assert.deepEqual([tally.total, tally.failed], [3, 1])
   assert.equal(runPhase({ calling: false, failed: false, runId: 'r1', job: job({ runId: 'r0' }), tally }), 'failed') // 预备没通过：前置不满足（GameTest 2.8.0），作业带 outcome 或按报告推
   assert.equal(
     runPhase({ calling: false, failed: false, runId: 'r1', job: job({ failed: 1, outcome: 'blocked' }) }),
@@ -87,4 +87,19 @@ test('游戏被停（GameTest 2.10.0 outcome: aborted）：卡片显示「游戏
   assert.equal(runPhase({ calling: false, failed: false, runId: 'r1', job }), 'aborted')
   const tally = tallyOf([{ index: 0, action: 'ui.click', status: 'failed' }], 'aborted')
   assert.equal(runPhase({ calling: false, failed: false, runId: 'r1', tally }), 'aborted')
+})
+
+test('跑完的摘要：总用时按顶层步骤加，第一个失败的步骤带段和上级块（卡片收起后那一行）', () => {
+  const tally = tallyOf([
+    { status: 'succeeded', path: 'setup.0', setup: true, title: '准备 NPC', durationMs: 7000 },
+    { status: 'succeeded', path: 'steps.0.do.0', title: '点碰杯', durationMs: 100 },
+    { status: 'failed', path: 'steps.0.do.1', title: '等动画播完', message: '超时', durationMs: 5000 },
+    { status: 'failed', path: 'steps.0', block: true, action: 'group', title: '碰杯', durationMs: 5200 },
+    { status: 'failed', path: 'steps.1', title: '检查好感度', durationMs: 100 },
+  ])
+  assert.equal(tally.ms, 7000 + 5200 + 100)
+  assert.deepEqual(tally.first, { phase: 'steps', blocks: ['碰杯'], title: '等动画播完', message: '超时' })
+  assert.equal(tally.failed, 2)
+  // 游戏被停：不写「第一个失败」
+  assert.equal(tallyOf([{ status: 'failed', path: 'steps.0' }], 'aborted').first, undefined)
 })

@@ -23,7 +23,15 @@ const noop = () => {}
  * 左栏直接用 GM 页那棵树（GmNav：常用 · GM · 引擎命令 · 宏，下面按模块 / 分组折叠，可搜），和 GM 页同一份数据（use-gm.ts）。
  * 用户 2026-11-22：以前是一长串平铺列表，要和 GM 页一样按原本的树列。点一条就选上；底下「最近在 GM 页调过」带着当时的参数
  */
-export function GmPickDialog({ title, onClose, onPick }: { title?: string; onClose: () => void; onPick: (ref: GmRef) => void }) {
+export function GmPickDialog({
+  title,
+  onClose,
+  onPick,
+}: {
+  title?: string
+  onClose: () => void
+  onPick: (ref: GmRef) => void
+}) {
   const { ui } = h()
   const data = useGm(0)
   const [askDialog, ask] = useAsk()
@@ -63,7 +71,9 @@ export function GmPickDialog({ title, onClose, onPick }: { title?: string; onClo
       size="lg"
       onOpenChange={(o: boolean) => !o && onClose()}
       title={title ?? t('选一条 GM')}
-      description={t('和 GM 页同一棵树：C++ GM 要 UE 在运行才列得出来。存的是「哪条 GM + 参数」，GM 库里改了，存盘和运行前会跟上。')}
+      description={t(
+        '和 GM 页同一棵树：C++ GM 要 UE 在运行才列得出来。存的是「哪条 GM + 参数」，GM 库里改了，存盘和运行前会跟上。',
+      )}
       footer={
         <ui.Button variant="secondary" onClick={onClose}>
           {t('取消')}

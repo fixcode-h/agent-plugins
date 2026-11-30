@@ -86,10 +86,7 @@ export function PropHistoryPane({
         </div>
         <ul className="ue:flex ue:flex-col ue:divide-y ue:divide-line/60 ue:text-footnote">
           {entries.map((e) => (
-            <li
-              key={e.rev}
-              className={cn('ue:flex ue:flex-col ue:gap-1 ue:px-3 ue:py-2', e === origin && 'ue:bg-sel')}
-            >
+            <li key={e.rev} className={cn('ue:flex ue:flex-col ue:gap-1 ue:px-3 ue:py-2', e === origin && 'ue:bg-sel')}>
               <div className="ue:flex ue:items-center ue:gap-1.5">
                 <button
                   type="button"

@@ -10,7 +10,11 @@ test('让 Agent 看：带技能、步骤、场景路径、证据和报告细节'
     def: { id: 's4', action: 'click', target: 'WBP_Bag:Btn_Sell' },
     message: '等控件可点超时',
     payload: { code: 'timeout', guards: [{ id: 'g1', ok: true }] },
-    evidence: { screenshot: 'Saved/GameTest/e/1.png', log: 'Saved/GameTest/e/log.txt', selectorError: '候选 Btn_SellAll' },
+    evidence: {
+      screenshot: 'Saved/GameTest/e/1.png',
+      log: 'Saved/GameTest/e/log.txt',
+      selectorError: '候选 Btn_SellAll',
+    },
   })
   assert.ok(s.startsWith('/ue-gametest-authoring'))
   assert.match(s, /第 4 步（id s4）（click）失败：等控件可点超时/)

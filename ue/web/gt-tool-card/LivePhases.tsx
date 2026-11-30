@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { h, t } from '../host.ts'
 import { StepIcon } from '../sections/uekit/gt-run/step-parts.tsx'
 import type { GtJob } from '../sections/uekit/gt-run/types.ts'
@@ -6,7 +6,9 @@ import { groupPhases, pendingRows, type PhaseKey, type TreeRow } from '../sectio
 import { PhaseRow, phaseSummary } from '../sections/uekit/gt-rows/PhaseHead.tsx'
 import { stepTitle } from '../sections/uekit/gt-step-title.ts'
 import { liveStepLine } from './state.ts'
-import { Times } from '../sections/uekit/gt-debug/RunReport.tsx'
+import { Times } from '../sections/uekit/gt-debug/ReportRow.tsx'
+import { TREE_TEXT, treePad, TreeRules } from '../sections/uekit/gt-rows/TreeLine.tsx'
+import { durText } from '../sections/uekit/gt-rows/tree-view.ts'
 
 /** 正在跑的那段最多列这么多行：整份结果跑完后看报告 */
 const LIVE_ROWS = 12
@@ -28,7 +30,7 @@ export function LivePhases({ job, outline }: { job?: GtJob; outline?: GtOutline 
   // 人点过的按人点的，没点过的跟着跑到哪段走
   const [manual, setManual] = useState<Partial<Record<PhaseKey, boolean>>>({})
   return (
-    <div className="ue:flex ue:flex-col ue:divide-y ue:divide-line/60 ue:px-3 ue:py-1">
+    <div className="ue:flex ue:flex-col ue:divide-y ue:divide-line/60 ue:py-0.5">
       {groups.map((g) => {
         const def = outline?.[g.phase]
         const waiting = g.state === 'running' || g.state === 'pending'
@@ -45,20 +47,33 @@ export function LivePhases({ job, outline }: { job?: GtJob; outline?: GtOutline 
         const tops = (rows: TreeRow<Step>[]) => rows.filter((r) => r.depth === 0).length
         const before = tops(all.slice(0, start))
         const after = tops(all.slice(start + shown.length))
+        // 正在跑的那一行（整行高亮）：下一个要跑的步骤；块、子脚本跑到一半时是最里层还在跑的那个块
+        const nextAt = shown.findIndex((r) => r.next)
+        const runningAt =
+          g.state !== 'running' ? -1 : nextAt >= 0 ? nextAt : shown.findLastIndex((r) => !r.step && !r.pending)
         return (
           <div key={g.phase} className="ue:py-0.5">
-            <PhaseRow
-              phase={g.phase}
-              state={g.state}
-              summary={phaseSummary(g.state, g.done, g.total)}
-              open={open && canOpen}
-              onToggle={canOpen ? () => setManual((m) => ({ ...m, [g.phase]: !open })) : undefined}
-            />
+            <div className="ue:px-3">
+              <PhaseRow
+                phase={g.phase}
+                state={g.state}
+                summary={phaseSummary(g.state, g.done, g.total)}
+                open={open && canOpen}
+                onToggle={canOpen ? () => setManual((m) => ({ ...m, [g.phase]: !open })) : undefined}
+              />
+            </div>
             {open && canOpen && (
-              <ul className="ue:flex ue:flex-col ue:gap-1 ue:pb-1">
+              <ul className="ue:flex ue:flex-col ue:pb-1">
                 {start > 0 && <More text={before ? t('前面 {n} 步已跑完', { n: before }) : '…'} />}
                 {shown.map((row, i) => (
-                  <LiveRow key={start + i} row={row} phase={g.phase} outline={def} />
+                  <LiveRow
+                    key={start + i}
+                    row={row}
+                    phase={g.phase}
+                    outline={def}
+                    rule={i > 0 || start > 0}
+                    running={i === runningAt}
+                  />
                 ))}
                 {after > 0 && <More text={t('后面还有 {n} 步', { n: after })} />}
               </ul>
@@ -73,7 +88,7 @@ export function LivePhases({ job, outline }: { job?: GtJob; outline?: GtOutline 
 
 function More({ text }: { text: string }) {
   return (
-    <li className="ue:text-caption ue:text-subtle" style={{ paddingLeft: 22 }}>
+    <li className="ue:py-1 ue:text-caption ue:text-subtle" style={{ paddingLeft: treePad(0) + TREE_TEXT }}>
       {text}
     </li>
   )
@@ -87,44 +102,78 @@ const nameOf = (row: TreeRow<Step>, phase: PhaseKey, outline?: Record<string, un
   return row.kind === 'block' ? t('步骤 {name}', { name: row.key }) : t('调用 {name}', { name: row.key })
 }
 
+/** 正在跑的那一行：淡青底 + 左边一条线（和报告里失败行的画法一样，颜色换成「运行中」） */
+const RUN_STYLE = {
+  background: 'color-mix(in oklab, var(--run) 8%, transparent)',
+  boxShadow: 'inset 2px 0 0 var(--run)',
+}
+
+/** 一行的外框：缩进、上级块的竖线、和上一行之间的分隔线（和报告同一套，TreeLine） */
+function Line({
+  depth,
+  rule,
+  running,
+  children,
+  ...rest
+}: {
+  depth: number
+  rule: boolean
+  running?: boolean
+  children: ReactNode
+  title?: string
+  'data-gt-pending'?: string
+}) {
+  return (
+    <li className="ue:relative" style={running ? RUN_STYLE : undefined} {...rest}>
+      <TreeRules depth={depth} rule={rule} />
+      <div
+        className="ue:flex ue:min-h-7 ue:min-w-0 ue:items-center ue:gap-2 ue:py-1 ue:pr-3"
+        style={{ paddingLeft: treePad(depth) + 14 + 8 }}
+      >
+        {children}
+      </div>
+    </li>
+  )
+}
+
 function LiveRow({
   row,
   phase,
   outline,
+  rule,
+  running,
 }: {
   row: TreeRow<Step>
   phase: PhaseKey
   outline?: Record<string, unknown>[]
+  rule: boolean
+  /** 正在跑的那一行：整行高亮 */
+  running?: boolean
 }) {
   const { cn } = h()
-  const pad = { paddingLeft: 22 + row.depth * 18 }
   if (row.pending)
-    // 还没跑到：空心圈、淡色；下一个要跑的转圈
+    // 还没跑到：空心圈、淡色；下一个要跑的转圈、整行高亮
     return (
-      <li
-        data-gt-pending={row.next ? 'next' : 'later'}
-        className="ue:flex ue:min-w-0 ue:items-center ue:gap-2"
-        style={pad}
-      >
+      <Line depth={row.depth} rule={rule} running={running} data-gt-pending={row.next ? 'next' : 'later'}>
         <StepIcon live={row.next} />
         <span className={cn('ue:min-w-0 ue:truncate', row.next ? 'ue:text-fg' : 'ue:text-subtle')}>
           {stepTitle(row.pending)}
         </span>
-      </li>
+      </Line>
     )
   if (!row.step)
     // 子脚本、块还在跑：调用 / 块那一步的记录要等它跑完才有，先列一行占位，里面的步骤挂在下面
     return (
-      <li className="ue:flex ue:min-w-0 ue:items-center ue:gap-2" style={pad}>
+      <Line depth={row.depth} rule={rule} running={running}>
         <StepIcon live />
         <span className="ue:truncate ue:text-fg">{nameOf(row, phase, outline)}</span>
-      </li>
+      </Line>
     )
   const s = row.step
   const line = liveStepLine(s)
   const bad = s.status === 'failed' && !s.warn
   return (
-    <li className="ue:flex ue:min-w-0 ue:items-center ue:gap-2" style={pad} title={line.detail || undefined}>
+    <Line depth={row.depth} rule={rule} title={line.detail || undefined}>
       <StepIcon s={s.warn ? 'warned' : s.status} />
       <span
         className={cn(
@@ -135,11 +184,17 @@ function LiveRow({
         {line.title}
       </span>
       <Times n={row.times} />
-      {line.detail && (
-        <span className={cn('ue:min-w-0 ue:flex-1 ue:truncate', bad ? 'ue:text-danger' : 'ue:text-subtle')}>
-          {line.detail}
-        </span>
-      )}
-    </li>
+      <span className={cn('ue:min-w-0 ue:flex-1 ue:truncate', bad ? 'ue:text-danger' : 'ue:text-subtle')}>
+        {line.detail}
+      </span>
+      <span
+        className={cn(
+          'ue:shrink-0 ue:font-mono ue:text-caption',
+          (s.durationMs ?? 0) >= 1000 ? 'ue:text-fg' : 'ue:text-subtle',
+        )}
+      >
+        {durText(s.durationMs)}
+      </span>
+    </Line>
   )
 }

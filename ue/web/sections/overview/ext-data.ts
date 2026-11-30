@@ -10,9 +10,7 @@ import { pget, useLoad } from '../../api.ts'
 export function useExtStatus(projectId: string | undefined) {
   return useLoad(
     () =>
-      projectId
-        ? pget<{ items: ExtensionStatus[]; error?: string }>(projectId, 'ext')
-        : Promise.resolve(undefined),
+      projectId ? pget<{ items: ExtensionStatus[]; error?: string }>(projectId, 'ext') : Promise.resolve(undefined),
     [projectId],
     0,
     `${projectId}/ext-status`,

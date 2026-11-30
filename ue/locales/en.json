@@ -3218,7 +3218,6 @@
   "还没在这里跑过：跑完后这里是这次运行的报告": "Not run here yet: after a run, its report shows here",
   "跑完后出报告；跑着时看「运行记录」": "The report comes after the run finishes; while running, see the Run log",
   "全部通过": "All passed",
-  "整块": "whole block",
   "脚本没有声明参数和变量；暂停时这里显示此刻用到的变量": "The script declares no parameters or variables; while paused, the variables in use show here",
   "暂停时显示": "Shown while paused",
   "设断点 / 取消断点": "Toggle breakpoint",
@@ -5356,5 +5355,14 @@
   "在「{step}」": "during \"{step}\"",
   "上次运行：{what}": "Last run: {what}",
   "循环里跑了 {n} 次，这里是最后一次的结果": "Ran {n} times in the loop; showing the last result",
-  "执行 {n} 次": "Ran {n}×"
+  "执行 {n} 次": "Ran {n}×",
+  "用时 {d}": "took {d}",
+  "还有 {n} 步": "{n} more",
+  "环境": "Environment",
+  "失败的 {n} 步": "{n} failed steps",
+  "定位": "Locate",
+  "{n} 步 · 失败 {m} 步": "{n} steps · {m} failed",
+  "列哪些步骤": "Steps to list",
+  "全部步骤": "All steps",
+  "只看失败": "Failed only"
 }

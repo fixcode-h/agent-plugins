@@ -20,10 +20,7 @@ export function ConfigPage() {
   const View = tab.View
   return (
     <div className="ue:flex ue:min-h-0 ue:flex-1 ue:flex-col">
-      <PageHead
-        title={t('配置')}
-        desc={t('每一层 ini 各写了什么、最后哪层生效；GameplayTag 和引用它的资源。只读')}
-      >
+      <PageHead title={t('配置')} desc={t('每一层 ini 各写了什么、最后哪层生效；GameplayTag 和引用它的资源。只读')}>
         <ui.Segmented
           size="sm"
           label={t('配置页签')}

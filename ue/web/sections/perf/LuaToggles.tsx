@@ -11,7 +11,11 @@ export function LuaToggles() {
   if (!lua.info.lua) return null
   return (
     <span className="ue:flex ue:items-center ue:gap-1">
-      <Chip on={lua.luaOnly} onClick={() => lua.setLuaOnly(!lua.luaOnly)} title={t('非 Lua 的块变淡，还能看出是从哪个 UE 回调进来的')}>
+      <Chip
+        on={lua.luaOnly}
+        onClick={() => lua.setLuaOnly(!lua.luaOnly)}
+        title={t('非 Lua 的块变淡，还能看出是从哪个 UE 回调进来的')}
+      >
         {t('只看 Lua')}
       </Chip>
       <Chip

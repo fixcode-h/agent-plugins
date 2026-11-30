@@ -221,142 +221,147 @@ function TraceBody({
 
   return (
     <LuaTraceCtx.Provider value={lua}>
-    <div className="ue:flex ue:min-h-0 ue:flex-1 ue:flex-col ue:motion-safe:animate-fade">
-      <StatsBar items={items} badge={range ? t('区间') : 'trace'} />
-      {growing && (
-        <Note tone="info">
-          {growing.live
-            ? t('还在录制：先显示已经录下的部分，新数据每隔几秒自动补上；停止录制后是完整结果')
-            : growing.note}
-        </Note>
-      )}
-      <div className="ue:flex ue:min-h-0 ue:flex-1 ue:flex-col ue:lg:flex-row">
-        <div className="ue:flex ue:min-h-[420px] ue:min-w-0 ue:flex-1 ue:flex-col">
-          <FramesSection
-            frames={f}
-            error={frames.error}
-            onRetry={() => void frames.reload()}
-            duration={duration}
-            range={range}
-            view={view}
-            strip={strip}
-            setStrip={setStrip}
-            marks={marks.data?.items ?? []}
-            budget={BUDGET}
-            lua={luaFrames}
-            selected={selFrame}
-            onSelect={pickFrame}
-            onRange={pickRange}
-            onZoom={(x) => zoom(x.t0, x.t1)}
-          />
-          <Section
-            className="ue:min-h-0 ue:flex-1 ue:border-t ue:border-line"
-            title={t('时间轴')}
-            aside={
-              <span className="ue:flex ue:items-center ue:gap-3 ue:text-caption ue:text-subtle">
-                <LuaToggles />
-                <span className={luaInfo.lua ? 'ue:hidden ue:min-[1900px]:inline' : 'ue:hidden ue:xl:inline'}>
-                  {t('滚轮缩放 · 拖动平移 · 刻度条上拖选范围 · F 缩放到选中 · 右键更多')}
-                </span>
-                <span className="ue:font-mono">{fmtMs((view.t1 - view.t0) * 1000)}</span>
-                <LinkBtn onClick={() => setViewState({ t0: 0, t1: duration })}>
-                  <Maximize2 className="ue:h-3 ue:w-3" /> {t('看全部')}
-                </LinkBtn>
-              </span>
-            }
-          >
-            <ErrorText>{timing.error}</ErrorText>
-            <WidthProbe onWidth={(n) => (w.current = n)} />
-            <Timeline
-              main={main}
-              workers={workers}
-              showWorkers={showWorkers}
-              onToggleWorkers={() => setShowWorkers((s) => !s)}
-              timing={timing.data}
-              loading={timing.loading}
-              view={view}
-              setView={setView}
+      <div className="ue:flex ue:min-h-0 ue:flex-1 ue:flex-col ue:motion-safe:animate-fade">
+        <StatsBar items={items} badge={range ? t('区间') : 'trace'} />
+        {growing && (
+          <Note tone="info">
+            {growing.live
+              ? t('还在录制：先显示已经录下的部分，新数据每隔几秒自动补上；停止录制后是完整结果')
+              : growing.note}
+          </Note>
+        )}
+        <div className="ue:flex ue:min-h-0 ue:flex-1 ue:flex-col ue:lg:flex-row">
+          <div className="ue:flex ue:min-h-[420px] ue:min-w-0 ue:flex-1 ue:flex-col">
+            <FramesSection
+              frames={f}
+              error={frames.error}
+              onRetry={() => void frames.reload()}
               duration={duration}
               range={range}
-              onRange={setRange}
-              frames={f}
+              view={view}
+              strip={strip}
+              setStrip={setStrip}
               marks={marks.data?.items ?? []}
-              budget={BUDGET.target}
-              timer={timer?.id}
-              picked={picked}
-              onPick={pickBlock}
-              actions={actions}
+              budget={BUDGET}
+              lua={luaFrames}
+              selected={selFrame}
+              onSelect={pickFrame}
+              onRange={pickRange}
+              onZoom={(x) => zoom(x.t0, x.t1)}
             />
-          </Section>
-        </div>
-        <aside
-          ref={paneRef}
-          style={pane.style('60%')}
-          className="ue:relative ue:flex ue:min-h-[480px] ue:shrink-0 ue:flex-col ue:border-t ue:border-line ue:lg:w-(--pane-w) ue:lg:max-w-(--pane-max) ue:lg:border-t-0 ue:lg:border-l"
-        >
-          <div className="ue:absolute ue:inset-y-0 ue:-left-[3px] ue:hidden ue:w-[6px] ue:lg:block">
-            <SplitHandle pane={pane} paneRef={paneRef} side="right" reserve={() => 480} edge />
+            <Section
+              className="ue:min-h-0 ue:flex-1 ue:border-t ue:border-line"
+              title={t('时间轴')}
+              aside={
+                <span className="ue:flex ue:items-center ue:gap-3 ue:text-caption ue:text-subtle">
+                  <LuaToggles />
+                  <span className={luaInfo.lua ? 'ue:hidden ue:min-[1900px]:inline' : 'ue:hidden ue:xl:inline'}>
+                    {t('滚轮缩放 · 拖动平移 · 刻度条上拖选范围 · F 缩放到选中 · 右键更多')}
+                  </span>
+                  <span className="ue:font-mono">{fmtMs((view.t1 - view.t0) * 1000)}</span>
+                  <LinkBtn onClick={() => setViewState({ t0: 0, t1: duration })}>
+                    <Maximize2 className="ue:h-3 ue:w-3" /> {t('看全部')}
+                  </LinkBtn>
+                </span>
+              }
+            >
+              <ErrorText>{timing.error}</ErrorText>
+              <WidthProbe onWidth={(n) => (w.current = n)} />
+              <Timeline
+                main={main}
+                workers={workers}
+                showWorkers={showWorkers}
+                onToggleWorkers={() => setShowWorkers((s) => !s)}
+                timing={timing.data}
+                loading={timing.loading}
+                view={view}
+                setView={setView}
+                duration={duration}
+                range={range}
+                onRange={setRange}
+                frames={f}
+                marks={marks.data?.items ?? []}
+                budget={BUDGET.target}
+                timer={timer?.id}
+                picked={picked}
+                onPick={pickBlock}
+                actions={actions}
+              />
+            </Section>
           </div>
-          <div className="ue:flex ue:min-h-0 ue:flex-[1.1] ue:flex-col">
-            <Tabs
-              value={tab}
-              onChange={setTab}
-              items={[
-                { key: 'timers', label: t('计时器') },
-                { key: 'counters', label: t('计数器') },
-                { key: 'log', label: t('日志') },
-              ]}
-            />
-            <div key={tab} className="ue:flex ue:min-h-0 ue:flex-1 ue:flex-col ue:motion-safe:animate-fade">
-              {tab === 'timers' && (
-                <TimersTable
-                  id={id}
-                  range={range}
-                  seconds={r.t1 - r.t0}
-                  // 整段统计要扫全部事件，桥接在编辑器游戏线程上算：录制中每多录 10 秒才重算一次，别拖慢被测的编辑器
-                  rev={growing ? Math.floor(rev / 10) : -1}
-                  picked={timer?.id}
-                  actions={{ onPick: (x) => pickTimer(x.id, x.name), onSlowest: (x) => actions.slowest(x.id, x.name) }}
-                />
-              )}
-              {tab === 'counters' && (
-                <Counters
-                  id={id}
-                  range={range}
-                  duration={duration}
-                  defaults={luaInfo.lua ? [...LUA_COUNTERS] : undefined}
-                />
-              )}
-              {tab === 'log' && (
-                <TraceLog
-                  id={id}
-                  range={range}
-                  onJump={(s) => {
-                    const half = (view.t1 - view.t0) / 2
-                    setViewState({ t0: Math.max(0, s - half), t1: s + half })
-                  }}
-                />
-              )}
+          <aside
+            ref={paneRef}
+            style={pane.style('60%')}
+            className="ue:relative ue:flex ue:min-h-[480px] ue:shrink-0 ue:flex-col ue:border-t ue:border-line ue:lg:w-(--pane-w) ue:lg:max-w-(--pane-max) ue:lg:border-t-0 ue:lg:border-l"
+          >
+            <div className="ue:absolute ue:inset-y-0 ue:-left-[3px] ue:hidden ue:w-[6px] ue:lg:block">
+              <SplitHandle pane={pane} paneRef={paneRef} side="right" reserve={() => 480} edge />
             </div>
-          </div>
-          <LowerPane
-            id={id}
-            range={range}
-            whole={r}
-            timer={timer}
-            picked={picked}
-            setPicked={setPicked}
-            lower={lower}
-            setLower={setLower}
-            hasLua={luaInfo.lua}
-            laneName={laneName}
-            actions={actions}
-            onAgent={onAgent}
-          />
-        </aside>
+            <div className="ue:flex ue:min-h-0 ue:flex-[1.1] ue:flex-col">
+              <Tabs
+                value={tab}
+                onChange={setTab}
+                items={[
+                  { key: 'timers', label: t('计时器') },
+                  { key: 'counters', label: t('计数器') },
+                  { key: 'log', label: t('日志') },
+                ]}
+              />
+              <div key={tab} className="ue:flex ue:min-h-0 ue:flex-1 ue:flex-col ue:motion-safe:animate-fade">
+                {tab === 'timers' && (
+                  <TimersTable
+                    id={id}
+                    range={range}
+                    seconds={r.t1 - r.t0}
+                    // 整段统计要扫全部事件，桥接在编辑器游戏线程上算：录制中每多录 10 秒才重算一次，别拖慢被测的编辑器
+                    rev={growing ? Math.floor(rev / 10) : -1}
+                    picked={timer?.id}
+                    actions={{
+                      onPick: (x) => pickTimer(x.id, x.name),
+                      onSlowest: (x) => actions.slowest(x.id, x.name),
+                    }}
+                  />
+                )}
+                {tab === 'counters' && (
+                  <Counters
+                    id={id}
+                    range={range}
+                    duration={duration}
+                    defaults={luaInfo.lua ? [...LUA_COUNTERS] : undefined}
+                  />
+                )}
+                {tab === 'log' && (
+                  <TraceLog
+                    id={id}
+                    range={range}
+                    onJump={(s) => {
+                      const half = (view.t1 - view.t0) / 2
+                      setViewState({ t0: Math.max(0, s - half), t1: s + half })
+                    }}
+                  />
+                )}
+              </div>
+            </div>
+            <LowerPane
+              id={id}
+              range={range}
+              whole={r}
+              timer={timer}
+              picked={picked}
+              setPicked={setPicked}
+              lower={lower}
+              setLower={setLower}
+              hasLua={luaInfo.lua}
+              laneName={laneName}
+              actions={actions}
+              onAgent={onAgent}
+            />
+          </aside>
+        </div>
+        {f && f.total > f.start.length && (
+          <Note tone="info">{t('帧太多，只读了前 {n} 帧', { n: f.start.length })}</Note>
+        )}
       </div>
-      {f && f.total > f.start.length && <Note tone="info">{t('帧太多，只读了前 {n} 帧', { n: f.start.length })}</Note>}
-    </div>
     </LuaTraceCtx.Provider>
   )
 }

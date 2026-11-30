@@ -5,7 +5,14 @@ import { op, pget, ppost, useAction, useLoad } from '../../api.ts'
 import { useToChat } from '../../chat.tsx'
 import { useUe } from '../../ctx.tsx'
 import { h, t } from '../../host.ts'
-import { PANE_FIXED, PANE_FIXED_H, STACK, SplitHandle, usePane, usePaneHeight } from '@panel/web/src/components/ui/split-pane'
+import {
+  PANE_FIXED,
+  PANE_FIXED_H,
+  STACK,
+  SplitHandle,
+  usePane,
+  usePaneHeight,
+} from '@panel/web/src/components/ui/split-pane'
 import { Card, Confirm, PageHead, fmtTime, kindLabel } from '../../ui.tsx'
 import { RunBar } from '../RunBar.tsx'
 import type { GtRunSummary } from '../uekit/gt-run/types.ts'

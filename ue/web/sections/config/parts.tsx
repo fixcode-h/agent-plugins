@@ -79,8 +79,16 @@ export function ConfigKeySpecimen() {
       values: ['2048'],
       last: t('项目 {name}', { name: 'DefaultEngine' }),
       layers: [
-        { label: t('引擎 {name}', { name: 'BaseEngine' }), file: 'BaseEngine.ini', entries: [{ op: '', key: 'r.Shadow.MaxResolution', value: '1024', line: 12 }] },
-        { label: t('项目 {name}', { name: 'DefaultEngine' }), file: f, entries: [{ op: '', key: 'r.Shadow.MaxResolution', value: '2048', line: 3 }] },
+        {
+          label: t('引擎 {name}', { name: 'BaseEngine' }),
+          file: 'BaseEngine.ini',
+          entries: [{ op: '', key: 'r.Shadow.MaxResolution', value: '1024', line: 12 }],
+        },
+        {
+          label: t('项目 {name}', { name: 'DefaultEngine' }),
+          file: f,
+          entries: [{ op: '', key: 'r.Shadow.MaxResolution', value: '2048', line: 3 }],
+        },
       ],
     },
     {
@@ -89,7 +97,13 @@ export function ConfigKeySpecimen() {
       last: t('项目 {name}', { name: 'DefaultEngine' }),
       live: ['/Game/A', '/Plugin/B'],
       differs: true,
-      layers: [{ label: t('项目 {name}', { name: 'DefaultEngine' }), file: f, entries: [{ op: '+', key: 'Paths', value: '/Game/A', line: 8 }] }],
+      layers: [
+        {
+          label: t('项目 {name}', { name: 'DefaultEngine' }),
+          file: f,
+          entries: [{ op: '+', key: 'Paths', value: '/Game/A', line: 8 }],
+        },
+      ],
     },
   ]
   return (

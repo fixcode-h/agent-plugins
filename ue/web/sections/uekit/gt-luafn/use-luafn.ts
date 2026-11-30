@@ -25,5 +25,11 @@ export function useLuaFns(project: string) {
     load.setData({ ...r, file: load.data?.file ?? '' })
     return r
   }
-  return { data: load.data, loading: load.loading, error: load.error || load.data?.error || '', save, reload: load.reload }
+  return {
+    data: load.data,
+    loading: load.loading,
+    error: load.error || load.data?.error || '',
+    save,
+    reload: load.reload,
+  }
 }
