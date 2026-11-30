@@ -12,6 +12,8 @@ const atLeast = (v: string | undefined, min: string) => !!v && satisfies(v.repla
 export const refSupported = (gameTestVersion?: string) => atLeast(gameTestVersion, REF_MIN_VERSION)
 /** GameTest 2.5.0 起运行设置认 pieWindow（PIE 开在选中的视口 / 独立窗口），旧版 pie.start 只开独立窗口 */
 export const pieWindowSupported = (gameTestVersion?: string) => atLeast(gameTestVersion, '2.5.0')
+/** GameTest 2.12.0 起运行设置认 overlay（跑测试时画面上标出点击和控件），旧版读到会报未知字段 */
+export const overlaySupported = (gameTestVersion?: string) => atLeast(gameTestVersion, '2.12.0')
 
 /** 文件里原本写的 schemaVersion（打开时数据层会整理，所以从原文读，不从整理后的 doc 读） */
 export function rawSchemaVersion(text: string): number {
