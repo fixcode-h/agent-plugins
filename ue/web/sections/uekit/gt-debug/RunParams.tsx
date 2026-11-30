@@ -5,6 +5,7 @@ import { h, t } from '../../../host.ts'
 import { parseScalar, scalarText } from '../gt-cond/compare.tsx'
 import { useGm } from '../../gm/use-gm.ts'
 import { ParamTable } from './ParamTable.tsx'
+import { MATRIX_MAX, MatrixRows, type MatrixRow } from './MatrixRows.tsx'
 
 /** 上次填的值：同一个脚本再跑时接着用（每个人自己的，存浏览器） */
 const LAST_KEY = 'ue.gt.lastParams'
@@ -33,11 +34,14 @@ export function RunParams({
   doc,
   scenario,
   onRun,
+  onRunMatrix,
   onCancel,
 }: {
   doc: GtScript
   scenario: string
   onRun: (params: Record<string, unknown>) => void
+  /** 按表跑（M6）：给了才出「按表跑」页签 */
+  onRunMatrix?: (rows: MatrixRow[]) => void
   onCancel: () => void
 }) {
   const { ui } = h()
@@ -48,12 +52,26 @@ export function RunParams({
     const last = readLast(scenario)
     return Object.fromEntries(Object.entries(params).map(([k, p]) => [k, scalarText(k in last ? last[k] : p.default)]))
   })
-  const submit = () => {
+  // 跑一次 / 按表跑（GameTest 2.13.0 的 gt.run rows）
+  const [mode, setMode] = useState<'once' | 'matrix'>('once')
+  const [matrix, setMatrix] = useState<{ rows?: MatrixRow[]; note?: string }>({})
+  const changed = () => {
     const out: Record<string, unknown> = {}
     for (const [k, p] of Object.entries(params)) {
       const v = parseScalar(vals[k] ?? '')
       if (JSON.stringify(v) !== JSON.stringify(p.default ?? '')) out[k] = v
     }
+    return out
+  }
+  const rowsOk = !!matrix.rows?.length && matrix.rows.length <= MATRIX_MAX
+  const submitMatrix = () => {
+    if (!rowsOk || !matrix.rows || !onRunMatrix) return
+    saveLast(scenario, Object.fromEntries(Object.entries(vals).map(([k, v]) => [k, parseScalar(v)])))
+    onRunMatrix(matrix.rows)
+  }
+  const submit = () => {
+    if (mode === 'matrix') return submitMatrix()
+    const out = changed()
     saveLast(scenario, Object.fromEntries(Object.entries(vals).map(([k, v]) => [k, parseScalar(v)])))
     onRun(out)
   }
@@ -63,19 +81,53 @@ export function RunParams({
       size="md"
       onOpenChange={(o: boolean) => !o && onCancel()}
       title={t('运行参数')}
-      description={t('这个脚本声明了参数：改了的这次运行用改的值，没改的按默认值。以 = 开头写表达式。')}
+      description={
+        mode === 'matrix'
+          ? t('按表跑：选一个参数，按表格或 JSON 里的每个值各跑一次（批量一行一项），其余参数用「跑一次」里填的值。')
+          : t('这个脚本声明了参数：改了的这次运行用改的值，没改的按默认值。以 = 开头写表达式。')
+      }
       footer={
         <>
+          {mode === 'matrix' && (
+            <span className="ue:mr-auto ue:text-footnote ue:text-subtle">
+              {matrix.note
+                ? matrix.note
+                : (matrix.rows?.length ?? 0) > MATRIX_MAX
+                  ? t('{n} 行，一次最多 {m} 行：筛选少一点', { n: matrix.rows?.length ?? 0, m: MATRIX_MAX })
+                  : t('将跑 {n} 行', { n: matrix.rows?.length ?? 0 })}
+            </span>
+          )}
           <ui.Button variant="secondary" onClick={onCancel}>
             {t('取消')}
           </ui.Button>
-          <ui.Button onClick={submit}>
+          <ui.Button onClick={submit} disabled={mode === 'matrix' && !rowsOk}>
             <Play className="ue:h-3.5 ue:w-3.5" />
-            {t('运行')}
+            {mode === 'matrix' ? t('按表跑') : t('运行')}
           </ui.Button>
         </>
       }
     >
+      {onRunMatrix && (
+        <ui.Segmented
+          size="sm"
+          label={t('跑一次 / 按表跑')}
+          value={mode}
+          onChange={setMode}
+          options={[
+            { id: 'once', label: t('跑一次') },
+            { id: 'matrix', label: t('按表跑') },
+          ]}
+        />
+      )}
+      {mode === 'matrix' ? (
+        <MatrixRows
+          gm={gm}
+          scenario={scenario}
+          params={Object.keys(params)}
+          base={changed()}
+          onRows={(rows, note) => setMatrix({ rows, note })}
+        />
+      ) : (
       <form
         className="ue:flex ue:flex-col ue:gap-2.5"
         onSubmit={(e) => {
@@ -112,6 +164,7 @@ export function RunParams({
         ))}
         <button type="submit" hidden />
       </form>
+      )}
     </ui.Modal>
   )
 }

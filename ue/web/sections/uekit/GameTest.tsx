@@ -14,6 +14,7 @@ import {
   SlidersHorizontal,
 } from 'lucide-react'
 import { ObjectsTab } from './gt-objects/ObjectsTab.tsx'
+import { GtOverview } from './gt-overview/GtOverview.tsx'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { op, useAction } from '../../api.ts'
 import { useUe } from '../../ctx.tsx'
@@ -94,7 +95,7 @@ export function GameTest() {
   const [runs, setRuns] = useState<GtRunSummary[]>([])
   const [error, setError] = useState('')
   const [query, setQuery] = useState('')
-  const [tab, setTab] = useState<'scenarios' | 'objects' | 'runs'>('scenarios')
+  const [tab, setTab] = useState<'scenarios' | 'objects' | 'runs' | 'overview'>('scenarios')
   // 「节点」页签里给编辑器画节点面板的位置（编辑器用 portal 画进来）
   const [paletteHost, setPaletteHost] = useState<HTMLDivElement | null>(null)
   // 左栏「最近运行」里点的那次：打开那个脚本，右栏看这次的报告
@@ -345,9 +346,16 @@ export function GameTest() {
   const runScenario = (s: Scenario, ignoreSkipIf?: boolean, extra?: Record<string, unknown>) =>
     startRun(s.name, { scenario: s.relativePath, ...(ignoreSkipIf ? { ignoreSkipIf: true } : {}), ...extra })
   /** 批量：一个接一个跑（GameTest 1.2），进度和结果从 gt.job 事件的 batch 来 */
-  const startBatch = (args: { tag?: string; scenarios?: string[]; name?: string }) =>
+  const startBatch = (args: {
+    tag?: string
+    scenarios?: string[]
+    name?: string
+    // 按表跑（GameTest 2.13.0）：一份脚本按参数表一行跑一次
+    scenario?: string
+    rows?: unknown[]
+  }) =>
     run('run', async () => {
-      const r = await op<{ batchId: string; scenarios: number }>(project.id, 'gt.run', args)
+      const r = await op<{ batchId: string; scenarios?: number; rows?: number }>(project.id, 'gt.run', args)
       setClosedBatch(undefined)
       // 推送可能比返回先到：已经有这一批的进度就留着
       setJob((old) =>
@@ -363,7 +371,7 @@ export function GameTest() {
                 id: r.batchId,
                 label: args.name ?? (args.tag ? `tag:${args.tag}` : ''),
                 active: true,
-                total: r.scenarios,
+                total: r.scenarios ?? r.rows ?? 0,
                 passed: 0,
                 failed: 0,
               },
@@ -597,6 +605,8 @@ export function GameTest() {
               { id: 'scenarios', label: t('脚本') },
               { id: 'objects', label: t('对象') },
               { id: 'runs', label: `${t('最近运行')} ${runs.length}` },
+              // 回归总览（GameTest 全面审视 M1）：左边照旧是脚本树，右边换成总览
+              { id: 'overview', label: t('总览') },
             ]}
           />
         }
@@ -641,6 +651,8 @@ export function GameTest() {
                 : (recLeaf ?? (recording ? undefined : selected))?.relativePath.replace(/\.json$/i, '')
             }
             onOpen={(_p, s) => {
+              // 总览页签里点脚本：回到脚本页签打开它
+              if (tab === 'overview') setTab('scenarios')
               // 录制中右边是录制界面：不能换去别的脚本，先停止
               if (recording)
                 return h().toast.error(t('正在录制「{name}」：先停止或放弃再打开别的脚本', { name: rec?.name ?? '' }))
@@ -775,6 +787,29 @@ export function GameTest() {
               })()
             }}
           />
+        ) : tab === 'overview' && list ? (
+          <GtOverview
+            project={project.id}
+            tags={tags}
+            refresh={history}
+            live={live}
+            onOpen={(scenario, runId) => {
+              setTab('scenarios')
+              if (runId) setOpenRun({ scenario, runId, n: Date.now() })
+              open(scenario)
+            }}
+            onRunTag={
+              !recording && !busy && !running
+                ? (tag) =>
+                    void (tag
+                      ? startBatch({ tag })
+                      : startBatch({
+                          scenarios: list.scenarios.filter((s) => !s.parseError).map((s) => s.relativePath),
+                          name: t('全部场景'),
+                        }))
+                : undefined
+            }
+          />
         ) : selected && list ? (
           <GtEditor
             key={selected.relativePath}
@@ -811,7 +846,9 @@ export function GameTest() {
                 ? (from, extra) =>
                     void (from
                       ? runFrom(selected, from.doc as unknown as GtScenarioFile, { key: `steps.${from.index}` })
-                      : runScenario(selected, false, extra))
+                      : Array.isArray(extra?.rows)
+                        ? startBatch({ scenario: selected.relativePath, rows: extra.rows, name: `${selected.name} · ${t('按表跑')}` })
+                        : runScenario(selected, false, extra))
                 : undefined
             }
             run={

@@ -12,6 +12,7 @@ import { JOB_WAIT_DEFAULT_MS, jobProgress, waitIdle, waitJob } from './gt-job-wa
 import { readLocal } from '../store.ts'
 import { refOfRun } from '../../shared/gt-script/gm/ref-of-run.ts'
 import { docActions, lookDocs } from './gt-docs/look-docs.ts'
+import { recordRun, recordValidate, recordVerdict } from './gt-stats/record.ts'
 import { pausedOnFailHint, pendingFailure, resumeFailed, withFailInfo } from './gt-fail.ts'
 
 /**
@@ -31,6 +32,9 @@ function runArgs(a: Record<string, unknown>) {
   if (a.tag) return { tag: a.tag, ...(a.name ? { name: a.name } : {}), ...rerun }
   if (Array.isArray(a.scenarios) && a.scenarios.length)
     return { scenarios: a.scenarios, ...(a.name ? { name: a.name } : {}), ...rerun }
+  // 按表跑（GameTest 2.13.0）：同一份脚本按参数表一行跑一次，复用批量
+  if (a.scenario && Array.isArray(a.rows) && a.rows.length)
+    return { scenario: a.scenario, rows: a.rows, ...(a.name ? { name: a.name } : {}), ...rerun }
   const all = a.ignoreSkipIf === true ? { ignoreSkipIf: true } : {}
   const v3 = Object.fromEntries(
     ['params', 'from', 'to', 'through'].filter((k) => a[k] !== undefined).map((k) => [k, a[k]]),
@@ -173,7 +177,7 @@ export const GT_TOOL = tool(
   'GameTest：在 PIE / 游戏进程里跑 UI 和玩法测试脚本（场景根下的 JSON，schemaVersion 5；对象引用 {class, in?, ident}、部件 {obj, part}，属性路径 @/子控件.属性、@.属性、@#Lua字段、@:状态；写法按技能 ue-gametest-authoring）。' +
     'look what=…：status 连接；props 属性树和推荐标识；widgets WBP 控件树；screen 此刻屏上控件（含列表条目），带 node 出它的引用；vars 字段和函数；api 接口库；actions 动作字段；docs 查写法（先查它，别读插件源码）；scenarios 场景；library 公共库（写前先查）；gmRecent 刚执行的 GM；history 最近结果。' +
     '写测试：look→写文件→validate（能机械改的错回 fix.edits，fix=true 直接改）；新场景先 edit op=scaffold 出三段骨架；改已有场景用 edit 按步骤 id 增删改（改完自动校验），不整份重写。' +
-    'run：scenario（可带 params、from / to / through 步骤 id，停住后 resume；失败默认停住，改好文件后 resume 在现场重做这一步）、steps + name 或批量 tag / scenarios，马上返回编号；job 等进度（最多 45 秒）；report 报告（截图、日志、坐标）；step 执行一步（只查状态用 ue_lua eval）；resolve 核对引用；inspect 看视口某点；stop 停。' +
+    'run：scenario（可带 params、from / to / through 步骤 id，停住后 resume；失败默认停住，改好文件后 resume 在现场重做这一步）、steps + name、批量 tag / scenarios，或 scenario + rows 按参数表多行跑，马上返回编号；job 等进度（最多 45 秒）；report 报告（截图、日志、坐标）；step 执行一步（只查状态用 ue_lua eval）；resolve 核对引用；inspect 看视口某点；stop 停。' +
     '预备段自动开游戏，不写 pie.start；aborted 就重跑。编辑器没开时 look、report 读磁盘。跑场景文件通过的 report / job 算完成依据。',
   {
     action: {
@@ -198,6 +202,12 @@ export const GT_TOOL = tool(
     rerunOnFail: { type: 'number', description: 'run：失败后原样再跑几次 0–3（批量默认 1）' },
     tag: { type: 'string' },
     scenarios: { type: 'array', items: { type: 'string' } },
+    rows: {
+      type: 'array',
+      items: { type: 'object' },
+      description:
+        'run 按表跑：和 scenario 一起给 [{label, params}]，每行一组参数，结果在 job 的 batch.items（带 row）',
+    },
     refs: { type: 'array', items: { type: 'object' }, description: 'resolve：[{id?, ref}]' },
     checks: { type: 'array', items: { type: 'object' }, description: 'resolve：带 skipIf 的步' },
     ignoreSkipIf: { type: 'boolean' },
@@ -239,10 +249,17 @@ export const GT_TOOL = tool(
     switch (a.action) {
       case 'look':
         return look(op, a, ctx)
-      case 'validate':
-        return out(await gtValidate(op, a, ctx))
-      case 'run':
-        return out(await gtRun(op, a, ctx))
+      case 'validate': {
+        const r = await gtValidate(op, a, ctx)
+        // Agent 常错统计（A7）：只记工具返回的错误码
+        recordValidate(ctx.project.id, a, r as Record<string, unknown>)
+        return out(r)
+      }
+      case 'run': {
+        const r = await gtRun(op, a, ctx)
+        recordRun(ctx.project.id, a, r as Record<string, unknown>)
+        return out(r)
+      }
       case 'step':
         return out(await op('gt.step', { step: a.step ?? {} }, 120000))
       case 'resolve':
@@ -268,6 +285,7 @@ export const GT_TOOL = tool(
             if (line !== said) ctx.progress((said = line))
           },
         })
+        recordVerdict(ctx.project.id, job as Record<string, unknown>)
         // 停在失败上：提示换成「改好这一步 resume 在现场重做」
         const fail = job.paused === true ? await pendingFailure(op) : undefined
         const shown = fail ? { ...job, pausedOnFail: fail.at, hint: pausedOnFailHint(fail.at, fail.message) } : job
@@ -275,6 +293,7 @@ export const GT_TOOL = tool(
       }
       case 'report': {
         const report = await op('gt.report', { runId: a.runId })
+        recordVerdict(ctx.project.id, report as Record<string, unknown>)
         return withVerdict(out(withBlockedHint(await withFailInfo(op, report))), gtVerdict(report))
       }
       case 'edit':

@@ -64,6 +64,7 @@ const DEBUG: DebugApi = {
   run: noop,
   pending: undefined,
   confirmParams: noop,
+  confirmMatrix: noop,
   cancelParams: noop,
   pause: noop,
   resume: noop,
