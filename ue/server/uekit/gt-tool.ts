@@ -205,7 +205,8 @@ export const GT_TOOL = tool(
     rows: {
       type: 'array',
       items: { type: 'object' },
-      description: 'run 按表跑：和 scenario 一起给 [{label, params}]，每行一组参数，结果在 job 的 batch.items（带 row）',
+      description:
+        'run 按表跑：和 scenario 一起给 [{label, params}]，每行一组参数，结果在 job 的 batch.items（带 row）',
     },
     refs: { type: 'array', items: { type: 'object' }, description: 'resolve：[{id?, ref}]' },
     checks: { type: 'array', items: { type: 'object' }, description: 'resolve：带 skipIf 的步' },
