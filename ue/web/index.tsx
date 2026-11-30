@@ -1,4 +1,6 @@
 import { GtToolCard } from './gt-tool-card/GtToolCard.tsx'
+import { GtScheduleForm } from './sections/uekit/gt-overview/ScheduleForm.tsx'
+import { GT_SCHEDULE_ID } from './sections/uekit/gt-overview/schedules.ts'
 import { Sparkles } from 'lucide-react'
 import { TableBindDialogSpecimen } from './sections/gm/TableBindDialog.tsx'
 import { TablePickSpecimen } from './sections/gm/TablePick.tsx'
@@ -96,6 +98,16 @@ const activate: ActivateWeb = (host) => {
     Status,
     // 对话里 Agent 跑 GameTest 脚本的那一行（面板 2026-11-26 的 toolCards，旧面板不画）：跑的哪个脚本、状态、展开看每步
     toolCards: [{ id: 'gt-run', tool: 'ue_gametest', match: (a) => a.action === 'run', Card: GtToolCard }],
+    // 面板「计划」里的一种内容（面板 2026-11-30 的 scheduleContents，旧面板没有）：定时跑 GameTest 回归集（GameTest 全面审视 M1）
+    scheduleContents: [
+      {
+        id: GT_SCHEDULE_ID,
+        label: t('跑 GameTest 回归集'),
+        desc: t('到点开编辑器、按标签跑一批 GameTest 脚本并汇总结果'),
+        available: (projectId: string) => ueProjects.has(projectId),
+        Form: GtScheduleForm,
+      },
+    ],
     // AI 分析窗口右侧的应用面板（插件接口 6）：GameTest「AI 整理」回复里的 gametest-tidy 代码块，逐条勾选后写回场景
     reports: [
       {

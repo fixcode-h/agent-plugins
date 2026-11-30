@@ -45,13 +45,9 @@ export async function createScript(projectRoot: string, a: LibArgs) {
   const name = (a.name ?? '').trim()
   const to = await freshTarget(projectRoot, a, `${stemOf(name)}.json`)
   await mkdir(path.dirname(to.abs), { recursive: true })
-  const doc = {
-    kind: 'gametest-scenario',
-    schemaVersion: SCHEMA_VERSION,
-    name,
-    tags: [],
-    steps: [],
-  }
+  // 带了内容（乱点「存成脚本」）就用它，名字、kind、版本以这里为准（免得和文件名对不上），排在最前面
+  const { kind: _kind, schemaVersion: _ver, name: _name, ...body } = a.doc ?? {}
+  const doc = { kind: 'gametest-scenario', schemaVersion: SCHEMA_VERSION, name, tags: [], steps: [], ...body }
   await writeFile(to.abs, JSON.stringify(doc, null, '\t') + '\n', 'utf8')
   touchIndexed([to.abs])
   return { path: to.rel }

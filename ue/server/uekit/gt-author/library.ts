@@ -4,7 +4,7 @@ import path from 'node:path'
 /**
  * ue_gametest look what=library：这个项目的公共库——场景根 common/ 下按功能分文件夹放的子脚本
  * （进地图等加载完、登录、走到 NPC 旁交互、关弹窗回主界面…）。公共库是每个项目自己的，跟着项目文档走，面板不内置。
- * Agent 写脚本前先查它，能用就 call；写出别的测试也会走的一段就提进来（技能 ue-gametest-authoring「公共库」一节）。
+ * Agent 写脚本前先查它，能用就 call；写出别的测试也会走的一段就提进来（写法说明 guide#公共库）。
  */
 type Obj = Record<string, unknown>
 const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v)

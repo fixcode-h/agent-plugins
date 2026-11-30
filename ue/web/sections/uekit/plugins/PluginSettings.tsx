@@ -1,4 +1,5 @@
 import {
+  Gauge,
   ArrowLeft,
   Camera,
   CloudDownload,
@@ -115,6 +116,7 @@ function settingsNav(): Record<SettingsPlugin, SettingsNavSection[]> {
         title: t('运行设置 · 这个项目'),
         items: [
           { id: 'playback', label: t('回放'), icon: Play },
+          { id: 'checks', label: t('检查和速度'), icon: Gauge },
           { id: 'script', label: t('脚本'), icon: SquareFunction },
           { id: 'setup', label: t('前置步骤'), icon: ListStart },
           { id: 'move', label: t('移动'), icon: Footprints },

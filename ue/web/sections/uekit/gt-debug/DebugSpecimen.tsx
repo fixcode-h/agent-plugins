@@ -64,6 +64,7 @@ const DEBUG: DebugApi = {
   run: noop,
   pending: undefined,
   confirmParams: noop,
+  confirmMatrix: noop,
   cancelParams: noop,
   pause: noop,
   resume: noop,
@@ -78,7 +79,7 @@ export function DebugSpecimen() {
           <RunControls debug={DEBUG} />
         </RunBanner>
         <div className="ue:ml-auto ue:h-[420px] ue:w-[380px] ue:border-l ue:border-line">
-          <RunPanel project="" doc={DOC} debug={DEBUG} onSelect={noop} onClose={noop} />
+          <RunPanel project="" doc={DOC} debug={DEBUG} onSelect={noop} tab="report" onTab={noop} />
         </div>
       </div>
     </EditContext.Provider>

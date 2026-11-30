@@ -20,6 +20,7 @@ import type { Job } from '../../../../server/types.ts'
 import { h, t } from '../../../host.ts'
 import { openMenu } from '@panel/web/src/components/ui/item-menu'
 import type { InstallMode, PluginActions } from '../Plugins.tsx'
+import { cardToolsOf } from './card-tools-all.ts'
 import { cardState, isBroken, isStale, type PluginView } from './model.ts'
 import { PluginCard } from './PluginCard.tsx'
 import { isSettingsPlugin } from './PluginSettings.tsx'
@@ -39,6 +40,7 @@ export function CardsSection({
   engine,
   vcs,
   actions,
+  live = false,
 }: {
   link: PluginView
   exts: PluginView[]
@@ -47,6 +49,8 @@ export function CardsSection({
   /** 项目有版本管理（git / p4）：给「加入版本管理」 */
   vcs: boolean
   actions: PluginActions
+  /** 编辑器连着：插件专有按钮（GameTest 自测）要用 */
+  live?: boolean
 }) {
   const { ui } = h()
   const [filter, setFilter] = useState<Filter>('all')
@@ -115,6 +119,7 @@ export function CardsSection({
             <ArrowUpRight className="ue:h-3.5 ue:w-3.5" /> {t('打开')}
           </ui.Button>
         )}
+        {v.installed && cardToolsOf(v.name).map((Tool, i) => <Tool key={i} view={v} live={live} />)}
       </>
     )
   }

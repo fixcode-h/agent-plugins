@@ -9,6 +9,7 @@ import { loadRunReport, type GtJob } from '../sections/uekit/gt-run/types.ts'
 import { useExtEvents } from '../sections/uekit/ListCol.tsx'
 import { Badge, type Tone } from '../ui.tsx'
 import { gametestRoute, runSub } from './link.ts'
+import { useRunSibling } from './siblings.ts'
 import { phaseProgress, runPhase, runResult, runTarget, tallyOf, type RunPhase, type RunTally } from './state.ts'
 import { LivePhases, type GtOutline } from './LivePhases.tsx'
 import { GameLine } from './GameLine.tsx'
@@ -74,6 +75,9 @@ export function GtToolCard({ args, output, running, failed, projectId }: ToolCar
   // 展开跑着的卡片时读一次脚本的三段顶层步骤：没跑到的步骤也列出来（读不到就只列跑过的）
   const phase = runPhase({ calling: running, failed, error: res.error, runId: res.runId, job, tally })
   const live = phase === 'running' || phase === 'starting' || phase === 'paused'
+  // 同一个脚本在这段对话里跑了好几次（P7）：编号「第 N 次」，前面几次标「后面又跑过」并淡一点，失败行也不再单独占一行
+  const sib = useRunSibling(project && target.scenario ? `${project}|${target.scenario}` : undefined)
+  const superseded = !!sib && sib.nth < sib.count && !live
   const open = manual ?? live
   const wantOutline = open && !!project && !!target.scenario && !outline
   useEffect(() => {
@@ -110,7 +114,11 @@ export function GtToolCard({ args, output, running, failed, projectId }: ToolCar
     nav.go({ page: 'plugin', id: 'ue', sub: 'main', msg: gametestRoute(project, runSub(target.scenario, res.runId)) })
 
   return (
-    <div data-gt-tool-card={phase} className="ue:text-footnote">
+    <div
+      data-gt-tool-card={phase}
+      data-gt-superseded={superseded || undefined}
+      className={superseded && !open ? 'ue:text-footnote ue:opacity-70' : 'ue:text-footnote'}
+    >
       <div className="ue:flex ue:min-w-0 ue:items-center ue:gap-2 ue:px-2.5 ue:py-1.5">
         <button
           type="button"
@@ -128,7 +136,9 @@ export function GtToolCard({ args, output, running, failed, projectId }: ToolCar
           <span className="ue:min-w-0 ue:truncate ue:font-mono ue:text-fg" title={target.scenario ?? target.label}>
             {target.label || t('临时步骤')}
           </span>
+          {sib && <span className="ue:shrink-0 ue:text-subtle">{t('第 {n} 次', { n: sib.nth })}</span>}
           <Badge tone={PHASE[phase].tone}>{PHASE[phase].label()}</Badge>
+          {superseded && <span className="ue:shrink-0 ue:text-subtle">{t('后面又跑过')}</span>}
           {total !== undefined && (live || job || tally) && (
             <span className="ue:shrink-0 ue:text-subtle">
               {progress ?? (live ? t('第 {n}/{m} 步', { n: done, m: total }) : t('{n} 步', { n: done || total }))}
@@ -161,7 +171,7 @@ export function GtToolCard({ args, output, running, failed, projectId }: ToolCar
       {/* 跑着、或游戏被停的时候才显示：跑完以后游戏怎样和这次运行没关系了（报告里有当时的情况） */}
       {(live || phase === 'aborted') && <GameLine game={job?.game} />}
       {/* 收起时失败多留一行：第一个失败的步骤和原因，不用点开就知道坏在哪 */}
-      {!open && !live && tally?.first && (
+      {!open && !live && !superseded && tally?.first && (
         <button
           type="button"
           data-gt-first-fail

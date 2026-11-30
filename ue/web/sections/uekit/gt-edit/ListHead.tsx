@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { ChevronsDownUp, ChevronsUpDown } from 'lucide-react'
 import { slotsOf, walk, type GtScript } from '../../../../shared/gt-script/index.ts'
 import { h, t } from '../../../host.ts'
@@ -39,10 +40,13 @@ export function ListHead({
   doc,
   anyFolded,
   onFoldAll,
+  bar,
 }: {
   doc: GtScript
   anyFolded: boolean
   onFoldAll: (fold: boolean) => void
+  /** 外壳给的视图工具条（视图切换、试这一步） */
+  bar?: ReactNode
 }) {
   const { ui } = h()
   const { top, leaves } = mainCounts(doc)
@@ -53,8 +57,9 @@ export function ListHead({
       <span className="ue:text-footnote ue:text-subtle ue:tabular-nums">
         {leaves !== top ? t('{n} 步 · 展开后 {m} 步', { n: top, m: leaves }) : t('{n} 步', { n: top })}
       </span>
+      <span className="ue:ml-auto" />
       {canFold && (
-        <ui.Button size="sm" variant="ghost" className="ue:ml-auto" onClick={() => onFoldAll(!anyFolded)}>
+        <ui.Button size="sm" variant="ghost" onClick={() => onFoldAll(!anyFolded)}>
           {anyFolded ? (
             <ChevronsUpDown className="ue:h-3.5 ue:w-3.5" />
           ) : (
@@ -63,6 +68,7 @@ export function ListHead({
           {anyFolded ? t('全部展开') : t('全部折叠')}
         </ui.Button>
       )}
+      {bar}
     </div>
   )
 }

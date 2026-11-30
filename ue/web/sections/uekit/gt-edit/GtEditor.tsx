@@ -1,4 +1,14 @@
-import { Copy, Download, Loader2, ScanSearch, Sparkles, TriangleAlert, Undo2 } from 'lucide-react'
+import {
+  ChevronRight,
+  Copy,
+  Download,
+  Loader2,
+  PlayCircle,
+  ScanSearch,
+  Sparkles,
+  TriangleAlert,
+  Undo2,
+} from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
@@ -16,7 +26,7 @@ import type { MenuItem } from '@panel/web/src/components/ui/item-menu'
 import { PANE_FIXED, SplitHandle, usePane } from '@panel/web/src/components/ui/split-pane'
 import { useApis } from '../gt-api/model.ts'
 import { RunControls } from '../gt-debug/RunControls.tsx'
-import { RunPanel } from '../gt-debug/RunPanel.tsx'
+import { RunPanel, type RunTab } from '../gt-debug/RunPanel.tsx'
 import { RunParams } from '../gt-debug/RunParams.tsx'
 import { useDebug } from '../gt-debug/use-debug.ts'
 import { useStepTry } from '../gt-debug/use-step-try.ts'
@@ -34,15 +44,17 @@ import { useObjCheck } from './obj-check.tsx'
 import { copyScenarioJson, downloadScenarioJson } from '../gt-export.ts'
 import type { GtHistoryRun } from '../gt-step-history.ts'
 import { GtStepHistory } from '../GtStepHistory.tsx'
-import { loadReport, type GtRunSummary } from '../gt-run/types.ts'
+import { loadReport, type GtRunSummary, type GtStep as LastStep } from '../gt-run/types.ts'
+import { lastRunMarks, type LastRunMarks } from '../gt-flow/last-run.ts'
 import { LookObj } from '../gt-debug/LookObj.tsx'
+import { useFixApply } from '../gt-debug/use-fix-apply.ts'
 import { RunBanner, type EditRun } from './RunBanner.tsx'
 import { LibDriftBar } from '../gt-objects/LibDriftBar.tsx'
 import { usePublishOpenScript } from '../gt-objects/open-script.ts'
 import { ScriptSettings } from './ScriptSettings.tsx'
 import { useRefGate } from '../gt-ref/gate.tsx'
 import { useScript } from './use-script.ts'
-import { allViews } from './views.ts'
+import { allViews, type ViewDef } from './views.ts'
 import { OUTCOME_LABEL, OUTCOME_TEXT, OutcomeIcon, outcomeOfRun } from '../gt-run/outcome.tsx'
 
 /** 编辑页记住上次用的视图（每个人自己的习惯，存浏览器） */
@@ -151,15 +163,15 @@ export function GtEditor({
   const apis = useApis(project, root, live)
   const [aliases, setAliases] = useState<string[]>([])
   const [view, setView] = useState(readView)
-  // 右栏在「运行」页（开跑时、左栏点了某次运行时自动切过来，跑完留着看报告）
-  const [panel, setPanel] = useState(!!openRun)
+  // 右栏一层页签（全面审视 U2）：检查器 · 这一步 · 报告 · 历史。开跑时、左栏点了某次运行时自动切到报告，跑完留着看
+  const [side, setSide] = useState<'inspect' | RunTab>(openRun ? 'report' : 'inspect')
   const views = allViews()
   const View = (views.find((v) => v.id === view) ?? views[0]).Component
   // 右栏宽度：拖边调整，记在本机（用户 2026-11-19：分栏都能拖、记住）
   const aside = usePane('gt-edit-aside', '380px', 300)
   const asideRef = useRef<HTMLElement>(null)
   useEffect(() => {
-    if (openRun) setPanel(true)
+    if (openRun) setSide('report')
   }, [openRun])
   useEffect(() => onDirty?.(s.dirty), [s.dirty, onDirty])
   // 画布左上角「看报告」点的那次（每点一次 n 换一个，同一次再点也切过来）
@@ -179,7 +191,7 @@ export function GtEditor({
     async (path: GtPath) => {
       const step = s.doc && (getAt(s.doc, path) as GtStep | undefined)
       if (!step) return
-      setPanel(true)
+      setSide('step')
       setStepTab((n) => n + 1)
       await runTry(path, step)
     },
@@ -214,8 +226,9 @@ export function GtEditor({
         })()),
   })
   useEffect(() => {
-    if (debug.flow.active) setPanel(true)
+    if (debug.flow.active) setSide('report')
   }, [debug.flow.active])
+  const onFix = useFixApply(s.doc, (d, what) => apply(d, what), debug.run)
   // 这个脚本最近 10 次运行（gt.history，跨编辑器会话）：运行面板的「历史」页、检查器里这一步的「最近几次」；
   // 旧 GameTest 没有这个操作时是 undefined。跑完一次（lastRun 换了）重拉
   const [history, setHistory] = useState<GtHistoryRun[]>()
@@ -233,29 +246,29 @@ export function GtEditor({
       off = true
     }
   }, [project, scenario.relativePath, lastRun?.runId])
-  // 上次运行失败的步骤在画布上标红（读那次的报告，按步骤 id 对）；开跑后换成实时的运行态，跑完再按新报告标
-  const [lastFailed, setLastFailed] = useState<Record<string, 'fail'>>()
-  const failedRun = lastRun && !lastRun.succeeded ? lastRun.runId : undefined
+  // 上次运行叠到画布上（全面审视 U3）：每步通过 / 失败、用时，段起点胶囊上的小结；读那次的报告，按步骤 id 对。
+  // 开跑后换成实时的运行态，跑完再按新报告标
+  const [lastMarks, setLastMarks] = useState<LastRunMarks>()
+  // 同一份报告按步骤 id 存一份：比图、性能检查器显示上次的图和数字（循环里跑几轮取最后一轮）
+  const [lastById, setLastById] = useState<Map<string, LastStep>>()
+  const lastRunId = lastRun?.runId
   useEffect(() => {
-    setLastFailed(undefined)
-    if (!failedRun) return
+    setLastMarks(undefined)
+    setLastById(undefined)
+    if (!lastRunId) return
     let off = false
-    loadReport(project, failedRun, !live).then(
+    loadReport(project, lastRunId, !live).then(
       (rows) => {
         if (off) return
-        const out: Record<string, 'fail'> = {}
-        for (const r of rows) {
-          const id = (r as { id?: unknown }).id
-          if (r.status === 'failed' && typeof id === 'string') out[id] = 'fail'
-        }
-        setLastFailed(out)
+        setLastMarks(lastRunMarks(rows))
+        setLastById(new Map(rows.filter((r) => typeof r.id === 'string' && !r.calls?.length).map((r) => [r.id!, r])))
       },
       () => undefined,
     )
     return () => {
       off = true
     }
-  }, [project, failedRun, live])
+  }, [project, lastRunId, live])
   const sel = s.selected.length === 1 ? s.selected[0] : undefined
   const selStep = sel && s.doc && (getAt(s.doc, sel) as GtStep | undefined)
   const selKey = selStep && typeof selStep === 'object' ? stepKey(selStep, sel!) : undefined
@@ -360,6 +373,9 @@ export function GtEditor({
         aliases,
         at: s.selected.length === 1 ? s.selected[0] : undefined,
         setObject,
+        onCreated: onSaved,
+        lastResult: lastById && ((id: string) => lastById.get(id)),
+        lastRunId,
       }}
     >
       <div className="ue:flex ue:min-h-0 ue:flex-1 ue:flex-col">
@@ -370,14 +386,22 @@ export function GtEditor({
           onFolder={onFolder}
           more={moreItems}
           runExtra={runExtra}
-          views={views}
-          view={view}
-          onView={setViewKept}
+          lastRun={
+            lastRun &&
+            !run && (
+              <LastRunChip
+                run={lastRun}
+                onOpen={() => {
+                  setSide('report')
+                  setReportReq({ runId: lastRun.runId, n: Date.now() })
+                }}
+              />
+            )
+          }
           onRecord={onRecord}
           dirty={s.dirty}
           saving={s.saving}
           onSave={() => void save()}
-          onTry={onTry && sel ? () => onTry(sel) : undefined}
           onRun={debug.run && !run ? () => debug.run?.() : undefined}
           onRunFrom={runFrom}
           onRunTo={!old && !run && selKey && debug.run ? () => debug.run?.({ to: selKey }) : undefined}
@@ -433,18 +457,17 @@ export function GtEditor({
                 onLeave={scope.leave}
                 onScope={scope.to}
                 history={{ undo: s.undo, redo: s.redo, canUndo: s.canUndo, canRedo: s.canRedo }}
-                run={!run && !debug.flow.active && lastFailed ? { status: lastFailed } : undefined}
+                run={!run && !debug.flow.active && lastMarks ? lastMarks : undefined}
                 missing={check.missing}
+                bar={
+                  <ViewBar
+                    views={views}
+                    view={view}
+                    onView={setViewKept}
+                    onTry={onTry && sel ? () => onTry(sel) : undefined}
+                  />
+                }
               />
-              {lastRun && !run && (
-                <LastRunChip
-                  run={lastRun}
-                  onOpen={() => {
-                    setPanel(true)
-                    setReportReq({ runId: lastRun.runId, n: Date.now() })
-                  }}
-                />
-              )}
             </section>
             <aside
               ref={asideRef}
@@ -459,27 +482,32 @@ export function GtEditor({
                 <ui.Segmented
                   size="sm"
                   fill
-                  label={t('检查器 / 运行')}
-                  value={panel ? 'run' : 'inspect'}
-                  onChange={(v: string) => setPanel(v === 'run')}
+                  label={t('右栏')}
+                  value={side}
+                  onChange={(v: string) => setSide(v as typeof side)}
                   options={[
                     { id: 'inspect', label: t('检查器') },
-                    { id: 'run', label: debug.flow.active ? t('运行中') : t('运行') },
+                    { id: 'step', label: t('这一步') },
+                    { id: 'report', label: debug.flow.active ? t('运行中') : t('报告') },
+                    { id: 'history', label: t('历史') },
                   ]}
                 />
               </div>
               <div className="ue:min-h-0 ue:flex-1 ue:overflow-auto">
-                {panel ? (
+                {side !== 'inspect' ? (
                   <RunPanel
                     project={project}
                     doc={s.doc}
                     debug={debug}
                     onSelect={(p) => s.select([p])}
-                    onClose={() => setPanel(false)}
+                    tab={side}
+                    onTab={setSide}
+                    onRerun={debug.run && !run ? () => debug.run?.() : undefined}
                     history={history}
                     open={reportReq ?? openRun}
                     disk={!live}
                     step={{ res: stepTry.res, busy: stepTry.busy, n: stepTab }}
+                    onFix={onFix}
                   />
                 ) : s.selected.length && cmdCtx ? (
                   <Inspector
@@ -510,6 +538,7 @@ export function GtEditor({
           doc={s.doc}
           scenario={scenario.relativePath}
           onRun={debug.confirmParams}
+          onRunMatrix={debug.confirmMatrix}
           onCancel={debug.cancelParams}
         />
       )}
@@ -518,24 +547,64 @@ export function GtEditor({
   )
 }
 
-/** 画布左上角：这个脚本上次运行的结果（原来运行结果页的头一眼），点「看报告」右栏切到运行面板 */
+/**
+ * 顶栏里这个脚本上次运行的结果（全面审视 U4：以前浮在画布左上角挡节点），点了右栏切到报告看那次
+ */
 function LastRunChip({ run, onOpen }: { run: GtRunSummary; onOpen: () => void }) {
   const { cn } = h()
   const outcome = outcomeOfRun(run)
   return (
-    <div className="ue:absolute ue:top-3 ue:left-3 ue:z-10 ue:flex ue:h-8 ue:items-center ue:gap-2 ue:rounded-xl ue:bg-card ue:px-2.5 ue:text-footnote ue:shadow-pop">
+    <button
+      type="button"
+      onClick={onOpen}
+      title={t('看这次的报告')}
+      className={cn(
+        'ue:flex ue:h-7 ue:shrink-0 ue:cursor-pointer ue:items-center ue:gap-1.5 ue:rounded-full ue:border ue:bg-card ue:px-2.5 ue:text-footnote ue:hover:bg-hover',
+        outcome === 'passed' ? 'ue:border-line' : 'ue:border-danger/35',
+      )}
+    >
       <OutcomeIcon outcome={outcome} className="ue:h-3.5 ue:w-3.5" />
       <span className={cn(outcome === 'passed' ? 'ue:text-fg' : OUTCOME_TEXT[outcome])}>
         {outcome === 'passed'
-          ? t('上次运行通过')
+          ? t('上次通过')
           : outcome === 'failed'
-            ? t('上次运行失败')
-            : t('上次运行：{what}', { what: OUTCOME_LABEL[outcome]() })}
+            ? t('上次失败')
+            : t('上次：{what}', { what: OUTCOME_LABEL[outcome]() })}
       </span>
       {run.startedAtUtc && <span className="ue:text-subtle">{fmtTime(run.startedAtUtc)}</span>}
-      <button type="button" onClick={onOpen} className="ue:cursor-pointer ue:text-accent ue:hover:underline">
-        {t('看报告')}
-      </button>
+      <ChevronRight className="ue:h-3 ue:w-3 ue:text-subtle" />
+    </button>
+  )
+}
+
+/** 视图工具条（全面审视 U1）：视图切换 + 试选中的这一步，各视图放在自己的位置 */
+function ViewBar({
+  views,
+  view,
+  onView,
+  onTry,
+}: {
+  views: ViewDef[]
+  view: string
+  onView: (id: string) => void
+  onTry?: () => void
+}) {
+  const { ui } = h()
+  return (
+    <div className="ue:flex ue:items-center ue:gap-1.5">
+      <ui.Segmented
+        size="sm"
+        label={t('视图')}
+        value={view}
+        onChange={onView}
+        options={views.map((v) => ({ id: v.id, label: v.label(), icon: v.icon }))}
+      />
+      {onTry && (
+        <ui.Button size="sm" variant="secondary" onClick={onTry} title={t('在游戏里只做选中的这一步')}>
+          <PlayCircle className="ue:h-3.5 ue:w-3.5" />
+          {t('试这一步')}
+        </ui.Button>
+      )}
     </div>
   )
 }

@@ -120,3 +120,27 @@ export function declPropsOf(groups: VarGroup[], why: string): Prop[] {
         })),
     )
 }
+
+/**
+ * 来源对象（@pawn、@sub.X、@luaMod.X 这类，没有引用、gt.props 读不了）的 UE 属性：直接用 gt.vars 列的字段和此刻的值。
+ * 只给看和挑（测试页「从代码选」挑来当条件），不在这里改值
+ */
+export function srcPropsOf(groups: VarGroup[], why: string): Prop[] {
+  return groups
+    .filter((g) => g.src !== 'lua')
+    .flatMap((g) =>
+      g.items
+        .filter((it) => it.kind === 'prop')
+        .map((it) => ({
+          name: it.path,
+          displayName: it.name,
+          type: it.type ?? '',
+          category: it.cat || g.class || g.title,
+          value: it.value,
+          ...(it.note ? { help: it.note } : {}),
+          readOnly: true,
+          readOnlyWhy: why,
+          edit: true,
+        })),
+    )
+}

@@ -430,6 +430,8 @@ function checkStep(c: Ctx, s: GtStep, at: GtPath) {
   if (NEED_TARGET.includes(a) && (s.target === undefined || s.target === ''))
     need('target', '{obj: 引用, part?: "控件名"}')
   if (a === 'loop' && s.each !== undefined) checkTarget(c, s.each, [...at, 'each'], at)
+  // 乱点的范围 in 和 target 一个写法（obj.find 的 in 是 screen / world 这类词，不是引用）
+  if (a === 'explore' && s.in !== undefined && s.in !== '') checkTarget(c, s.in, [...at, 'in'], at)
   if (a.startsWith('obj.') && s.obj !== undefined && s.obj !== '') {
     // obj.call 的 obj 还可以是取值来源（@sub.X、@luaMod.X），不是引用
     if (!(a === 'obj.call' && typeof s.obj === 'string' && s.obj.startsWith('@')))

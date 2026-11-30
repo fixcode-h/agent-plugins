@@ -77,6 +77,7 @@ export function useDebug(o: { project: string; root: string; scenario: string; d
       ...(live.length ? { breakpoints: live } : {}),
       ...(r.from ? { from: r.from } : {}),
       ...(r.to ? { to: r.to } : {}),
+      ...(r.seed !== undefined ? { seed: r.seed } : {}),
       ...(params && Object.keys(params).length ? { params } : {}),
     })
   }
@@ -107,6 +108,11 @@ export function useDebug(o: { project: string; root: string; scenario: string; d
       if (r) go(r, params)
     },
     cancelParams: () => setPending(undefined),
+    /** 按表跑（M6）：参数表展开成的行，交给批量一行一项地跑；断点、from / to 不带（批量不停在断点上） */
+    confirmMatrix: (rows: { label: string; params: Record<string, unknown> }[]) => {
+      setPending(undefined)
+      o.start?.({ rows })
+    },
     pause: () => void debug('pause'),
     resume: () => void debug('resume'),
     step: (into = false) => void debug('step', into ? { into: true } : {}),

@@ -76,6 +76,13 @@ function titleOf(def?: Record<string, unknown>, fallbackAction?: string, fallbac
       return t('找到{w}', { w })
     case 'probe':
       return t('检查{w}有没有被挡住', { w })
+    case 'explore': {
+      const where = def.in ? targetShort(def.in) : ''
+      const c = n('clicks')
+      if (Number.isFinite(c) && c > 0)
+        return where ? t('在 {w} 里乱点 {n} 下', { w: where, n: c }) : t('整个画面乱点 {n} 下', { n: c })
+      return where ? t('在 {w} 里乱点', { w: where }) : t('整个画面乱点')
+    }
     case 'snapshot':
       return t('记录当前界面的控件树')
     case 'screenshot':
@@ -123,6 +130,19 @@ function titleOf(def?: Record<string, unknown>, fallbackAction?: string, fallbac
       return t('开始输入 {s}', { s: lastPart(s('asset')) })
     case 'input.stop':
       return t('停止输入 {s}', { s: lastPart(s('asset')) })
+    // GameTest 2.13.0 的检查类动作
+    case 'shot.match': {
+      const name = s('baseline') || (typeof def.id === 'string' ? def.id : '')
+      return def.target ? t('{w}和基线「{n}」一致', { w, n: name }) : t('画面和基线「{n}」一致', { n: name })
+    }
+    case 'perf.watch':
+      return t('开始记性能「{n}」', { n: s('as') || 'main' })
+    case 'perf.check': {
+      const lim = def.limits && typeof def.limits === 'object' ? Object.keys(def.limits as object).length : 0
+      return t('性能「{n}」不超过 {k} 项上限', { n: s('as') || 'main', k: lim })
+    }
+    case 'ui.lint':
+      return def.target ? t('检查{w}的界面规范', { w }) : t('检查画面上的界面规范')
     default:
       return s('target') ? `${a} ${w}` : a || (fallbackAction ?? '?')
   }

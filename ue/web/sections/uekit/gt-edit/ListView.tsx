@@ -33,7 +33,7 @@ const keyOf = (s: GtStep, p: GtPath) => (typeof s.id === 'string' && s.id ? s.id
  * 列表视图（定稿 9.2、效果图 1）：缩进 + 左边色条表示在哪个块里，块可以折叠；否则如果 / 否则是分隔行。
  * 键盘为主：↑↓ 选、Tab / Shift+Tab 进出块、Ctrl+G 包成段、Alt+↑↓ 挪、/ 或回车加一步、Delete 删；也能拖
  */
-export function ListView({ doc, onChange, selected, onSelect, onTry, run }: ViewProps) {
+export function ListView({ doc, onChange, selected, onSelect, onTry, run, bar }: ViewProps) {
   const { cn } = h()
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
   const [drag, setDrag] = useState<GtPath>()
@@ -316,7 +316,7 @@ export function ListView({ doc, onChange, selected, onSelect, onTry, run }: View
 
   return (
     <div className="ue:flex ue:min-h-0 ue:flex-1 ue:flex-col">
-      <ListHead doc={doc} anyFolded={anyFolded} onFoldAll={foldAll} />
+      <ListHead doc={doc} anyFolded={anyFolded} onFoldAll={foldAll} bar={bar} />
       <div
         ref={box}
         tabIndex={0}

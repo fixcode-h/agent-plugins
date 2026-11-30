@@ -56,8 +56,8 @@ export function CornerHandle(props: { onPointerDown: (e: ReactPointerEvent) => v
       title={t('拖动改大小，双击恢复默认')}
       className={cn(
         'ue:absolute ue:right-0 ue:bottom-0 ue:z-10 ue:h-3.5 ue:w-3.5 ue:cursor-nwse-resize',
-        'ue:bg-[linear-gradient(135deg,transparent_55%,var(--color-line-strong)_55%,var(--color-line-strong)_65%,transparent_65%,transparent_75%,var(--color-line-strong)_75%,var(--color-line-strong)_85%,transparent_85%)]',
-        'ue:hover:bg-[linear-gradient(135deg,transparent_55%,var(--color-accent)_55%,var(--color-accent)_65%,transparent_65%,transparent_75%,var(--color-accent)_75%,var(--color-accent)_85%,transparent_85%)]',
+        'ue:bg-[linear-gradient(135deg,transparent_55%,var(--line-strong)_55%,var(--line-strong)_65%,transparent_65%,transparent_75%,var(--line-strong)_75%,var(--line-strong)_85%,transparent_85%)]',
+        'ue:hover:bg-[linear-gradient(135deg,transparent_55%,var(--accent)_55%,var(--accent)_65%,transparent_65%,transparent_75%,var(--accent)_75%,var(--accent)_85%,transparent_85%)]',
       )}
     />
   )

@@ -1,12 +1,13 @@
 import { memo, useState, type ReactNode } from 'react'
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react'
-import { CircleX, LogIn, ScanSearch, ShieldCheck, StickyNote, Unlink } from 'lucide-react'
+import { CircleCheck, CircleX, LogIn, ScanSearch, ShieldCheck, StickyNote, Unlink } from 'lucide-react'
 import { CountBadge } from '@panel/web/src/components/ui/count-badge'
 import { h, t } from '../../../../host.ts'
 import { BreakpointDot } from '../../gt-debug/BreakpointDot.tsx'
 import { blockUi } from '../../gt-blocks/index.ts'
 import { condLines, faceOf } from '../faces.tsx'
 import { RUN_LOOK } from '../nodes/parts.tsx'
+import { msText, type PhaseSum } from '../last-run.ts'
 import { hookCount } from '../../../../../shared/gt-script/gm/hooks.ts'
 import { HookLines } from '../../gt-gm/HookLines.tsx'
 import { useBp } from './ctx.ts'
@@ -102,7 +103,7 @@ export const BpStepNode = memo(function BpStepNode({ data }: Props) {
         (selected === n.id || picked?.has(n.id)) && 'ue:ring-2 ue:ring-accent',
         run.paused && run.at === n.id && 'ue:ring-2 ue:ring-warning',
         miss && 'ue:ring-2 ue:ring-warning/70',
-        (disabled || n.loose) && 'ue:opacity-55',
+        (disabled || n.loose) && 'ue:*:opacity-55',
         n.loose && 'ue:border-dashed',
       )}
     >
@@ -136,6 +137,17 @@ export const BpStepNode = memo(function BpStepNode({ data }: Props) {
           {t('没连上，不会执行')}
         </div>
       )}
+      {/* 上次运行的用时（全面审视 U3）：没在跑、这步有结果时写在节点右下方；失败的那步左下方已经写了「在这一步失败」 */}
+      {!run.active && !n.loose && st?.ms !== undefined && st.status !== 'skipped' && (
+        <div
+          className={cn(
+            'ue:absolute ue:right-0.5 ue:-bottom-5 ue:text-caption ue:tabular-nums',
+            st.status === 'failed' ? 'ue:text-danger' : 'ue:text-subtle',
+          )}
+        >
+          {msText(st.ms)}
+        </div>
+      )}
       <CountBadge corner count={n.loose ? 0 : (st?.runs ?? 0)} />
     </NodeCard>
   )
@@ -162,7 +174,7 @@ export const BpEventNode = memo(function BpEventNode({ data }: Props) {
         className={cn(
           sel && 'ue:ring-2 ue:ring-accent',
           run.guardActive === gid && gid && 'node-running ue:ring-1 ue:ring-run/60',
-          g.disabled === true && 'ue:opacity-55',
+          g.disabled === true && 'ue:*:opacity-55',
         )}
       >
         <NodeHead divided={lines.length > 0}>
@@ -181,6 +193,8 @@ export const BpEventNode = memo(function BpEventNode({ data }: Props) {
   const meta = phase && PHASE_META[phase]
   const Icon = meta ? meta.icon : LogIn
   const tone = meta ? meta.tone : 'success'
+  // 上次运行这段的小结（全面审视 U3）：跑着时不画，免得和实时高亮混在一起
+  const sum = phase && !run.active ? run.phases?.[phase] : undefined
   const label = meta
     ? meta.title()
     : pinLabel({ id: '', kind: n.entry!.kind, index: n.entry!.index, at: { slot: [], index: 0 } }, n.entry!.action)
@@ -193,6 +207,7 @@ export const BpEventNode = memo(function BpEventNode({ data }: Props) {
     >
       <NodeTile icon={Icon} tone={tone} round />
       {label}
+      {sum && <PhaseSumTag sum={sum} />}
       {n.outs[0] && <OutPin node={n.id} pin={n.outs[0]} top={HEAD_MID} />}
     </div>
   )
@@ -251,4 +266,22 @@ export const BP_NODE_TYPES = {
   entry: BpEventNode,
   guard: BpEventNode,
   note: BpNoteNode,
+}
+
+/** 段起点胶囊上的上次运行小结：全过「✓ 3/3」，有失败「✗ 1 失败」 */
+function PhaseSumTag({ sum }: { sum: PhaseSum }) {
+  const { cn } = h()
+  const bad = sum.failed > 0
+  return (
+    <span
+      title={t('上次运行：{p}/{n} 步通过', { p: sum.passed, n: sum.total })}
+      className={cn(
+        'ue:flex ue:items-center ue:gap-0.5 ue:text-caption ue:font-normal ue:tabular-nums',
+        bad ? 'ue:text-danger' : 'ue:text-success',
+      )}
+    >
+      {bad ? <CircleX className="ue:h-3 ue:w-3" /> : <CircleCheck className="ue:h-3 ue:w-3" />}
+      {bad ? t('{n} 失败', { n: sum.failed }) : `${sum.passed}/${sum.total}`}
+    </span>
+  )
 }

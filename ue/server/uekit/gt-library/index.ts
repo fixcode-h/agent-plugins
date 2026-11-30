@@ -33,6 +33,7 @@ export async function libraryAction(projectRoot: string, b: Record<string, unkno
     dir: str(b.dir),
     toDir: str(b.toDir),
     name: str(b.name),
+    doc: b.doc && typeof b.doc === 'object' && !Array.isArray(b.doc) ? (b.doc as Record<string, unknown>) : undefined,
   }
   return handler(projectRoot, a)
 }

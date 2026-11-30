@@ -31,6 +31,8 @@ export interface PhaseRecord {
   teardown?: boolean
   block?: boolean
   warn?: boolean
+  /** 被现场重试取代的失败（GameTest 2.13.0）：不算失败 */
+  superseded?: boolean
   /** 在哪个 call 里跑的：外层到内层每个 call 步骤的 id（GameTest 2.8.0） */
   calls?: string[]
 }
@@ -216,7 +218,7 @@ export interface PhaseCounts {
   totals?: Partial<Record<PhaseKey, number>>
 }
 
-const bad = (r: PhaseRecord) => r.status === 'failed' && !r.warn
+const bad = (r: PhaseRecord) => r.status === 'failed' && !r.warn && !r.superseded
 
 /** 这次运行的结论：预备段有失败就是前置不满足（GameTest 2.8.0 报告的 outcome；旧版按记录推） */
 export function outcomeOf(records: PhaseRecord[]): 'passed' | 'failed' | 'blocked' {

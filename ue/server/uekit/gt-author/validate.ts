@@ -56,7 +56,7 @@ async function loadInput(projectRoot: string, scen: string, a: Obj) {
   try {
     const v = JSON.parse(text.replace(/^﻿/, '')) as unknown
     if (!isObj(v)) return { error: `${f.rel} 不是 JSON 对象` }
-    return { doc: v, self: f.rel }
+    return { doc: v, self: f.rel, file: { abs: f.abs, rel: f.rel, text: text.replace(/^\uFEFF/, '') } }
   } catch (e) {
     return {
       result: {
@@ -137,16 +137,33 @@ const OBJ_COND_BUG =
 
 function markObjCondBug(e: unknown) {
   const x = e as Obj
-  return x && x.code === 'unknown_field' && /^判断项 不认识字段 (obj|action|id|title|note|timeoutMs|onFail)（/.test(String(x.message))
+  return x &&
+    x.code === 'unknown_field' &&
+    /^判断项 不认识字段 (obj|action|id|title|note|timeoutMs|onFail)（/.test(String(x.message))
     ? { ...x, knownBug: true }
     : e
 }
 
-export async function validateScript(op: Op, a: Obj, ctx: OpCtx, online: boolean) {
+/** 校验一次；doc 是读到的脚本（读不到、不是 JSON 时没有），给修复草稿用 */
+export async function validateOnce(
+  op: Op,
+  a: Obj,
+  ctx: OpCtx,
+  online: boolean,
+): Promise<{ result: Obj; doc?: Obj; file?: { abs: string; rel: string; text: string; root: string } }> {
   const scen = await scenarioRoot(ctx.project.root)
   const input = await loadInput(ctx.project.root, scen, a)
-  if ('error' in input) return { error: input.error }
-  if ('result' in input) return input.result
+  if ('error' in input) return { result: { error: input.error } }
+  if ('result' in input) return { result: input.result as Obj }
+  return {
+    result: await validateDoc(op, a, ctx, online, input),
+    doc: input.doc,
+    ...(input.file ? { file: { ...input.file, root: scen } } : {}),
+  }
+}
+
+async function validateDoc(op: Op, a: Obj, ctx: OpCtx, online: boolean, input: { doc: Obj; self: string }) {
+  const scen = await scenarioRoot(ctx.project.root)
   let fns: ReturnType<typeof readLuaFns> | undefined
   const env = makeEnv(
     input.doc,

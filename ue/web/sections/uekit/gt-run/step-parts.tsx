@@ -40,6 +40,8 @@ export interface GtStep {
   calls?: string[]
   /** GameTest 自己插的步骤（2.10.0：预备段的「确保游戏在跑」），脚本里没有 */
   auto?: boolean
+  /** 失败后在现场改了重试、被后面那次取代的记录（GameTest 2.13.0）：不算失败，报告里不列 */
+  superseded?: boolean
 }
 
 export interface StepDef {

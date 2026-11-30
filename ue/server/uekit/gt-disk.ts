@@ -109,7 +109,7 @@ async function walkJson(dir: string, out: string[]) {
 }
 
 /** gt.scenarios：场景根下全部 .json（按相对路径排序），坏的也列出来并带 parseError */
-async function scenarios(root: string, args: Record<string, unknown>) {
+export async function scenarios(root: string, args: Record<string, unknown>) {
   const rootAbs = await scenarioRoot(root)
   const files: string[] = []
   await walkJson(rootAbs, files)
@@ -175,6 +175,8 @@ const SUMMARY_KEYS = [
   'failed',
   // 前置不满足、游戏被停止（GameTest 2.10.0）：列表、最近运行按它画，不然和测试失败分不开
   'outcome',
+  // 按表跑的那一行（GameTest 2.13.0）
+  'row',
 ]
 
 /** 产物目录（<名字>-<时间>），最新的在前：按目录的修改时间排，目录名里的时间是 UTC 不一定好比 */
@@ -218,11 +220,14 @@ async function runs(root: string) {
   }
 }
 
-async function historyAll(root: string) {
+export async function historyAll(root: string) {
   const all = await readJson(path.join(await outputRoot(root), 'history.json'))
   const s = all?.scenarios
   return (s && typeof s === 'object' && !Array.isArray(s) ? s : {}) as Record<string, unknown>
 }
+
+/** 每个场景历史留几次：和 GameTestHistory::Keep 一致（2.13.0 起 30） */
+const HISTORY_KEEP = 30
 
 /** 历史串的一格，和 GameTest 2.10.0 的 GameTestHistory 一致：p 通过、f 失败、b 前置不满足、a 游戏被停止 */
 function markOf(e: unknown) {
@@ -234,10 +239,10 @@ function markOf(e: unknown) {
 async function history(root: string, args: Record<string, unknown>) {
   const all = await historyAll(root)
   const scenario = slash(String(args.scenario ?? ''))
-  if (scenario) return { keep: 10, scenario, runs: Array.isArray(all[scenario]) ? all[scenario] : [] }
+  if (scenario) return { keep: HISTORY_KEEP, scenario, runs: Array.isArray(all[scenario]) ? all[scenario] : [] }
   const scenarios: Record<string, string> = {}
   for (const [k, v] of Object.entries(all)) if (Array.isArray(v)) scenarios[k] = v.map(markOf).join('')
-  return { keep: 10, scenarios }
+  return { keep: HISTORY_KEEP, scenarios }
 }
 
 /**

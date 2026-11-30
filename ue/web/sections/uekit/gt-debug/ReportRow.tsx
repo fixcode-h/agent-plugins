@@ -8,6 +8,7 @@ import { TREE_TEXT, treePad, TreeRules } from '../gt-rows/TreeLine.tsx'
 import { autoNote, durText } from '../gt-rows/tree-view.ts'
 import { titleOfKey } from './lookup.ts'
 import { ReportValues } from './ReportValues.tsx'
+import { payloadViewsOf } from './views.ts'
 
 /** 循环、整块重做里同一步跑了几次：合成一行后在名字后面标「执行 N 次」（用户 2026-11-30） */
 export function Times({ n }: { n?: number }) {
@@ -154,6 +155,12 @@ export function ReportRow({
         </p>
       )}
       {s && <ReportValues project={project} payload={s.payload} indent={pad + TREE_TEXT} />}
+      {s &&
+        payloadViewsOf(s.payload).map(({ key, View }) => (
+          <div key={key} className="ue:pr-3 ue:pb-1.5" style={{ paddingLeft: pad + TREE_TEXT }}>
+            <View project={project} payload={s.payload ?? {}} at={path} ok={s.status === 'succeeded'} compact />
+          </div>
+        ))}
     </li>
   )
 }

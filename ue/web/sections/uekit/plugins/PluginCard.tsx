@@ -219,7 +219,7 @@ export function PluginCard({
     <section
       className={cn(
         'ue:flex ue:min-w-0 ue:flex-col ue:bg-card',
-        view.base && 'ue:shadow-[inset_0_2px_0_var(--color-accent)]',
+        view.base && 'ue:shadow-[inset_0_2px_0_var(--accent)]',
       )}
     >
       <header className="ue:flex ue:items-center ue:gap-2.5 ue:px-4 ue:pt-3.5 ue:pb-2">

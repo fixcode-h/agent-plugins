@@ -6,7 +6,7 @@ import type { GtEnvEvent } from '../gt-run/types.ts'
 /**
  * 报告里的「环境事件」时间线（GameTest 2.10.0，碰杯复盘 O4）：游戏开停、编辑器失焦 / 回焦、跑着时编译 Lua / 导表，
  * 按这次运行开始后的时间排，带上当时在跑哪一步。失败时先扫一眼它，就知道是不是环境的问题（碰杯那次 5 次失败是失焦）。
- * 只有失焦、游戏被停这类会影响结果的事件时默认展开，平常收成一行
+ * 默认收成一行（全面审视 U6：以前有失焦就整段展开，把步骤挤到下面）；有会影响结果的事件时标题标黄、写出有几条
  */
 const KIND: Record<string, () => string> = {
   pieStarted: () => t('游戏开始'),
@@ -50,7 +50,8 @@ function EnvItem({ e, stepName }: { e: GtEnvEvent; stepName?: (path: string) => 
 export function EnvTimeline({ events, stepName }: { events: GtEnvEvent[]; stepName?: (path: string) => string }) {
   const { cn } = h()
   const serious = events.some((e) => SERIOUS.has(e.kind))
-  const [open, setOpen] = useState(serious)
+  const [open, setOpen] = useState(false)
+  const nSerious = events.filter((e) => SERIOUS.has(e.kind)).length
   if (!events.length) return null
   if (!serious && events.length <= 2)
     return (
@@ -76,13 +77,14 @@ export function EnvTimeline({ events, stepName }: { events: GtEnvEvent[]; stepNa
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
         className={cn(
-          'ue:flex ue:items-center ue:gap-1 ue:hover:text-fg',
+          'ue:flex ue:max-w-full ue:items-center ue:gap-1 ue:whitespace-nowrap ue:hover:text-fg',
           serious ? 'ue:text-warning' : 'ue:text-subtle',
         )}
       >
-        <Chev className="ue:h-3 ue:w-3" />
-        <Activity className="ue:h-3 ue:w-3" />
-        {t('环境事件 {n} 条', { n: events.length })}
+        <Chev className="ue:h-3 ue:w-3 ue:shrink-0" />
+        <Activity className="ue:h-3 ue:w-3 ue:shrink-0" />
+        <span className="ue:shrink-0">{t('环境事件 {n} 条', { n: events.length })}</span>
+        {nSerious > 0 && <span className="ue:truncate">{t('（{k} 条可能影响结果）', { k: nSerious })}</span>}
       </button>
       {open && (
         <ol className="ue:mt-1 ue:ml-1.5 ue:flex ue:flex-col ue:gap-0.5 ue:border-l ue:border-line ue:pl-3">

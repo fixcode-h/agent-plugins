@@ -1,19 +1,8 @@
-import {
-  Check,
-  ChevronDown,
-  CircleDot,
-  FlaskConical,
-  Loader2,
-  MoreHorizontal,
-  Pencil,
-  Play,
-  PlayCircle,
-  StepForward,
-} from 'lucide-react'
+import { Check, ChevronDown, CircleDot, FlaskConical, Loader2, MoreHorizontal, Play, StepForward } from 'lucide-react'
+import type { ReactNode } from 'react'
 import { h, t } from '../../../host.ts'
 import { openMenuAt, type MenuItem } from '@panel/web/src/components/ui/item-menu'
 import { ConnPill } from '../../../conn/ConnPill.tsx'
-import type { ViewDef } from './views.ts'
 
 /** 面包屑里的一级：名字和点了去哪 */
 export interface Crumb {
@@ -43,8 +32,9 @@ function CrumbLink({ crumb, last, title }: { crumb: Crumb; last?: boolean; title
 }
 
 /**
- * 编辑页顶栏（效果图 1）：左边面包屑（GameTest / 文件夹 / 脚本名 + 编写或录制的标签），
- * 右边依次是「编写 / 录制」、视图切换、目标（PIE · 客户端 0）、保存状态、「⋯」、「试这个节点」、「运行」。
+ * 编辑页顶栏（全面审视 U1：以前一行 11 个控件挤满）：左边面包屑（GameTest / 文件夹 / 脚本名 + 编写或录制的标签 + 已保存的勾），
+ * 右边依次是游戏状态胶囊、上次运行（U4，以前浮在画布左上角挡节点）、保存（有改动时）、录制、「⋯」、「运行」。
+ * 视图切换和「试这一步」挪到了视图自己的工具条（ViewProps.bar：流程图在画布左上角，列表 / JSON 在视图头上）。
  * 进 GameTest 就是编辑页（2026-11-19 取消了运行结果页），面包屑不再回到别的页：点文件夹是在左栏场景库里定位到它。
  * 原来运行结果页头上的整理、核对选择器、复制 / 导出 JSON 和场景列表上的设置入口收进「⋯」，批量运行并进「运行」的下拉。
  * 只管摆放和点击，动作都由外壳（GtEditor）给
@@ -56,14 +46,11 @@ export function EditorHeader({
   onFolder,
   more,
   runExtra,
-  views,
-  view,
-  onView,
+  lastRun,
   onRecord,
   dirty,
   saving,
   onSave,
-  onTry,
   onRun,
   onRunFrom,
   onRunTo,
@@ -89,16 +76,13 @@ export function EditorHeader({
   more: (MenuItem | false | undefined)[]
   /** 「运行」下拉里接在后面的（全部照做、批量运行） */
   runExtra?: (MenuItem | false | undefined)[]
-  views: ViewDef[]
-  view: string
-  onView: (id: string) => void
+  /** 这个脚本上次运行的结果胶囊（点了看报告） */
+  lastRun?: ReactNode
   /** 开始录制（编辑器没连上、正在跑时不给） */
   onRecord?: () => void
   dirty: boolean
   saving: boolean
   onSave: () => void
-  /** 试选中的这一步（没选、没连编辑器时不给） */
-  onTry?: () => void
   /** 跑整个脚本（会先存盘） */
   onRun?: () => void
   /** 从选中的那一步跑到底（选中的是主流程的一步时才有） */
@@ -166,55 +150,39 @@ export function EditorHeader({
         >
           {recorded ? t('录制') : t('编写')}
         </span>
+        {!dirty && (
+          <span title={t('已保存')} aria-label={t('已保存')} className="ue:flex ue:shrink-0 ue:text-subtle">
+            <Check className="ue:h-3.5 ue:w-3.5" />
+          </span>
+        )}
       </nav>
       <div className="ue:ml-auto ue:flex ue:flex-wrap ue:items-center ue:justify-end ue:gap-2">
-        <ui.Segmented
-          size="sm"
-          label={t('编写 / 录制')}
-          value="edit"
-          onChange={(v: string) => v === 'record' && onRecord?.()}
-          options={[
-            { id: 'edit', label: t('编写'), icon: Pencil },
-            { id: 'record', label: t('录制'), icon: CircleDot, disabled: !onRecord },
-          ]}
-        />
-        <ui.Segmented
-          size="sm"
-          label={t('视图')}
-          value={view}
-          onChange={onView}
-          options={views.map((v) => ({ id: v.id, label: v.label(), icon: v.icon }))}
-        />
         {/* 连接状态和 GM 页同一个胶囊（分析文档 U6）：绿 游戏在跑、黄 只连着编辑器（给「开始 PIE」）、灰 UE 没在运行（给「启动编辑器」），
-            点它换执行目标；以前这里只写目标名，没连上的原因和启动按钮在页顶另一条里 */}
+            点它换执行目标 */}
         <ConnPill />
-        {dirty ? (
+        {lastRun}
+        {dirty && (
           <ui.Button size="sm" variant="secondary" disabled={saving} onClick={onSave} title={t('保存（Ctrl+S）')}>
             {saving && <Loader2 className="ue:h-3.5 ue:w-3.5 ue:animate-spin" />}
             {t('保存')}
           </ui.Button>
-        ) : (
-          <span className="ue:flex ue:shrink-0 ue:items-center ue:gap-1 ue:text-footnote ue:text-subtle">
-            <Check className="ue:h-3.5 ue:w-3.5" />
-            {t('已保存')}
-          </span>
         )}
+        <ui.Button
+          size="sm"
+          variant="secondary"
+          disabled={!onRecord}
+          onClick={onRecord}
+          title={onRecord ? t('录一个新脚本，放在这个脚本的文件夹里') : t('先连上编辑器')}
+        >
+          <CircleDot className="ue:h-3.5 ue:w-3.5 ue:text-danger" />
+          {t('录制')}
+        </ui.Button>
         <ui.IconButton
           icon={MoreHorizontal}
           size="sm"
           label={t('更多：整理、核对选择器、复制 / 导出 JSON、运行设置')}
           onClick={(e: React.MouseEvent<HTMLElement>) => openMenuAt(e.currentTarget, more)}
         />
-        <ui.Button
-          size="sm"
-          variant="secondary"
-          disabled={!onTry}
-          onClick={onTry}
-          title={onTry ? t('在游戏里只做选中的这一步') : t('先在画布或列表里选一步，并连上编辑器')}
-        >
-          <PlayCircle className="ue:h-3.5 ue:w-3.5" />
-          {t('试这个节点')}
-        </ui.Button>
         <div className="ue:flex ue:shrink-0">
           <ui.Button
             size="sm"

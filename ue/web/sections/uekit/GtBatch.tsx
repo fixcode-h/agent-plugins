@@ -9,12 +9,15 @@ import {
   Loader2,
   X,
 } from 'lucide-react'
+import { OutcomeIcon } from './gt-run/outcome.tsx'
 import { h, t } from '../../host.ts'
 import { ms } from './gt-run/step-parts.tsx'
 
 /** 批量运行（gt.run tag= / scenarios=）的进度和结果：作业状态和 gt.job 事件里的 batch */
 export interface GtBatchItem {
   scenario: string
+  /** 按表跑的那一行（GameTest 2.13.0） */
+  row?: string
   name?: string
   status: 'pending' | 'running' | 'passed' | 'failed' | 'error' | 'skipped' | string
   runId?: string
@@ -35,6 +38,8 @@ export interface GtBatch {
   blocked?: number
   /** 游戏中途被停的场景数（GameTest 2.10.0） */
   aborted?: number
+  /** 失败后自动重跑才通过的场景数（GameTest 2.13.0，算不通过） */
+  flaky?: number
   skipped?: number
   items?: GtBatchItem[]
 }
@@ -43,6 +48,8 @@ function ItemIcon({ s }: { s: string }) {
   if (s === 'running') return <Loader2 className="ue:h-3.5 ue:w-3.5 ue:shrink-0 ue:animate-spin ue:text-warning" />
   if (s === 'passed') return <CircleCheck className="ue:h-3.5 ue:w-3.5 ue:shrink-0 ue:text-success" />
   if (s === 'failed' || s === 'error') return <CircleX className="ue:h-3.5 ue:w-3.5 ue:shrink-0 ue:text-danger" />
+  // 时好时坏（GameTest 2.13.0）：重跑才过，算不通过
+  if (s === 'flaky') return <OutcomeIcon outcome="flaky" className="ue:h-3.5 ue:w-3.5" />
   // 预备没通过（GameTest 2.8.0）：前置不满足，琥珀色，不算测试失败
   if (s === 'blocked' || s === 'aborted')
     return <CircleAlert className="ue:h-3.5 ue:w-3.5 ue:shrink-0 ue:text-warning" />
@@ -88,12 +95,17 @@ export function GtBatchBar({
                 n: Math.min((running >= 0 ? running : done) + 1, batch.total),
                 m: batch.total,
               })
-            : t('批量运行完成 · {m} 个场景', { m: batch.total })}
+            : items.some((x) => x.row)
+              ? t('按表跑完成 · {m} 行', { m: batch.total })
+              : t('批量运行完成 · {m} 个场景', { m: batch.total })}
         </span>
         {batch.label && <span className="ue:truncate ue:font-mono ue:text-subtle">{batch.label}</span>}
         <span className="ue:text-success ue:tabular-nums">{t('通过 {n}', { n: batch.passed })}</span>
         {batch.failed > 0 && (
           <span className="ue:text-danger ue:tabular-nums">{t('失败 {n}', { n: batch.failed })}</span>
+        )}
+        {(batch.flaky ?? 0) > 0 && (
+          <span className="ue:text-danger ue:tabular-nums">{t('时好时坏 {n}', { n: batch.flaky ?? 0 })}</span>
         )}
         {(batch.aborted ?? 0) > 0 && (
           <span className="ue:text-warning ue:tabular-nums">{t('游戏被停止 {n}', { n: batch.aborted ?? 0 })}</span>
@@ -106,7 +118,7 @@ export function GtBatchBar({
         )}
         <div className="ue:h-1 ue:min-w-12 ue:flex-1 ue:overflow-hidden ue:rounded-full ue:bg-sel">
           <div
-            className={cn('ue:h-full', batch.failed ? 'ue:bg-danger' : 'ue:bg-run')}
+            className={cn('ue:h-full', batch.failed || batch.flaky ? 'ue:bg-danger' : 'ue:bg-run')}
             style={{ width: `${batch.total ? (done / batch.total) * 100 : 0}%` }}
           />
         </div>
@@ -122,7 +134,8 @@ export function GtBatchBar({
         <div className="ue:min-h-0 ue:overflow-auto">
           {items.map((x) => (
             <button
-              key={x.scenario}
+              // 按表跑时同一份脚本有很多行：按行区分
+              key={`${x.scenario}#${x.row ?? ''}`}
               type="button"
               onClick={() => onOpen?.(x.scenario)}
               className="ue:grid ue:h-8 ue:w-full ue:cursor-pointer ue:grid-cols-[18px_minmax(0,1fr)_auto] ue:items-center ue:gap-2 ue:border-t ue:border-line/55 ue:px-4 ue:text-left ue:text-footnote ue:hover:bg-sel/50"
@@ -130,6 +143,7 @@ export function GtBatchBar({
               <ItemIcon s={x.status} />
               <span className="ue:flex ue:min-w-0 ue:items-center ue:gap-2">
                 <span className="ue:truncate ue:text-fg">{x.name || x.scenario}</span>
+                {x.row && <span className="ue:shrink-0 ue:font-mono ue:text-muted">{x.row}</span>}
                 {x.message ? (
                   <span
                     className={cn(

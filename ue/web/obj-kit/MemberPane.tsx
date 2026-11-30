@@ -7,7 +7,7 @@ import { copyText, openMenu } from '@panel/web/src/components/ui/item-menu'
 import { useConnState } from '../conn/ConnPill.tsx'
 import { useProps } from '../sections/uekit/gt-ref/live.ts'
 import { useVars, type VarScope } from '../sections/uekit/gt-vars/model.ts'
-import { declPropsOf, fnsOf, propsOf, scopeOf, type FnInfo } from './members.ts'
+import { declPropsOf, fnsOf, propsOf, scopeOf, srcPropsOf, type FnInfo } from './members.ts'
 import { VarList, type VarSel } from './VarList.tsx'
 
 /** 页签里具体看的那一栏：UE 页分函数 / 属性，Lua 页分函数 / 变量（用户 2026-11-23：方法和属性合成一个 UE 页，和 Lua 页一样里面再分两栏） */
@@ -41,6 +41,7 @@ export function MemberPane({
   onTogglePin,
   scope,
   tabs,
+  vars: varsIn,
 }: {
   project: string
   obj: GmObject
@@ -68,6 +69,8 @@ export function MemberPane({
   scope?: VarScope
   /** 只出这几栏（测试页「换函数…」只要 UE 和 Lua 的函数）；不给全出。一页里只剩一栏时不出里面的切换 */
   tabs?: MemberTab[]
+  /** 调用方已经读好的 gt.vars（测试页「从代码选」要拿同一份字段拼条件）：给了就不再读一遍 */
+  vars?: ReturnType<typeof useVars>
 }) {
   const { ui, cn } = h()
   // 搜索按页签各记各的，换对象清空（L8：以前共用一个，切页签像是列表空了）
@@ -87,7 +90,12 @@ export function MemberPane({
   // Lua 类（lua:模块）的成员一律从源码读（用户 2026-11-23）：纯 Lua 模块类不在 UE 的类表里，问 gt.vars 只会报
   // 「找不到类…蓝图类要加载过」，而源码里的函数、self 字段是全的；游戏开着时值照旧由 gt.props 读实例补上
   const luaCls = !!cls?.startsWith('lua:')
-  const vars = useVars(project, scope ?? (byClass || luaCls ? { scope: 'class', name: cls! } : scopeOf(obj)), live)
+  const own = useVars(
+    project,
+    varsIn ? undefined : (scope ?? (byClass || luaCls ? { scope: 'class', name: cls! } : scopeOf(obj))),
+    live,
+  )
+  const vars = varsIn ?? own
   const props = useProps(
     project,
     obj.ref && live ? (game ? { target: { obj: obj.ref as { class: string } } } : { class: cls! }) : undefined,
@@ -106,7 +114,12 @@ export function MemberPane({
     : t('游戏没在运行：这是从源码读的声明，开 PIE 后才能读值和改')
   const declProps = useMemo(() => (srcOnly ? declPropsOf(groups, srcWhy) : []), [srcOnly, groups, srcWhy])
   const liveProps = useMemo(() => propsOf(props.data, 'props'), [props.data])
-  const propList = srcOnly ? declProps : liveProps
+  // 来源对象（@pawn、@sub.X…）没有引用，gt.props 读不了：属性用 gt.vars 列出来的字段和值，只给看和挑
+  const srcProps = useMemo(
+    () => (obj.src ? srcPropsOf(groups, t('来源对象的属性只给看：改值用设属性步骤')) : []),
+    [obj.src, groups],
+  )
+  const propList = srcOnly ? declProps : obj.src ? srcProps : liveProps
   const stateList = useMemo(() => propsOf(props.data, 'states'), [props.data])
   const luaProps = useMemo(() => propsOf(props.data, 'lua'), [props.data])
   // gt.props 没给 Lua 组时：Lua 文件里声明的字段（gt.vars + luafields），路径补成 obj.set 认的 @.字段
@@ -327,8 +340,8 @@ export function MemberPane({
               ? luaNone
               : note(t('Lua 文件里没有声明变量')))}
         {(tab === 'props' || tab === 'states') &&
-          (obj.src
-            ? note(t('来源对象只列方法；属性在 GameTest 的选对象面板里看'))
+          (obj.src && tab === 'states'
+            ? note(t('来源对象没有运行状态'))
             : (offline ??
               (srcOnly && tab === 'states'
                 ? note(t('运行状态要游戏在跑才有'))

@@ -31,6 +31,8 @@ export const STEP_FIELDS: { key: string; role: 'target' | 'obj' | 'each'; when?:
   { key: 'target', role: 'target' },
   { key: 'toTarget', role: 'target' },
   { key: 'each', role: 'each', when: (s) => s.action === 'loop' },
+  // 乱点的范围：target 写法（obj.find 的 in 是 screen / world 这类词，不在这里）
+  { key: 'in', role: 'target', when: (s) => s.action === 'explore' },
   { key: 'obj', role: 'obj', when: (s) => typeof s.action === 'string' && s.action.startsWith('obj.') },
 ]
 
