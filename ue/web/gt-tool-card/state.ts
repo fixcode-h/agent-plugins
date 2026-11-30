@@ -3,7 +3,15 @@
  * 跑的是哪个脚本、这次的运行号、现在怎样。不依赖 React，单测直接跑（state.test.ts）
  */
 import type { GtJob } from '../sections/uekit/gt-run/types.ts'
-import { groupPhases, listedSteps, outcomeOf, PHASE_TITLE, type PhaseRecord } from '../sections/uekit/gt-rows/phases.ts'
+import {
+  groupPhases,
+  listedSteps,
+  outcomeOf,
+  PHASE_TITLE,
+  type PhaseKey,
+  type PhaseRecord,
+} from '../sections/uekit/gt-rows/phases.ts'
+import { ancestorsOf, failedLeaves, topDuration } from '../sections/uekit/gt-rows/tree-view.ts'
 import { t } from '../host.ts'
 
 /** 这次调用跑的是什么：脚本路径、按标签批量、临时步骤 */
@@ -61,15 +69,39 @@ export interface RunTally {
   blocked?: boolean
   /** 游戏中途被停（GameTest 2.10.0 报告的 outcome） */
   aborted?: boolean
+  /** 三段顶层步骤的用时加起来（标题行的「用时」） */
+  ms?: number
+  /** 第一个失败的步骤：卡片收起后多留一行写它（用户 2026-11-30） */
+  first?: { phase: PhaseKey; blocks: string[]; title: string; message?: string }
 }
 
-export function tallyOf(steps: PhaseRecord[], outcome?: string): RunTally {
+/** 报告记录里用到的字段（名称、原因、用时） */
+type TallyStep = PhaseRecord & { title?: string; note?: string; message?: string; durationMs?: number }
+const nameOf = (s: TallyStep | undefined, key: string) => (s ? s.title || s.note || s.action || key : key)
+
+export function tallyOf(steps: TallyStep[], outcome?: string): RunTally {
   // 和展开后列出来的行一个口径：循环里同一步跑几轮算一步、失败按最后一轮
-  const real = listedSteps(steps)
+  const mine = steps.filter((s) => !String(s.path ?? '').endsWith('#hooks'))
+  const real = listedSteps(mine)
+  const groups = groupPhases(mine, { live: false })
+  const total = groups.reduce((a, g) => a + (topDuration(g.rows) ?? 0), 0)
+  const bad = (s: TallyStep) => s.status === 'failed' && !s.warn
+  let first: RunTally['first']
+  if (outcome !== 'aborted')
+    for (const g of groups) {
+      const i = failedLeaves(g.rows, bad)[0]
+      if (i === undefined) continue
+      // 段名不在这里取（t() 要插件激活后才能用，单测里没有）：卡片按 phase 取
+      const blocks = ancestorsOf(g.rows, i).map((a) => nameOf(g.rows[a].step, g.rows[a].key))
+      first = { phase: g.phase, blocks, title: nameOf(g.rows[i].step, g.rows[i].key), message: g.rows[i].step?.message }
+      break
+    }
   return {
     total: real.length,
     failed: real.filter((s) => s.status === 'failed' && !s.warn).length,
-    ...(outcome === 'aborted' ? { aborted: true } : outcomeOf(steps) === 'blocked' && { blocked: true }),
+    ...(total > 0 && { ms: total }),
+    ...(first && { first }),
+    ...(outcome === 'aborted' ? { aborted: true } : outcomeOf(mine) === 'blocked' && { blocked: true }),
   }
 }
 

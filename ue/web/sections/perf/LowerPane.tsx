@@ -98,9 +98,7 @@ export function LowerPane({
           </Empty>
         )}
       </div>
-      {onAgent && (
-        <AgentLink onAgent={onAgent} r={r} timer={timer} picked={picked} laneName={laneName} />
-      )}
+      {onAgent && <AgentLink onAgent={onAgent} r={r} timer={timer} picked={picked} laneName={laneName} />}
     </div>
   )
 }

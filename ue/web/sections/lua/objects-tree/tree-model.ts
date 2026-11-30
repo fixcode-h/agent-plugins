@@ -128,9 +128,7 @@ export function byClass(objs: BoundObj[], from?: (o: BoundObj) => string | undef
   }
   const sort = (n: TNode): TNode => ({
     ...n,
-    children: n.children
-      .map(sort)
-      .sort((a, b) => (a.kind === b.kind ? byName(a, b) : a.kind === 'class' ? -1 : 1)),
+    children: n.children.map(sort).sort((a, b) => (a.kind === b.kind ? byName(a, b) : a.kind === 'class' ? -1 : 1)),
   })
   return sort(top).children.map(withCount)
 }
@@ -173,7 +171,12 @@ export function byOwner(objs: BoundObj[]): TNode[] {
     else if (p) {
       let g = extra.get(p)
       if (!g) {
-        g = { key: `w:${o.world ?? ''}/owner:${p}`, kind: 'owner', name: o.ownerName || p.split(/[.:]/).pop() || p, children: [] }
+        g = {
+          key: `w:${o.world ?? ''}/owner:${p}`,
+          kind: 'owner',
+          name: o.ownerName || p.split(/[.:]/).pop() || p,
+          children: [],
+        }
         extra.set(p, g)
         worldOf(o).children.push(g)
       }
@@ -230,7 +233,13 @@ export function folderize(nodes: TNode[]): TNode[] {
     }
     const children = f.children
       .map(tidy)
-      .sort((a, b) => (a.kind === 'folder') === (b.kind === 'folder') ? shown(a).localeCompare(shown(b)) : a.kind === 'folder' ? -1 : 1)
+      .sort((a, b) =>
+        (a.kind === 'folder') === (b.kind === 'folder')
+          ? shown(a).localeCompare(shown(b))
+          : a.kind === 'folder'
+            ? -1
+            : 1,
+      )
     const count = children.reduce((s, c) => s + (c.count ?? (c.kind === 'object' ? 1 : c.kind === 'folder' ? 0 : 1)), 0)
     return { ...f, children, count }
   }
@@ -331,7 +340,8 @@ export function tidyChain<T extends ChainItem>(chain: T[], module?: string): (T 
     let x: T & { dup?: boolean } = c
     if (!x.name && tail && x.src && baseName(parseSrc(x.src).file).toLowerCase() === `${tail}.lua`)
       x = { ...x, name: module!, kind: 'lua' }
-    if (x.name.startsWith('/') && x.name.includes('.')) x = { ...x, path: x.path ?? x.name, name: x.name.split('.').pop()! }
+    if (x.name.startsWith('/') && x.name.includes('.'))
+      x = { ...x, path: x.path ?? x.name, name: x.name.split('.').pop()! }
     if (x.name && seen.has(x.name)) return { ...x, dup: true }
     if (x.name) seen.add(x.name)
     return x

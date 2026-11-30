@@ -106,7 +106,9 @@ export function LuaLibDialog({ project, onClose }: { project: string; onClose: (
               >
                 <FunctionSquare className="ue:h-3.5 ue:w-3.5 ue:shrink-0 ue:text-subtle" />
                 <span className="ue:min-w-0 ue:truncate ue:font-mono">{f.name}</span>
-                {issues[i]?.length ? <span className="ue:ml-auto ue:h-1.5 ue:w-1.5 ue:shrink-0 ue:rounded-full ue:bg-danger" /> : null}
+                {issues[i]?.length ? (
+                  <span className="ue:ml-auto ue:h-1.5 ue:w-1.5 ue:shrink-0 ue:rounded-full ue:bg-danger" />
+                ) : null}
               </button>
             ))}
             {!fns.length && !lib.loading && (
@@ -181,7 +183,9 @@ export function LuaLibDialog({ project, onClose }: { project: string; onClose: (
               </div>
             </>
           ) : (
-            <p className="ue:text-footnote ue:text-subtle">{lib.loading ? t('读取中…') : t('选左边的函数，或新建一个')}</p>
+            <p className="ue:text-footnote ue:text-subtle">
+              {lib.loading ? t('读取中…') : t('选左边的函数，或新建一个')}
+            </p>
           )}
         </section>
       </div>

@@ -16,7 +16,8 @@ export function objOfInstance(v: { $obj: string; class?: string; name?: string }
   return { name, ref: { class: cls, ident: [{ prop: '@:name', op: 'eq', value: name }] } as GtRef }
 }
 
-const short = (cls: string) => (cls.split(/[./]/).pop() ?? '').replace(/^lua:/, '').replace(/_C$/, '').replace(/\W/g, '')
+const short = (cls: string) =>
+  (cls.split(/[./]/).pop() ?? '').replace(/^lua:/, '').replace(/_C$/, '').replace(/\W/g, '')
 
 /**
  * 存进对象库的「GameTest」文件夹（对象一定要在文件夹里，和 GM 对象列表同一条规矩）。同样的规则已经在库里就不重复存，

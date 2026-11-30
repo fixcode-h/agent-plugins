@@ -1,20 +1,21 @@
 import { Loader2 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { GtPath, GtScript } from '../../../../shared/gt-script/index.ts'
 import { h, t } from '../../../host.ts'
-import { Badge, ErrorText } from '../../../ui.tsx'
+import { ErrorText } from '../../../ui.tsx'
 import { loadRunReport, type GtEnvEvent, type GtPieInfo } from '../gt-run/types.ts'
 import { EnvTimeline } from './EnvTimeline.tsx'
-import { ms, StepIcon, type GtStep as ReportStep } from '../gt-run/step-parts.tsx'
-import { titleOfKey } from './lookup.ts'
-import { ReportValues } from './ReportValues.tsx'
-import { groupPhases, listedSteps, outcomeOf, type TreeRow } from '../gt-rows/phases.ts'
-import { PhaseRow, phaseSummary } from '../gt-rows/PhaseHead.tsx'
+import { ms, type GtStep as ReportStep } from '../gt-run/step-parts.tsx'
+import { groupPhases, listedSteps, outcomeOf, PHASE_TITLE, type PhaseGroup, type PhaseKey } from '../gt-rows/phases.ts'
+import { ancestorsOf, failedLeaves } from '../gt-rows/tree-view.ts'
+import { FailList, type FailItem } from './FailList.tsx'
+import { ReportPhase } from './ReportPhase.tsx'
+import { reportRowName } from './ReportRow.tsx'
 
 /**
- * 「报告」页：这次运行跑完后读 gt.report（协议第 11 节：每步带 id、path，块结束记一条 block），
- * 按执行顺序列出，失败的写原因、每步下面列调函数的返回值和这一步用到的变量当时的值（payload.vars，GameTest 1.11.2 起），
- * 按值树画、点开看（以前压成一行文字，对象和表看不全）；
+ * 「报告」页 / 对话卡片展开后：这次运行跑完后读 gt.report（协议第 11 节：每步带 id、path，块结束记一条 block），
+ * 按预备 / 开始 / 结束分段、按层缩进列出，失败的写原因、每步下面列调函数的返回值和这一步用到的变量当时的值（payload.vars）。
+ * 用户 2026-11-30：失败的步骤放最上面能直接定位，通过的段和块默认收起（卡片里），步骤之间用线分开，可以「只看失败」。
  * 点一行选中那一步。跑着时不读（报告还没写完）
  */
 export function RunReport({
@@ -24,6 +25,7 @@ export function RunReport({
   doc,
   onSelect,
   disk,
+  inCard,
 }: {
   project: string
   runId?: string
@@ -32,15 +34,26 @@ export function RunReport({
   disk?: boolean
   doc?: GtScript
   onSelect: (p: GtPath) => void
+  /** 在对话卡片里：标题行已经写了结论，不再写一遍；通过的段默认收起 */
+  inCard?: boolean
 }) {
-  const { cn } = h()
+  const { cn, ui } = h()
   const [steps, setSteps] = useState<ReportStep[]>()
   const [meta, setMeta] = useState<{ aborted?: string; pie?: GtPieInfo; env?: GtEnvEvent[] }>({})
   const [error, setError] = useState('')
+  const [onlyBad, setOnlyBad] = useState(false)
+  const [phaseOpen, setPhaseOpen] = useState<Partial<Record<PhaseKey, boolean>>>({})
+  const [folds, setFolds] = useState<Record<string, boolean>>({})
+  const [seek, setSeek] = useState<{ id: string; n: number }>()
+  const [flash, setFlash] = useState<string>()
+  const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
     setSteps(undefined)
     setMeta({})
     setError('')
+    setPhaseOpen({})
+    setFolds({})
+    setOnlyBad(false)
     if (!runId || active) return
     let off = false
     loadRunReport(project, runId, !!disk)
@@ -54,6 +67,14 @@ export function RunReport({
       off = true
     }
   }, [project, runId, active, disk])
+  // 「定位」：段和上级块展开后（这次渲染之后）再滚过去，闪一下
+  useEffect(() => {
+    if (!seek) return
+    box.current?.querySelector(`[data-gt-row="${seek.id}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    setFlash(seek.id)
+    const tm = setTimeout(() => setFlash(undefined), 1500)
+    return () => clearTimeout(tm)
+  }, [seek])
 
   if (!runId)
     return <p className="ue:p-4 ue:text-footnote ue:text-subtle">{t('还没在这里跑过：跑完后这里是这次运行的报告')}</p>
@@ -72,7 +93,9 @@ export function RunReport({
     )
   // 附带 GM 外面包的那层（<路径>#hooks）不列：主步骤和每条附带 GM 各有一条记录
   const list = steps.filter((s) => !String(s.path ?? '').endsWith('#hooks'))
-  const failed = list.filter((s) => s.status === 'failed' && !s.warn).length
+  // 按列出来的步骤数（块那一行、循环里的重复不算），和卡片标题行的「失败 N 步」一致
+  const listed = listedSteps(list)
+  const failed = listed.filter((s) => s.status === 'failed' && !s.warn).length
   const warned = list.filter((s) => s.warn).length
   // 游戏中途被停（GameTest 2.10.0）只有报告顶层知道，每步记录里看不出来
   const outcome = meta.aborted !== undefined ? 'aborted' : outcomeOf(list)
@@ -85,93 +108,124 @@ export function RunReport({
       teardown: doc.teardown?.length ?? 0,
     },
   })
+  // 游戏被停时失败的那步是被打断的：不算失败、不进「失败的 N 步」
+  const bad = (s: ReportStep) => s.status === 'failed' && !s.warn && outcome !== 'aborted'
+  const fails: FailItem[] = outcome === 'failed' ? failItems(groups, bad, doc) : []
+  // 段默认展开哪些：卡片里只展开出了问题的段（通过的收起，卡片矮）；GameTest 页地方大，全展开
+  const isOpen = (g: PhaseGroup<ReportStep>) =>
+    phaseOpen[g.phase] ?? (!inCard || ['failed', 'blocked', 'warned'].includes(g.state))
+  const locate = (id: string) => {
+    const [phase, at] = id.split(':') as [PhaseKey, string]
+    const g = groups.find((x) => x.phase === phase)
+    setPhaseOpen((o) => ({ ...o, [phase]: true }))
+    if (g)
+      setFolds((f) => ({
+        ...f,
+        ...Object.fromEntries(ancestorsOf(g.rows, Number(at)).map((a) => [`${phase}:${a}`, false])),
+      }))
+    setSeek((s) => ({ id, n: (s?.n ?? 0) + 1 }))
+  }
+  const ctx = {
+    doc,
+    project,
+    onSelect,
+    aborted: outcome === 'aborted',
+    bad,
+    onlyBad: onlyBad && fails.length > 0,
+    folds,
+    setFold: (id: string, c: boolean) => setFolds((f) => ({ ...f, [id]: c })),
+    flash,
+  }
+  const stepName = (p: string) => {
+    const s = list.find((x) => x.path === p)
+    return s ? s.title || s.note || s.action : p
+  }
   return (
-    <div className="ue:flex ue:flex-col">
-      <p
-        className={cn(
-          'ue:px-4 ue:py-2 ue:text-footnote',
-          outcome === 'blocked' || outcome === 'aborted'
-            ? 'ue:text-warning'
-            : failed
-              ? 'ue:text-danger'
-              : 'ue:text-success',
-        )}
-      >
-        {outcome === 'aborted'
-          ? t('游戏中途被停止：测试没跑完')
-          : outcome === 'blocked'
-            ? t('前置不满足：测试没开始')
-            : failed
-              ? t('{n} 步失败', { n: failed })
-              : t('全部通过')}
-        {warned > 0 && <span className="ue:ml-2 ue:text-warning">{t('{n} 条警告', { n: warned })}</span>}
-        {/* 按列出来的步数数：循环里同一步跑几轮只算一步（以前按记录条数，轮询一多就翻几倍） */}
-        <span className="ue:ml-2 ue:text-subtle">{t('共 {n} 步', { n: listedSteps(list).length })}</span>
-      </p>
+    <div ref={box} data-gt-report={outcome} className="ue:flex ue:flex-col">
+      {!inCard && (
+        <p
+          className={cn(
+            'ue:px-4 ue:py-2 ue:text-footnote',
+            outcome === 'blocked' || outcome === 'aborted'
+              ? 'ue:text-warning'
+              : failed
+                ? 'ue:text-danger'
+                : 'ue:text-success',
+          )}
+        >
+          {outcome === 'aborted'
+            ? t('游戏中途被停止：测试没跑完')
+            : outcome === 'blocked'
+              ? t('前置不满足：测试没开始')
+              : failed
+                ? t('{n} 步失败', { n: failed })
+                : t('全部通过')}
+          {warned > 0 && <span className="ue:ml-2 ue:text-warning">{t('{n} 条警告', { n: warned })}</span>}
+          {/* 按列出来的步数数：循环里同一步跑几轮只算一步（以前按记录条数，轮询一多就翻几倍） */}
+          <span className="ue:ml-2 ue:text-subtle">{t('共 {n} 步', { n: listed.length })}</span>
+        </p>
+      )}
       {outcome === 'aborted' && (
-        <p className="ue:mx-4 ue:mb-2 ue:rounded-md ue:bg-warning/10 ue:px-3 ue:py-2 ue:text-footnote ue:text-fg">
+        <p className="ue:mx-3 ue:mt-2 ue:rounded-md ue:bg-warning/10 ue:px-3 ue:py-2 ue:text-footnote ue:text-fg">
           {meta.aborted || t('游戏被停止')}
           <span className="ue:block ue:text-subtle">{t('不代表脚本有错：直接重跑，预备段会自动重开游戏')}</span>
         </p>
       )}
-      {meta.pie?.pie && <PieLine pie={meta.pie} />}
-      {meta.env && (
-        <EnvTimeline
-          events={meta.env}
-          stepName={(p) => {
-            const s = list.find((x) => x.path === p)
-            return s ? s.title || s.note || s.action : p
-          }}
-        />
-      )}
       {outcome === 'blocked' && firstBad && (
-        <p className="ue:mx-4 ue:mb-2 ue:rounded-md ue:bg-warning/10 ue:px-3 ue:py-2 ue:text-footnote ue:text-fg">
+        <p className="ue:mx-3 ue:mt-2 ue:rounded-md ue:bg-warning/10 ue:px-3 ue:py-2 ue:text-footnote ue:text-fg">
           <span className="ue:font-medium ue:text-warning">{firstBad.title || firstBad.note || firstBad.action}</span>
           {firstBad.message && ` · ${firstBad.message}`}
           <span className="ue:block ue:text-subtle">{t('先补上前置（配置、资源、环境）再跑，不要改测试脚本')}</span>
         </p>
       )}
-      {groups.map((g) => (
-        <section key={g.phase} className="ue:border-t ue:border-line/60 ue:px-2">
-          {/* 游戏被停：被打断的那段不算失败，琥珀色写「被打断」 */}
-          {outcome === 'aborted' && g.state === 'failed' ? (
-            <PhaseRow phase={g.phase} state="blocked" summary={t('被打断（游戏停了）')} />
-          ) : (
-            <PhaseRow phase={g.phase} state={g.state} summary={phaseSummary(g.state, g.done, g.total)} />
+      <FailList items={fails} onLocate={locate} />
+      {meta.pie?.pie && meta.pie.pie !== 'reused' && <PieLine pie={meta.pie} />}
+      {(!!meta.env?.length || fails.length > 0) && (
+        <div className="ue:flex ue:min-w-0 ue:items-start ue:gap-3 ue:px-3.5 ue:pt-2 ue:pb-2">
+          {meta.env?.length ? <EnvTimeline events={meta.env} stepName={stepName} /> : <span className="ue:flex-1" />}
+          {fails.length > 0 && (
+            <ui.Segmented
+              size="sm"
+              label={t('列哪些步骤')}
+              value={onlyBad ? 'bad' : 'all'}
+              onChange={(v: string) => setOnlyBad(v === 'bad')}
+              options={[
+                { id: 'all', label: t('全部步骤') },
+                { id: 'bad', label: t('只看失败') },
+              ]}
+            />
           )}
-          <ol className="ue:flex ue:flex-col">
-            {g.rows.map((row, i) => (
-              <ReportRow
-                key={i}
-                row={row}
-                doc={doc}
-                project={project}
-                onSelect={onSelect}
-                aborted={outcome === 'aborted'}
-              />
-            ))}
-          </ol>
-        </section>
+        </div>
+      )}
+      {groups.map((g) => (
+        <ReportPhase
+          key={g.phase}
+          g={g}
+          open={isOpen(g) || (ctx.onlyBad && g.state === 'failed')}
+          onToggle={() => setPhaseOpen((o) => ({ ...o, [g.phase]: !isOpen(g) }))}
+          ctx={ctx}
+        />
       ))}
     </div>
   )
 }
 
-/** 循环、整块重做里同一步跑了几次：合成一行后在名字后面标「执行 N 次」（用户 2026-11-30） */
-export function Times({ n }: { n?: number }) {
-  if (!n || n < 2) return null
-  return (
-    <span
-      data-gt-times={n}
-      className="ue:ml-1.5 ue:shrink-0 ue:text-caption ue:text-subtle"
-      title={t('循环里跑了 {n} 次，这里是最后一次的结果', { n })}
-    >
-      {t('执行 {n} 次', { n })}
-    </span>
+/** 「失败的 N 步」：每段里最具体的失败步骤，带段 › 上级块的路径 */
+function failItems(groups: PhaseGroup<ReportStep>[], bad: (s: ReportStep) => boolean, doc?: GtScript): FailItem[] {
+  return groups.flatMap((g) =>
+    failedLeaves(g.rows, bad).map((i) => {
+      const s = g.rows[i].step
+      return {
+        id: `${g.phase}:${i}`,
+        crumbs: [PHASE_TITLE[g.phase](), ...ancestorsOf(g.rows, i).map((a) => reportRowName(g.rows[a], doc))],
+        title: reportRowName(g.rows[i], doc),
+        message: s?.message,
+        ms: s?.durationMs,
+      }
+    }),
   )
 }
 
-/** 报告的一行：子脚本里的步骤（calls）、块里的步骤按层缩进；调用 / 块还没记录时（停在里面）只有占位 */
 /** 预备段「确保游戏在跑」做了什么：沿用 / 开了 / 重开（原因） */
 function PieLine({ pie }: { pie: GtPieInfo }) {
   const what =
@@ -190,89 +244,5 @@ function PieLine({ pie }: { pie: GtPieInfo }) {
       {pie.why && `（${pie.why}）`}
       {pie.ms !== undefined && pie.pie !== 'reused' && ` · ${ms(pie.ms)}`}
     </p>
-  )
-}
-
-function ReportRow({
-  row,
-  doc,
-  project,
-  onSelect,
-  aborted,
-}: {
-  row: TreeRow<ReportStep>
-  /** 这次游戏被停：失败的那步是被打断的，按警告画 */
-  aborted?: boolean
-  doc?: GtScript
-  project: string
-  onSelect: (p: GtPath) => void
-}) {
-  const { cn } = h()
-  const s = row.step
-  if (!s)
-    return (
-      <li className="ue:py-1 ue:pr-4 ue:text-footnote ue:text-muted" style={{ paddingLeft: 16 + row.depth * 18 }}>
-        {row.kind === 'block'
-          ? titleOfKey(doc, row.key).title || t('步骤 {name}', { name: row.key })
-          : t('调用 {name}', { name: row.key })}
-      </li>
-    )
-  // 子脚本里的步骤路径相对子脚本：不对到这份脚本的节点上
-  const info = s.calls?.length ? { path: undefined, title: '' } : titleOfKey(doc, String(s.id ?? s.path ?? ''))
-  const block = s.block === true
-  // 附带 GM（<路径>.hooks.<组>.<序号>）缩在它那一步底下
-  const hook = String(s.path ?? '').includes('.hooks.')
-  const soft = s.warn || (aborted && s.status === 'failed')
-  return (
-    <li>
-      <button
-        type="button"
-        disabled={!info.path}
-        onClick={() => info.path && onSelect(info.path)}
-        style={{ paddingLeft: 16 + (row.depth + (hook ? 1 : 0)) * 18 }}
-        className={cn(
-          'ue:flex ue:w-full ue:items-start ue:gap-2 ue:py-1.5 ue:pr-4 ue:text-left',
-          info.path && 'ue:cursor-pointer ue:hover:bg-hover',
-        )}
-      >
-        <span className="ue:mt-0.5 ue:shrink-0">
-          <StepIcon s={soft ? 'warned' : s.status} />
-        </span>
-        <span className="ue:flex ue:min-w-0 ue:flex-1 ue:flex-col">
-          <span className={cn('ue:truncate ue:text-footnote', block ? 'ue:text-muted' : 'ue:text-fg')}>
-            {info.path ? info.title : s.title || s.note || s.action}
-            {block && s.action !== 'call' && ` · ${t('整块')}`}
-            <Times n={row.times} />
-            {s.auto && (
-              <span className="ue:ml-1.5 ue:inline-flex ue:align-middle">
-                <Badge tone="muted" title={t('GameTest 自己加的步骤，脚本里没有')}>
-                  {t('自动')}
-                </Badge>
-              </span>
-            )}
-          </span>
-          {s.auto && s.status !== 'failed' && s.message && (
-            <span className="ue:text-caption ue:text-subtle ue:break-words">{s.message}</span>
-          )}
-          {s.status === 'failed' && s.message && (
-            <span className={cn('ue:text-caption ue:break-words', soft ? 'ue:text-warning' : 'ue:text-danger')}>
-              {s.message}
-            </span>
-          )}
-        </span>
-        <span className="ue:shrink-0 ue:font-mono ue:text-caption ue:text-subtle">
-          {ms(s.durationMs)}
-          {!!s.pausedMs && (
-            <span
-              className="ue:ml-1.5 ue:text-run"
-              title={t('这一步中途被打断了 {d}（断点、长加载或对话框），这段时间不算用时和超时', { d: ms(s.pausedMs) })}
-            >
-              {t('停了 {d}', { d: ms(s.pausedMs) })}
-            </span>
-          )}
-        </span>
-      </button>
-      <ReportValues project={project} payload={s.payload} />
-    </li>
   )
 }

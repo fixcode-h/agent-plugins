@@ -41,7 +41,9 @@ export const entryOfRef = (ref: GmRef, entries: GmEntry[]) => {
   return (
     entries.find((e) => e.key === key) ??
     // C++ 引用没记类（宏里的 gm 步骤）时按名字认
-    (ref.kind === 'cpp' ? entries.find((e) => (e.src === 'cpp' || e.src === 'engine') && e.name === ref.name) : undefined)
+    (ref.kind === 'cpp'
+      ? entries.find((e) => (e.src === 'cpp' || e.src === 'engine') && e.name === ref.name)
+      : undefined)
   )
 }
 

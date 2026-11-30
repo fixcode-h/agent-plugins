@@ -25,8 +25,14 @@ export function AnimPane({ anims, only, a, b }: { anims: AnimDiff[]; only: boole
   const rows = sel.channels.filter((c) => !only || c.change !== 'same')
   return (
     <div className={cn(SPLIT_ROW, 'ue:min-h-0 ue:flex-1')}>
-      <section ref={ref} className={cn(PANE_FIXED, 'ue:flex ue:min-h-0 ue:flex-col ue:overflow-auto')} style={pane.style('70%')}>
-        <div className="ue:flex ue:h-8 ue:shrink-0 ue:items-center ue:px-3 ue:text-caption ue:text-subtle">{t('动画')}</div>
+      <section
+        ref={ref}
+        className={cn(PANE_FIXED, 'ue:flex ue:min-h-0 ue:flex-col ue:overflow-auto')}
+        style={pane.style('70%')}
+      >
+        <div className="ue:flex ue:h-8 ue:shrink-0 ue:items-center ue:px-3 ue:text-caption ue:text-subtle">
+          {t('动画')}
+        </div>
         <div className="ue:flex ue:flex-col ue:gap-px ue:px-1.5 ue:pb-2 ue:text-footnote">
           {list.map((x) => {
             const n = x.channels.filter((c) => c.change !== 'same').length
@@ -82,18 +88,27 @@ export function AnimPane({ anims, only, a, b }: { anims: AnimDiff[]; only: boole
                   {c.key}
                 </span>
               </div>
-              <div className={cn(CELL, 'ue:font-mono', c.change === 'mod' || c.change === 'del' ? OLD : 'ue:text-muted')} title={c.a}>
+              <div
+                className={cn(CELL, 'ue:font-mono', c.change === 'mod' || c.change === 'del' ? OLD : 'ue:text-muted')}
+                title={c.a}
+              >
                 <span className="ue:truncate">{c.a ?? t('（没有这条通道）')}</span>
               </div>
               <div
-                className={cn(CELL, 'ue:font-mono', c.change === 'add' ? ADD : c.change === 'mod' ? NEW : 'ue:text-muted')}
+                className={cn(
+                  CELL,
+                  'ue:font-mono',
+                  c.change === 'add' ? ADD : c.change === 'mod' ? NEW : 'ue:text-muted',
+                )}
                 title={c.b}
               >
                 <span className="ue:truncate">{c.b ?? t('（删掉了）')}</span>
               </div>
             </div>
           ))}
-          {!rows.length && <div className={cn(CELL, 'ue:col-span-full ue:text-subtle')}>{t('通道没变，只改了长度')}</div>}
+          {!rows.length && (
+            <div className={cn(CELL, 'ue:col-span-full ue:text-subtle')}>{t('通道没变，只改了长度')}</div>
+          )}
         </div>
       </section>
     </div>

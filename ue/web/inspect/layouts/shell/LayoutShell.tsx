@@ -1,6 +1,13 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { h } from '../../../host.ts'
-import { PANE_FILL, PANE_FILL_H, PANE_FIXED, PANE_FIXED_H, SPLIT_ROW, SplitHandle } from '@panel/web/src/components/ui/split-pane'
+import {
+  PANE_FILL,
+  PANE_FILL_H,
+  PANE_FIXED,
+  PANE_FIXED_H,
+  SPLIT_ROW,
+  SplitHandle,
+} from '@panel/web/src/components/ui/split-pane'
 import type { LayoutDef, RegionDef } from '../types.ts'
 import { regionOff, useRegion } from './regions.ts'
 

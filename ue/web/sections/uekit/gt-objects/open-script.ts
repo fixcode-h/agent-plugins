@@ -30,7 +30,12 @@ export const useOpenScript = () =>
   )
 
 /** 编辑器里调：脚本变了就发布，卸载时清掉。apply 走 ref，免得每次渲染都通知一遍 */
-export function usePublishOpenScript(path: string, doc: GtScript | undefined, apply: (d: GtScript) => unknown, readOnly: boolean) {
+export function usePublishOpenScript(
+  path: string,
+  doc: GtScript | undefined,
+  apply: (d: GtScript) => unknown,
+  readOnly: boolean,
+) {
   const ref = useRef(apply)
   ref.current = apply
   useEffect(() => {
