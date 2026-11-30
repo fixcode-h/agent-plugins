@@ -13,6 +13,9 @@ export interface GtHistoryRun {
   failedPath?: string
   message?: string
   revision?: number
+  /** blocked 前置不满足、aborted 游戏被停止（GameTest 2.10.0）：都不是测试失败 */
+  outcome?: string
+  abortedReason?: string
 }
 
 /** p 通过、f 在这一步失败（块：里面有一步失败）、n 没跑到、u 对不上（旧记录只有序号，场景里有块时分不出是哪一步） */

@@ -50,7 +50,8 @@ export async function waitJob(read: () => Promise<JobRec>, o: WaitOpts): Promise
   // 跑着的时候编辑器卡住（加载、断点）：gt.job 读不到不算作业没了，接着等它恢复；
   // GameTest 2.9 起卡住的时间不算步骤超时，恢复后作业照常往下走（用户 2026-11-28：卡住被当成断开）
   let stuck = ''
-  while (job.busy === true && mark(job) === first && now() - start < waitMs) {
+  // 停在 to / through 或断点上（status=paused）：busy 还是 true，但不会自己往下走，马上返回
+  while (job.busy === true && job.status !== 'paused' && mark(job) === first && now() - start < waitMs) {
     await sleep(interval)
     try {
       job = await read()
@@ -60,6 +61,12 @@ export async function waitJob(read: () => Promise<JobRec>, o: WaitOpts): Promise
     }
   }
   if (job.busy !== true || waitMs === 0) return job
+  if (job.status === 'paused')
+    return {
+      ...job,
+      paused: true,
+      hint: '停在这里了（to / through / 断点），游戏现场留着：看完后 action=run resume=true 从这里接着跑，不要就 action=stop',
+    }
   const waited = Math.round((now() - start) / 1000)
   if (stuck)
     return {

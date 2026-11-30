@@ -1,4 +1,4 @@
-import { CircleCheck, CircleX, Copy, Download, Loader2, ScanSearch, Sparkles, TriangleAlert, Undo2 } from 'lucide-react'
+import { Copy, Download, Loader2, ScanSearch, Sparkles, TriangleAlert, Undo2 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
@@ -43,6 +43,7 @@ import { ScriptSettings } from './ScriptSettings.tsx'
 import { useRefGate } from '../gt-ref/gate.tsx'
 import { useScript } from './use-script.ts'
 import { allViews } from './views.ts'
+import { OUTCOME_LABEL, OUTCOME_TEXT, OutcomeIcon, outcomeOfRun } from '../gt-run/outcome.tsx'
 
 /** 编辑页记住上次用的视图（每个人自己的习惯，存浏览器） */
 const VIEW_KEY = 'ue.gt.editView'
@@ -520,15 +521,16 @@ export function GtEditor({
 /** 画布左上角：这个脚本上次运行的结果（原来运行结果页的头一眼），点「看报告」右栏切到运行面板 */
 function LastRunChip({ run, onOpen }: { run: GtRunSummary; onOpen: () => void }) {
   const { cn } = h()
+  const outcome = outcomeOfRun(run)
   return (
     <div className="ue:absolute ue:top-3 ue:left-3 ue:z-10 ue:flex ue:h-8 ue:items-center ue:gap-2 ue:rounded-xl ue:bg-card ue:px-2.5 ue:text-footnote ue:shadow-pop">
-      {run.succeeded ? (
-        <CircleCheck className="ue:h-3.5 ue:w-3.5 ue:text-success" />
-      ) : (
-        <CircleX className="ue:h-3.5 ue:w-3.5 ue:text-danger" />
-      )}
-      <span className={cn(run.succeeded ? 'ue:text-fg' : 'ue:text-danger')}>
-        {run.succeeded ? t('上次运行通过') : t('上次运行失败')}
+      <OutcomeIcon outcome={outcome} className="ue:h-3.5 ue:w-3.5" />
+      <span className={cn(outcome === 'passed' ? 'ue:text-fg' : OUTCOME_TEXT[outcome])}>
+        {outcome === 'passed'
+          ? t('上次运行通过')
+          : outcome === 'failed'
+            ? t('上次运行失败')
+            : t('上次运行：{what}', { what: OUTCOME_LABEL[outcome]() })}
       </span>
       {run.startedAtUtc && <span className="ue:text-subtle">{fmtTime(run.startedAtUtc)}</span>}
       <button type="button" onClick={onOpen} className="ue:cursor-pointer ue:text-accent ue:hover:underline">

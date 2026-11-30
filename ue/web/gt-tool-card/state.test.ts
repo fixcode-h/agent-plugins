@@ -24,6 +24,10 @@ test('状态：调用中、跑着、通过、失败；别的运行的作业不�
   const job = (o: object) => ({ runId: 'r1', status: 'done', busy: false, total: 3, failed: 0, steps: [], ...o })
   assert.equal(runPhase({ calling: true, failed: false }), 'starting')
   assert.equal(runPhase({ calling: false, failed: false, runId: 'r1', job: job({ busy: true }) }), 'running')
+  assert.equal(
+    runPhase({ calling: false, failed: false, runId: 'r1', job: job({ busy: true, status: 'paused' }) }),
+    'paused',
+  )
   assert.equal(runPhase({ calling: false, failed: false, runId: 'r1', job: job({}) }), 'passed')
   assert.equal(runPhase({ calling: false, failed: false, runId: 'r1', job: job({ failed: 1 }) }), 'failed')
   assert.equal(runPhase({ calling: false, failed: false, runId: 'r1', job: job({ runId: 'r0' }) }), 'unknown')

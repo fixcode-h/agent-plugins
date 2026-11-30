@@ -1,9 +1,7 @@
 import { parseRunSub } from '../../gt-tool-card/link.ts'
 import {
   BookOpen,
-  CircleCheck,
   CircleDot,
-  CircleX,
   FileJson,
   FlaskConical,
   Folder,
@@ -52,6 +50,7 @@ import { nameTaken, uniqueName } from './gt-names.ts'
 import { NotInstalled } from './NotInstalled.tsx'
 import { FileTree, type TreeLeaf } from './tree.tsx'
 import { GT_COPY_MIME, GT_STEPS_MIME } from './gt-flow/dnd.ts'
+import { OutcomeIcon, outcomeOfRun } from './gt-run/outcome.tsx'
 
 /**
  * GameTest 页（UEKit 扩展，设计稿 designs/GameTest整页编辑器与蓝图画布-设计稿.md）：二级栏是「脚本 / 节点 / 最近运行」三页
@@ -691,12 +690,7 @@ export function GameTest() {
                   {marks ? (
                     <GtHistoryBar marks={marks} />
                   ) : (
-                    r &&
-                    (r.succeeded ? (
-                      <CircleCheck className="ue:h-3 ue:w-3 ue:text-success" />
-                    ) : (
-                      <CircleX className="ue:h-3 ue:w-3 ue:text-danger" />
-                    ))
+                    r && <OutcomeIcon outcome={outcomeOfRun(r)} className="ue:h-3 ue:w-3" />
                   )}
                   <span className={cn(s.parseError && 'ue:text-danger')}>
                     {s.parseError ? t('解析失败') : t('{n} 步', { n: s.steps })}
@@ -707,7 +701,9 @@ export function GameTest() {
             folderRight={(leaves) => {
               // 最近一次失败的：有历史看历史的最新一次（跨编辑器会话），没有看本次会话的最近一次
               const failed = leaves.filter((s) =>
-                history[s.relativePath] ? history[s.relativePath][0] === 'f' : lastOf(s)?.succeeded === false,
+                history[s.relativePath]
+                  ? history[s.relativePath][0] === 'f'
+                  : lastOf(s) && outcomeOfRun(lastOf(s)!) === 'failed',
               ).length
               return (
                 <>
@@ -994,11 +990,7 @@ function RunList({
           onContextMenu={(e) => onMenu(e, r)}
           className="ue:flex ue:h-7 ue:w-full ue:cursor-pointer ue:items-center ue:gap-1.5 ue:rounded-(--c-row-radius) ue:px-2 ue:text-left ue:text-body ue:text-fg ue:hover:bg-sel/60"
         >
-          {r.succeeded ? (
-            <CircleCheck className="ue:h-3.5 ue:w-3.5 ue:shrink-0 ue:text-success" />
-          ) : (
-            <CircleX className="ue:h-3.5 ue:w-3.5 ue:shrink-0 ue:text-danger" />
-          )}
+          <OutcomeIcon outcome={outcomeOfRun(r)} className="ue:h-3.5 ue:w-3.5" />
           <span className="ue:min-w-0 ue:flex-1 ue:truncate">{r.name}</span>
           <span className="ue:shrink-0 ue:text-caption ue:text-subtle ue:tabular-nums">
             {r.startedAtUtc ? runTime(r.startedAtUtc) : ''}

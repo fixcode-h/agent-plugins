@@ -113,3 +113,9 @@ test('job：进了下一段也返回；没变化时步骤只留最后 3 步', as
   assert.equal((q.steps as unknown[]).length, 3)
   assert.equal(q.stepsOmitted, 7)
 })
+
+test('job：停在 to / through 上（paused）马上返回，提示 resume', async () => {
+  const r = await waitJob(async () => ({ busy: true, status: 'paused', failed: 0 }), { waitMs: 45000, ...clock() })
+  assert.equal(r.paused, true)
+  assert.match(String(r.hint), /resume=true/)
+})

@@ -30,6 +30,17 @@ export interface GtJob {
   phases?: PhaseCounts['phases']
   /** 批量运行（GameTest 1.2）：两个场景之间 busy 也是 true */
   batch?: GtBatch
+  /** 此刻的游戏（GameTest 2.10.0，gt.job 和它的推送现取） */
+  game?: GtGameNow
+}
+
+/** 此刻的游戏：在不在跑、哪张图、什么时候开的、编译 / 导表是不是比它新（stale 时下次「确保游戏在跑」会重开） */
+export interface GtGameNow {
+  running: boolean
+  map?: string
+  startedAtUtc?: string
+  stale?: boolean
+  staleReason?: string
 }
 
 export interface GtRunSummary {
@@ -43,6 +54,8 @@ export interface GtRunSummary {
   startedAtUtc?: string
   durationMs?: number
   outputDir?: string
+  /** blocked / aborted（GameTest 2.10.0）：不是测试失败，按 gt-run/outcome.tsx 画 */
+  outcome?: string
 }
 
 export interface GtScenarioFile {
@@ -66,12 +79,23 @@ export interface GtPieInfo {
   map?: string
 }
 
+/** 跑的过程中的环境事件（GameTest 2.10.0）：kind = pieStarted / pieEnded / focusLost / focusBack / focusPulled / aborted / artifacts */
+export interface GtEnvEvent {
+  kind: string
+  /** 运行开始后多少毫秒 */
+  atMs?: number
+  /** 当时在跑的那一步 */
+  step?: string
+  note?: string
+}
+
 /** 报告里除了每步记录，卡片和报告页还要的结论字段 */
 export interface GtRunReport {
   steps: GtStep[]
   outcome?: GtJob['outcome']
   abortedReason?: string
   pie?: GtPieInfo
+  environment?: GtEnvEvent[]
 }
 
 type ReportJson = Partial<GtRunReport> & { truncated?: boolean; file?: string }
@@ -81,6 +105,7 @@ const pick = (r: ReportJson, steps: GtStep[]): GtRunReport => ({
   ...(r.outcome && { outcome: r.outcome }),
   ...(r.abortedReason && { abortedReason: r.abortedReason }),
   ...(r.pie && { pie: r.pie }),
+  ...(Array.isArray(r.environment) && r.environment.length && { environment: r.environment }),
 })
 
 export async function loadRunReport(project: string, runId: string, disk: boolean): Promise<GtRunReport> {

@@ -222,15 +222,19 @@ async function historyAll(root: string) {
   return (s && typeof s === 'object' && !Array.isArray(s) ? s : {}) as Record<string, unknown>
 }
 
-/** gt.history：给 scenario 回这个场景最近几次的明细；不给回每个场景的通过 / 失败串（p / f，最新在前） */
+/** 历史串的一格，和 GameTest 2.10.0 的 GameTestHistory 一致：p 通过、f 失败、b 前置不满足、a 游戏被停止 */
+function markOf(e: unknown) {
+  const r = (e ?? {}) as { succeeded?: unknown; outcome?: unknown }
+  return r.outcome === 'blocked' ? 'b' : r.outcome === 'aborted' ? 'a' : r.succeeded === true ? 'p' : 'f'
+}
+
+/** gt.history：给 scenario 回这个场景最近几次的明细；不给回每个场景的结论串（p / f / b / a，最新在前） */
 async function history(root: string, args: Record<string, unknown>) {
   const all = await historyAll(root)
   const scenario = slash(String(args.scenario ?? ''))
   if (scenario) return { keep: 10, scenario, runs: Array.isArray(all[scenario]) ? all[scenario] : [] }
   const scenarios: Record<string, string> = {}
-  for (const [k, v] of Object.entries(all))
-    if (Array.isArray(v))
-      scenarios[k] = v.map((e) => ((e as { succeeded?: unknown })?.succeeded === true ? 'p' : 'f')).join('')
+  for (const [k, v] of Object.entries(all)) if (Array.isArray(v)) scenarios[k] = v.map(markOf).join('')
   return { keep: 10, scenarios }
 }
 

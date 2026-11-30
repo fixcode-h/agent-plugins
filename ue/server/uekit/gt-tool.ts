@@ -42,6 +42,14 @@ const readJob = (op: Op) => () => op('gt.job', { steps: 0 }, 5000).catch(() => (
 
 /** run 前等上一次收尾；等不到不发 run，说清楚该怎么办 */
 async function gtRun(op: Op, a: Record<string, unknown>) {
+  // 停在 to / through 上的 run 接着跑（碰杯复盘 O6）：不重开游戏、不重跑前半段
+  if (a.resume === true) {
+    const job: Record<string, unknown> = await readJob(op)()
+    if (job.status !== 'paused')
+      return { error: 'not_paused', message: '现在没有停住的测试：resume 只接着跑停在 to / through 上的那次' }
+    await op('gt.debug', { action: 'resume' })
+    return { resumed: true, runId: job.runId, hint: '接着跑了：action=job 等结果' }
+  }
   const prev = await waitIdle(readJob(op), { waitMs: IDLE_WAIT_MS })
   if (prev.busy === true)
     return {
@@ -135,9 +143,9 @@ async function look(op: Op, a: Record<string, unknown>, ctx: Parameters<typeof g
 export const GT_TOOL = tool(
   'ue_gametest',
   'GameTest：在 PIE / 游戏进程里跑 UI 和玩法测试脚本（场景根下的 JSON，schemaVersion 5；对象引用 {class, in?, ident}、部件 {obj, part}，属性路径 @/子控件.属性、@.属性、@#Lua字段、@:状态；写法按技能 ue-gametest-authoring）。' +
-    'look what=…：status 连接；props 对象属性树和推荐标识；widgets WBP 控件树；vars 变量和函数签名；api 接口库；actions 动作；scenarios 场景；library 公共库 common/（写前先查）；gmRecent 用户刚在 GM 页执行的 GM；history 最近结果。' +
+    'look what=…：status 连接；props 对象属性树和推荐标识；widgets WBP 控件树；vars 变量和函数签名；api 接口库；actions 动作；scenarios 场景；library 公共库（写前先查）；gmRecent 刚执行的 GM；history 最近结果。' +
     '写测试：look→写文件→validate；改已有场景用 edit 按步骤 id 增删改（改完自动校验），不整份重写。' +
-    'run：scenario（可带 params、from / to / through 步骤 id）、steps + name 或批量 tag / scenarios，马上返回编号；job 等进度（最多 45 秒）；report 报告（失败步骤有截图、日志、坐标）；step 执行一步（只查状态用 ue_lua eval）；resolve 核对引用；inspect 看视口某点；stop 取消。' +
+    'run：scenario（可带 params、from / to / through 步骤 id，停住后 resume）、steps + name 或批量 tag / scenarios，马上返回编号；job 等进度（最多 45 秒）；report 报告（截图、日志、坐标）；step 执行一步（只查状态用 ue_lua eval）；resolve 核对引用；inspect 看视口某点；stop 停。' +
     '预备段自动开游戏，不写 pie.start；aborted 就重跑。编辑器没开时 look、report 读磁盘。跑场景文件通过的 report / job 算完成依据。',
   {
     action: {
@@ -152,10 +160,11 @@ export const GT_TOOL = tool(
     from: { type: 'string', description: 'run：从这个步骤 id 开始' },
     to: { type: 'string', description: 'run：跑到这个步骤 id 前停（setup / steps = 段末）' },
     through: { type: 'string', description: 'run：执行完这个 id 就暂停' },
+    resume: { type: 'boolean' },
     tag: { type: 'string' },
     scenarios: { type: 'array', items: { type: 'string' } },
     refs: { type: 'array', items: { type: 'object' }, description: 'resolve：[{id?, ref}]' },
-    checks: { type: 'array', items: { type: 'object' }, description: 'resolve：带 skipIf 的步骤' },
+    checks: { type: 'array', items: { type: 'object' }, description: 'resolve：带 skipIf 的步' },
     ignoreSkipIf: { type: 'boolean' },
     name: { type: 'string' },
     step: { type: 'object', description: 'step：{action, target?, …}' },
@@ -166,12 +175,12 @@ export const GT_TOOL = tool(
     },
     stepDelayMs: { type: 'number' },
     scope: { type: 'string', description: 'look vars：widget / class / subsystem / player / object / lua' },
-    target: { type: 'object', description: 'look vars / props：{obj: 引用, part?}' },
+    target: { type: 'object', description: 'look vars / props：{obj, part?}' },
     object: { description: 'look vars / props：对象引用' },
     class: { type: 'string' },
     part: { type: 'string', description: 'look props：只看这个部件' },
     module: { type: 'string', description: 'look vars scope=lua / props：Lua require 路径' },
-    which: { type: 'string', description: 'look vars scope=player：gi gs gm ps pc pawn hud' },
+    which: { type: 'string', description: 'look vars scope=player：gi / ps / pc / pawn…' },
     asset: { type: 'string', description: 'look widgets：WBP 资产路径' },
     values: { type: 'boolean' },
     filter: { type: 'string' },

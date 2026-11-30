@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react'
 import type { GtPath, GtScript } from '../../../../shared/gt-script/index.ts'
 import { h, t } from '../../../host.ts'
 import { Badge, ErrorText } from '../../../ui.tsx'
-import { loadRunReport, type GtPieInfo } from '../gt-run/types.ts'
+import { loadRunReport, type GtEnvEvent, type GtPieInfo } from '../gt-run/types.ts'
+import { EnvTimeline } from './EnvTimeline.tsx'
 import { ms, StepIcon, type GtStep as ReportStep } from '../gt-run/step-parts.tsx'
 import { titleOfKey } from './lookup.ts'
 import { ReportValues } from './ReportValues.tsx'
@@ -34,7 +35,7 @@ export function RunReport({
 }) {
   const { cn } = h()
   const [steps, setSteps] = useState<ReportStep[]>()
-  const [meta, setMeta] = useState<{ aborted?: string; pie?: GtPieInfo }>({})
+  const [meta, setMeta] = useState<{ aborted?: string; pie?: GtPieInfo; env?: GtEnvEvent[] }>({})
   const [error, setError] = useState('')
   useEffect(() => {
     setSteps(undefined)
@@ -46,7 +47,7 @@ export function RunReport({
       .then((r) => {
         if (off) return
         setSteps(r.steps)
-        setMeta({ ...(r.outcome === 'aborted' && { aborted: r.abortedReason ?? '' }), pie: r.pie })
+        setMeta({ ...(r.outcome === 'aborted' && { aborted: r.abortedReason ?? '' }), pie: r.pie, env: r.environment })
       })
       .catch((e: Error) => !off && setError(e.message))
     return () => {
@@ -113,6 +114,7 @@ export function RunReport({
         </p>
       )}
       {meta.pie?.pie && <PieLine pie={meta.pie} />}
+      {meta.env && <EnvTimeline events={meta.env} />}
       {outcome === 'blocked' && firstBad && (
         <p className="ue:mx-4 ue:mb-2 ue:rounded-md ue:bg-warning/10 ue:px-3 ue:py-2 ue:text-footnote ue:text-fg">
           <span className="ue:font-medium ue:text-warning">{firstBad.title || firstBad.note || firstBad.action}</span>

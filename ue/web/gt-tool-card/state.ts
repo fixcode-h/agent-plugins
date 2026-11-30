@@ -42,7 +42,16 @@ export function runResult(output: string): { runId?: string; planned?: number; e
   }
 }
 
-export type RunPhase = 'starting' | 'running' | 'passed' | 'failed' | 'blocked' | 'aborted' | 'error' | 'unknown'
+export type RunPhase =
+  | 'starting'
+  | 'running'
+  | 'paused'
+  | 'passed'
+  | 'failed'
+  | 'blocked'
+  | 'aborted'
+  | 'error'
+  | 'unknown'
 
 /** 跑完的这次运行的报告摘要：作业已经换成别的运行时，按报告里失败的步数定通过没有 */
 export interface RunTally {
@@ -76,6 +85,8 @@ export function runPhase(o: {
   if (o.failed || o.error) return 'error'
   if (!o.runId) return 'error'
   const j = o.job?.runId === o.runId ? o.job : undefined
+  // 停在 to / through 或断点上：busy 还是 true，卡片给「从这里继续」
+  if (j && j.status === 'paused') return 'paused'
   if (j && (j.busy || j.status === 'running')) return 'running'
   if (j)
     return j.outcome === 'aborted' || j.outcome === 'blocked'
