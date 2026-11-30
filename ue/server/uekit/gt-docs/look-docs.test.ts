@@ -1,0 +1,44 @@
+// ue_gametest look what=docs（look-docs.ts）。用法：node --test ue/server/uekit/gt-docs/look-docs.test.ts
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { docActions, lookDocs } from './look-docs.ts'
+import { GT_DOCS } from './bundle.gen.ts'
+
+test('打包的文档带动作清单和三份文档的小节', () => {
+  assert.ok(GT_DOCS.actions.some((a) => a.name === 'events.watch'))
+  for (const prefix of ['test#', 'script#', 'ref#']) assert.ok(GT_DOCS.sections.some((s) => s.id.startsWith(prefix)))
+})
+
+test('不给 query 回目录', () => {
+  const r = lookDocs()
+  assert.ok(Array.isArray(r.toc) && r.toc.length > 20)
+})
+
+test('查 events.watch 能拿到动作一行和讲日志匹配规则的那一节（截图里 Agent 去源码查的）', () => {
+  const r = lookDocs('events.watch log')
+  assert.equal(r.actions?.[0]?.name, 'events.watch')
+  const text = (r.sections ?? []).map((s) => s.text).join('\n')
+  assert.match(text, /不分大小写/)
+  assert.match(text, /@events\.<as>|`@events/)
+})
+
+test('给小节 id 只回那一节', () => {
+  const r = lookDocs('script#4.5')
+  assert.equal(r.sections?.length, 1)
+  assert.equal(r.sections?.[0]?.id, 'script#4.5')
+})
+
+test('结果不超过 STRUCT_MAX', () => {
+  for (const q of ['obj', 'cond', '守护', 'click', '对象引用 ident']) assert.ok(JSON.stringify(lookDocs(q)).length < 12000, q)
+})
+
+test('查不到给提示和目录 id', () => {
+  const r = lookDocs('完全不存在的词zzzz')
+  assert.ok(r.note)
+})
+
+test('动作清单按名字筛', () => {
+  const r = docActions('obj.')
+  assert.ok(r.count >= 5)
+  assert.ok(r.actions.every((a) => a.name.includes('obj.') || a.summary.toLowerCase().includes('obj.')))
+})

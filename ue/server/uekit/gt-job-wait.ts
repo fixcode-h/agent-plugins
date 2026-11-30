@@ -36,6 +36,33 @@ export interface WaitOpts {
   intervalMs?: number
   sleep?: (ms: number) => Promise<void>
   now?: () => number
+  /** 每读到一次作业就回调（等待时实时报进度，见 jobProgress）；编辑器卡住读不到时 job 是上一次的、stuck 是原因 */
+  onTick?: (job: JobRec, waitedMs: number, stuck?: string) => void
+}
+
+const PHASE_NAME: Record<string, string> = { setup: '预备', steps: '开始', teardown: '结束' }
+
+/**
+ * 等待中报给对话的一行进度（用户 2026-11-30：job 等 45 秒卡片上「没有输出」，看不出跑到哪）：
+ * 段和段内进度、正在跑的步骤、失败数、已等几秒。字段都是 gt.job 已有的，旧版 GameTest 少了哪个就不写哪个
+ */
+export function jobProgress(j: JobRec, waitedMs: number, stuck?: string) {
+  const parts: string[] = []
+  const phase = String(j.phase ?? '')
+  const ph = ((j.phases ?? {}) as Record<string, { done?: number; total?: number }>)[phase]
+  if (phase) parts.push(`${PHASE_NAME[phase] ?? phase}段${ph?.total ? ` ${ph.done ?? 0}/${ph.total}` : ''}`)
+  const b = (j.batch ?? {}) as Batch & { total?: number }
+  if (b.current !== undefined) parts.push(`批量第 ${Number(b.current) + 1}${b.total ? `/${b.total}` : ''} 个`)
+  const steps = Array.isArray(j.steps) ? (j.steps as JobRec[]) : []
+  const last = steps[steps.length - 1]
+  const at = String(j.at ?? '')
+  const name = String(last?.title ?? last?.id ?? at ?? '')
+  if (name) parts.push(`${at && last?.id !== at ? `正在 ${at}，上一步` : ''}${name}${last?.iter !== undefined ? `（第 ${Number(last.iter) + 1} 轮）` : ''}`)
+  if (Number(j.failed ?? 0) > 0) parts.push(`已失败 ${j.failed} 步`)
+  if (j.status === 'paused') parts.push('停住了')
+  if (stuck) parts.push(`编辑器暂时没回应：${stuck}`)
+  parts.push(`已等 ${Math.round(waitedMs / 1000)} 秒`)
+  return parts.join(' · ')
 }
 
 /** 返回最后一次读到的作业；还在跑时带 stillRunning + hint，让 Agent 知道要再调一次 */
@@ -46,6 +73,7 @@ export async function waitJob(read: () => Promise<JobRec>, o: WaitOpts): Promise
   const waitMs = Math.max(0, Math.min(o.waitMs, JOB_WAIT_MAX_MS))
   const start = now()
   let job = await read()
+  o.onTick?.(job, 0)
   const first = mark(job)
   // 跑着的时候编辑器卡住（加载、断点）：gt.job 读不到不算作业没了，接着等它恢复；
   // GameTest 2.9 起卡住的时间不算步骤超时，恢复后作业照常往下走（用户 2026-11-28：卡住被当成断开）
@@ -59,6 +87,7 @@ export async function waitJob(read: () => Promise<JobRec>, o: WaitOpts): Promise
     } catch (e) {
       stuck = (e as Error).message
     }
+    o.onTick?.(job, now() - start, stuck || undefined)
   }
   if (job.busy !== true || waitMs === 0) return job
   if (job.status === 'paused')

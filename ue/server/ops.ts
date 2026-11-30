@@ -48,6 +48,8 @@ export interface OpCtx {
    * 不按「危险命令」弹卡，权限照「运行时」走。只在服务端代码里设，Agent 和网页传不进来
    */
   internalConsole?: boolean
+  /** 对话里这次工具调用那一行的进度（面板插件接口的 ctx.progress）：等得久的工具（ue_gametest job）报跑到哪了 */
+  progress?: (text: string) => void
 }
 
 /**

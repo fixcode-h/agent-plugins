@@ -8,7 +8,9 @@ user-invocable: true
 
 GameTest 是项目 `Plugins/` 里的 UEKit 扩展，在 PIE 或游戏进程里按 JSON 脚本操作界面、调函数、检查状态。
 脚本放在场景根（`ue_gametest action=look what=status` 的 `scenarioRoot`），格式是 **v5**（`schemaVersion: 5`）。
-协议在 UEKit 的 `docs/game-test-ref.md`（v5 的对象引用、属性路径、部件、判断、对象动作，**以它为准**）和 `docs/game-test-script.md`（块、条件、表达式、守护、接口库）；这里是写测试的做法。
+协议在 UEKit 的 `docs/game-test-ref.md`（v5 的对象引用、属性路径、部件、判断、对象动作，**以它为准**）、`docs/game-test-script.md`（块、条件、表达式、守护、取值来源、`events.watch`、接口库）和 `docs/game-test.md`（动作表、自动等待、移动、运行配置）；这里是写测试的做法。
+
+**查写法用 `ue_gametest action=look what=docs`，不读 GameTest 插件源码**：这三份文档随 UE 插件打包，编辑器没开也能查。`query` 给词（`events.watch log`、`守护 after`、`@events`、`obj.wait`）回最相关的几节全文和命中的动作字段；给小节 id（`script#4.5`、`ref#3.1`，不给 query 时回目录）只回那一节。动作的字段清单 `look what=actions`（`filter` 按名字筛）。项目 `Plugins/GameTest/Source` 下的 C++ 是实现不是用法，别去 rg / 读它：文档里查不到、或 `validate` 报的错和文档对不上，在交付说明里写清楚是哪条写法、报了什么，交给用户，不要绕开改写法。
 
 ## 一句话记住 v5
 
@@ -402,7 +404,7 @@ GM 和对象调用都做不到时才写。代码存在脚本 JSON 或函数库 J
 ## 断言实际状态，不靠日志猜（GameTest 2.10.0）
 
 - **位置**：摆位、传送、走到某处后用条件 `{"at": {"obj": 引用, "point": [x, y, z], "tol": 10}}` 断言对象实际在哪（默认按胶囊底部比，`base: "center"` 按原点，`axes: "xy"` 不比高度）。引用命中多个时报告列出每个的位置和距离，照着确认是哪个。失败证据里 `players` 是玩家角色当时的坐标，`object.location` 是用到的对象的坐标。
-- **事件发生过**：`{"action": "events.watch", "obj": 引用或 "@sub.X", "events": ["OnQuestFinished"], "as": "quest"}` 从这一步开始记委托触发；Lua 里的事件用 `"log": ["日志里的一段文字"]` 按日志记。之后 `{"value": "@events.quest.count", "gte": 1}` 断言「这段逻辑真的跑了」，不去日志里翻。
+- **事件发生过**：`{"action": "events.watch", "obj": 引用或 "@sub.X", "events": ["OnQuestFinished"], "as": "quest"}` 从这一步开始记委托触发；Lua 里的事件用 `"log": ["日志里的一段文字"]` 按日志记（日志行里**包含**这段文字就记一次，不分大小写、不是正则；`obj` + `events` 和 `log` 可以一起写，记到同一个 `as`）；`@events.<as>` 是 `{count, seq, counts: {事件名: 次数}, last}`，`seq` 是按发生顺序的事件名（日志记的名字是那段文字），断言顺序写 `"Ready" in @events.evs.seq`。之后 `{"value": "@events.quest.count", "gte": 1}` 断言「这段逻辑真的跑了」，不去日志里翻。
 - **Lua 表上的方法**：表达式里 `@luaMod.Game.Cheers.CheersMgr.Inst:GetState()` 用冒号，把前面的表当 self 传（只读的函数才写进条件）。
 - **只是查一下此刻的状态**（不进脚本）：用 `ue_lua action=eval`，不要为了看一个值跑 `step`。
 - `wait until=cond` 等的模块、函数、变量根本不存在时，游戏跑了 10 秒还这样就直接失败（`等不到：…多半是名字写错或没注册`）：先 `ue_lua eval` 看实际叫什么再改；确实要等更久写 `failFast: 秒数`。

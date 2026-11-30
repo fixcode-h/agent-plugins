@@ -7,9 +7,10 @@ import { gtEdit } from './gt-author/edit.ts'
 import { scenarioRoot } from './gt-disk.ts'
 import { gtProps } from './gt-ref/tool.ts'
 import { gtVerdict, withBlockedHint } from './gt-verdict.ts'
-import { JOB_WAIT_DEFAULT_MS, waitIdle, waitJob } from './gt-job-wait.ts'
+import { JOB_WAIT_DEFAULT_MS, jobProgress, waitIdle, waitJob } from './gt-job-wait.ts'
 import { readLocal } from '../store.ts'
 import { refOfRun } from '../../shared/gt-script/gm/ref-of-run.ts'
+import { docActions, lookDocs } from './gt-docs/look-docs.ts'
 
 /**
  * ue_gametest（面板 ADR 0067：GameTest 一个工具，同一对象的操作用 action 区分）。从 tools-ext.ts 分出来：
@@ -95,6 +96,7 @@ const LOOK = [
   'library',
   'gmRecent',
   'history',
+  'docs',
 ] as const
 
 /** 用户刚在 GM 页调过的 GM → 能直接放进脚本的 gm.run 步骤（测试页梳理 F5）；对象调用那种记录不是 GM，跳过 */
@@ -117,7 +119,15 @@ async function look(op: Op, a: Record<string, unknown>, ctx: Parameters<typeof g
     case 'status':
       return out(await op('gt.health'))
     case 'actions':
-      return out(await op('gt.actions'))
+      // 编辑器没开（或旧版 GameTest 没有 gt.actions）时回打包的清单：Agent 照样能查字段，不去翻 C++ 源码
+      return out(
+        await op('gt.actions').catch((e: unknown) => ({
+          ...docActions(str(a.filter) || undefined),
+          offline: true,
+          note: `编辑器里读不到（${e instanceof Error ? e.message : String(e)}），这是随 UE 插件打包的清单`,
+        })),
+        STRUCT_MAX,
+      )
     case 'vars':
       return out(await gtVars(op, a, ctx))
     case 'widgets':
@@ -135,6 +145,9 @@ async function look(op: Op, a: Record<string, unknown>, ctx: Parameters<typeof g
       return out(await gmRecent(ctx.project.id, a))
     case 'history':
       return out(await gtHistory(op, a))
+    case 'docs':
+      // 打包的 GameTest 文档：查写法先用它，不读插件源码（2026-11-30 用户反馈 Agent 去翻 GameTestEventWatch.cpp）
+      return out(lookDocs(str(a.query) || undefined), STRUCT_MAX)
     default:
       return out({ error: `look 要给 what：${LOOK.join(' / ')}` })
   }
@@ -143,7 +156,7 @@ async function look(op: Op, a: Record<string, unknown>, ctx: Parameters<typeof g
 export const GT_TOOL = tool(
   'ue_gametest',
   'GameTest：在 PIE / 游戏进程里跑 UI 和玩法测试脚本（场景根下的 JSON，schemaVersion 5；对象引用 {class, in?, ident}、部件 {obj, part}，属性路径 @/子控件.属性、@.属性、@#Lua字段、@:状态；写法按技能 ue-gametest-authoring）。' +
-    'look what=…：status 连接；props 对象属性树和推荐标识；widgets WBP 控件树；vars 变量和函数签名；api 接口库；actions 动作；scenarios 场景；library 公共库（写前先查）；gmRecent 刚执行的 GM；history 最近结果。' +
+    'look what=…：status 连接；props 属性树和推荐标识；widgets WBP 控件树；vars 字段和函数；api 接口库；actions 动作字段；docs 查写法（先查它，别读插件源码）；scenarios 场景；library 公共库（写前先查）；gmRecent 刚执行的 GM；history 最近结果。' +
     '写测试：look→写文件→validate；改已有场景用 edit 按步骤 id 增删改（改完自动校验），不整份重写。' +
     'run：scenario（可带 params、from / to / through 步骤 id，停住后 resume）、steps + name 或批量 tag / scenarios，马上返回编号；job 等进度（最多 45 秒）；report 报告（截图、日志、坐标）；step 执行一步（只查状态用 ue_lua eval）；resolve 核对引用；inspect 看视口某点；stop 停。' +
     '预备段自动开游戏，不写 pie.start；aborted 就重跑。编辑器没开时 look、report 读磁盘。跑场景文件通过的 report / job 算完成依据。',
@@ -179,12 +192,12 @@ export const GT_TOOL = tool(
     object: { description: 'look vars / props：对象引用' },
     class: { type: 'string' },
     part: { type: 'string', description: 'look props：只看这个部件' },
-    module: { type: 'string', description: 'look vars scope=lua / props：Lua require 路径' },
-    which: { type: 'string', description: 'look vars scope=player：gi / ps / pc / pawn…' },
-    asset: { type: 'string', description: 'look widgets：WBP 资产路径' },
+    module: { type: 'string', description: 'Lua require 路径' },
+    which: { type: 'string', description: 'vars player：gi/ps/pc/pawn' },
+    asset: { type: 'string', description: 'widgets：WBP 路径' },
     values: { type: 'boolean' },
     filter: { type: 'string' },
-    query: { type: 'string' },
+    query: { type: 'string', description: 'docs：词或节 id' },
     src: { type: 'string', description: 'look api：builtin / cpp / lua' },
     readOnly: { type: 'boolean' },
     rescan: { type: 'boolean' },
@@ -221,8 +234,15 @@ export const GT_TOOL = tool(
           await op('gt.inspect', a.x !== undefined && a.y !== undefined ? { x: num(a.x, 0.5), y: num(a.y, 0.5) } : {}),
         )
       case 'job': {
+        // 等的时候把进度实时报到对话里这次调用那一行（用户 2026-11-30：等 45 秒卡片上只有「没有输出」）；同一行不重复报，秒数每 5 秒更新一次
+        let said = ''
         const job = await waitJob(() => op('gt.job', { steps: num(a.last, 20) }), {
           waitMs: num(a.waitMs, JOB_WAIT_DEFAULT_MS),
+          onTick: (j, ms, stuck) => {
+            if (!ctx.progress) return
+            const line = jobProgress(j, Math.floor(ms / 5000) * 5000, stuck)
+            if (line !== said) ctx.progress((said = line))
+          },
         })
         return withVerdict(out(withBlockedHint(job)), gtVerdict(job))
       }
