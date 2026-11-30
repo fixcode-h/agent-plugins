@@ -321,7 +321,7 @@ export function checkRef(c: Ctx, ref: unknown, at: GtPath, owner: GtPath | undef
       'bad_type',
       where === 'widgets'
         ? 'in: "widgets" 是 v3 的写法，写 "screen"'
-        : 'in 写 screen / world / lua / all（可以写成数组）、@来源.路径，或 {obj: 引用, part: "容器部件"}',
+        : 'in 写 screen / world / lua / all（可以写成数组）、@来源.路径、{obj: 界面引用}（界面里面的控件）或 {obj: 引用, part: "容器部件"}',
     )
   else if (where === undefined && cls && looksLikeComponent(cls))
     add(c, at, owner, 'ref_need_owner', `${cls} 像是组件类：写 in: {obj: 它所在的 Actor 的引用}`)

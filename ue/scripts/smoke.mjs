@@ -216,11 +216,7 @@ try {
     [],
   )
   assert.ok(catTools.every((x) => !('call' in x)))
-  // 面板 ADR 0067：一个工具的定义（说明 + 参数 schema）不超过 3000 字
-  for (const x of catTools) {
-    const len = String(x.description ?? '').length + JSON.stringify(x.inputSchema ?? x.parameters ?? {}).length
-    assert.ok(len <= 3000, `${x.name} 的定义 ${len} 字，超过 3000`)
-  }
+  // 工具定义的长度不再设上限（用户 2026-11-30：超了就超了，说明写全比压字数重要）
   const runTools = await plugin.tools({
     taskId: 't1',
     agentName: 'UE 调试',
@@ -238,11 +234,6 @@ try {
   const tools = Object.fromEntries((await runTools.servers[0].tools()).map((x) => [x.name, x]))
   assert.equal(Object.keys(tools).length, 22)
   const call = (name, args, extra = {}) => tools[name].call(args, { taskId: 't1', callId: '1', ...extra })
-  // 面板 ADR 0067：一个工具的定义（说明 + 参数）不超过 3000 字
-  for (const x of Object.values(tools)) {
-    const size = (x.description ?? '').length + JSON.stringify(x.inputSchema ?? x.parameters ?? {}).length
-    assert.ok(size <= 3000, `${x.name} 的定义 ${size} 字，超过 3000`)
-  }
 
   const st = await call('ue_status', {})
   assert.match(text(st), /"online":true/)
