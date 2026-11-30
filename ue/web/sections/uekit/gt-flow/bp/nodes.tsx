@@ -103,7 +103,7 @@ export const BpStepNode = memo(function BpStepNode({ data }: Props) {
         (selected === n.id || picked?.has(n.id)) && 'ue:ring-2 ue:ring-accent',
         run.paused && run.at === n.id && 'ue:ring-2 ue:ring-warning',
         miss && 'ue:ring-2 ue:ring-warning/70',
-        (disabled || n.loose) && 'ue:opacity-55',
+        (disabled || n.loose) && 'ue:*:opacity-55',
         n.loose && 'ue:border-dashed',
       )}
     >
@@ -174,7 +174,7 @@ export const BpEventNode = memo(function BpEventNode({ data }: Props) {
         className={cn(
           sel && 'ue:ring-2 ue:ring-accent',
           run.guardActive === gid && gid && 'node-running ue:ring-1 ue:ring-run/60',
-          g.disabled === true && 'ue:opacity-55',
+          g.disabled === true && 'ue:*:opacity-55',
         )}
       >
         <NodeHead divided={lines.length > 0}>

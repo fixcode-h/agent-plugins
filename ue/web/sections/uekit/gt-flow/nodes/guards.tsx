@@ -22,7 +22,7 @@ export const RailNode = memo(function RailNode() {
   const { run, editable, addGuard } = useFlow()
   const total = guardTotal(run)
   return (
-    <div className="ue:relative ue:flex ue:h-full ue:w-full ue:flex-col ue:rounded-2xl ue:bg-[color-mix(in_oklab,var(--color-success)_5%,transparent)] ue:ring-1 ue:ring-success/35">
+    <div className="ue:relative ue:flex ue:h-full ue:w-full ue:flex-col ue:rounded-2xl ue:bg-[color-mix(in_oklab,var(--success)_5%,transparent)] ue:ring-1 ue:ring-success/35">
       <div className="ue:flex ue:h-[34px] ue:items-center ue:gap-1.5 ue:px-3 ue:text-caption ue:text-muted">
         <ShieldCheck className="ue:h-3.5 ue:w-3.5 ue:text-success" />
         <span className="ue:font-medium ue:text-fg">{t('同步 · 守护')}</span>
