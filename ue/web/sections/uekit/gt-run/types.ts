@@ -101,6 +101,13 @@ export interface GtRunReport {
   firstRunId?: string
   /** 失败停住后在现场改过写法的步骤 id（gt.debug retry）：这次能过只说明改法对 */
   patched?: string[]
+  /** 这次的随机种子（GameTest 2.13.0，没固定时也记）；seedFixed 是运行配置或 gt.run 固定的 */
+  seed?: number
+  seedFixed?: boolean
+  /** 运行配置的时间缩放（不是 1 时才有） */
+  timeScale?: number
+  /** 运行配置 uiLint 打开时：每个界面出现时检查的汇总 */
+  uiLint?: Record<string, unknown>
 }
 
 type ReportJson = Partial<GtRunReport> & { truncated?: boolean; file?: string }
@@ -113,6 +120,9 @@ const pick = (r: ReportJson, steps: GtStep[]): GtRunReport => ({
   ...(Array.isArray(r.environment) && r.environment.length && { environment: r.environment }),
   ...(r.attempt && r.attempt > 1 && { attempt: r.attempt, firstRunId: r.firstRunId }),
   ...(Array.isArray(r.patched) && r.patched.length && { patched: r.patched }),
+  ...(typeof r.seed === 'number' && { seed: r.seed, seedFixed: r.seedFixed === true }),
+  ...(typeof r.timeScale === 'number' && r.timeScale !== 1 && { timeScale: r.timeScale }),
+  ...(r.uiLint && typeof r.uiLint === 'object' && { uiLint: r.uiLint }),
 })
 
 export async function loadRunReport(project: string, runId: string, disk: boolean): Promise<GtRunReport> {

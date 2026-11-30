@@ -35,7 +35,11 @@ function runArgs(a: Record<string, unknown>) {
   // 按表跑（GameTest 2.13.0）：同一份脚本按参数表一行跑一次，复用批量
   if (a.scenario && Array.isArray(a.rows) && a.rows.length)
     return { scenario: a.scenario, rows: a.rows, ...(a.name ? { name: a.name } : {}), ...rerun }
-  const all = a.ignoreSkipIf === true ? { ignoreSkipIf: true } : {}
+  // 随机种子（GameTest 2.13.0）：报告里的 seed 原样传回来，随机出来的结果和那次一样
+  const all = {
+    ...(a.ignoreSkipIf === true ? { ignoreSkipIf: true } : {}),
+    ...(a.seed !== undefined ? { seed: Math.trunc(num(a.seed, 0)) } : {}),
+  }
   const v3 = Object.fromEntries(
     ['params', 'from', 'to', 'through'].filter((k) => a[k] !== undefined).map((k) => [k, a[k]]),
   )
@@ -211,6 +215,7 @@ export const GT_TOOL = tool(
     refs: { type: 'array', items: { type: 'object' }, description: 'resolve：[{id?, ref}]' },
     checks: { type: 'array', items: { type: 'object' }, description: 'resolve：带 skipIf 的步' },
     ignoreSkipIf: { type: 'boolean' },
+    seed: { type: 'number', description: 'run：随机种子，传报告里的 seed 重现同一次' },
     name: { type: 'string' },
     step: { type: 'object', description: 'step：{action, target?, …}' },
     edits: {

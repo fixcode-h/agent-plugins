@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from 'react'
 import type { GtPath, GtScript } from '../../../../shared/gt-script/index.ts'
 import { h, t } from '../../../host.ts'
 import { ErrorText } from '../../../ui.tsx'
-import { loadRunReport, type GtEnvEvent, type GtPieInfo } from '../gt-run/types.ts'
+import { loadRunReport, type GtEnvEvent, type GtPieInfo, type GtRunReport } from '../gt-run/types.ts'
+import { RunChecksLine, type RunChecks } from '../gt-checks/RunChecksLine.tsx'
 import { EnvTimeline } from './EnvTimeline.tsx'
 import { ms, type GtStep as ReportStep } from '../gt-run/step-parts.tsx'
 import { groupPhases, listedSteps, outcomeOf, PHASE_TITLE, type PhaseGroup, type PhaseKey } from '../gt-rows/phases.ts'
@@ -59,6 +60,7 @@ export function RunReport({
     patched?: string[]
     pie?: GtPieInfo
     env?: GtEnvEvent[]
+    checks?: RunChecks
   }>({})
   const [error, setError] = useState('')
   const [onlyBad, setOnlyBad] = useState(false)
@@ -86,6 +88,7 @@ export function RunReport({
           patched: r.patched,
           pie: r.pie,
           env: r.environment,
+          checks: checksOf(r),
         })
       })
       .catch((e: Error) => !off && setError(e.message))
@@ -178,6 +181,7 @@ export function RunReport({
           doc={doc}
           onRerun={onRerun}
           actions={<FixAction fix={fix} onFix={onFix} />}
+          seed={meta.checks?.seedFixed ? undefined : meta.checks?.seed}
         />
       )}
       {inCard && outcome === 'aborted' && (
@@ -207,6 +211,7 @@ export function RunReport({
           onFix={onFix}
         />
       )}
+      {meta.checks && <RunChecksLine checks={meta.checks} />}
       {meta.pie?.pie && meta.pie.pie !== 'reused' && <PieLine pie={meta.pie} />}
       {(!!meta.env?.length || fails.length > 0) && (
         <div className="ue:flex ue:min-w-0 ue:items-start ue:gap-3 ue:px-3.5 ue:pt-2 ue:pb-2">
@@ -274,3 +279,9 @@ function PieLine({ pie }: { pie: GtPieInfo }) {
     </p>
   )
 }
+
+/** 报告里随机种子、时间缩放、界面规范自动检查（GameTest 2.13.0）：都没有时不占地方 */
+const checksOf = (r: GtRunReport): RunChecks | undefined =>
+  r.seed === undefined && r.timeScale === undefined && !r.uiLint
+    ? undefined
+    : { seed: r.seed, seedFixed: r.seedFixed, timeScale: r.timeScale, uiLint: r.uiLint }

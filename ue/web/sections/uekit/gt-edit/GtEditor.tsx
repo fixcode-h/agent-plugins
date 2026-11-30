@@ -44,7 +44,7 @@ import { useObjCheck } from './obj-check.tsx'
 import { copyScenarioJson, downloadScenarioJson } from '../gt-export.ts'
 import type { GtHistoryRun } from '../gt-step-history.ts'
 import { GtStepHistory } from '../GtStepHistory.tsx'
-import { loadReport, type GtRunSummary } from '../gt-run/types.ts'
+import { loadReport, type GtRunSummary, type GtStep as LastStep } from '../gt-run/types.ts'
 import { lastRunMarks, type LastRunMarks } from '../gt-flow/last-run.ts'
 import { LookObj } from '../gt-debug/LookObj.tsx'
 import { useFixApply } from '../gt-debug/use-fix-apply.ts'
@@ -249,13 +249,20 @@ export function GtEditor({
   // 上次运行叠到画布上（全面审视 U3）：每步通过 / 失败、用时，段起点胶囊上的小结；读那次的报告，按步骤 id 对。
   // 开跑后换成实时的运行态，跑完再按新报告标
   const [lastMarks, setLastMarks] = useState<LastRunMarks>()
+  // 同一份报告按步骤 id 存一份：比图、性能检查器显示上次的图和数字（循环里跑几轮取最后一轮）
+  const [lastById, setLastById] = useState<Map<string, LastStep>>()
   const lastRunId = lastRun?.runId
   useEffect(() => {
     setLastMarks(undefined)
+    setLastById(undefined)
     if (!lastRunId) return
     let off = false
     loadReport(project, lastRunId, !live).then(
-      (rows) => !off && setLastMarks(lastRunMarks(rows)),
+      (rows) => {
+        if (off) return
+        setLastMarks(lastRunMarks(rows))
+        setLastById(new Map(rows.filter((r) => typeof r.id === 'string' && !r.calls?.length).map((r) => [r.id!, r])))
+      },
       () => undefined,
     )
     return () => {
@@ -367,6 +374,8 @@ export function GtEditor({
         at: s.selected.length === 1 ? s.selected[0] : undefined,
         setObject,
         onCreated: onSaved,
+        lastResult: lastById && ((id: string) => lastById.get(id)),
+        lastRunId,
       }}
     >
       <div className="ue:flex ue:min-h-0 ue:flex-1 ue:flex-col">

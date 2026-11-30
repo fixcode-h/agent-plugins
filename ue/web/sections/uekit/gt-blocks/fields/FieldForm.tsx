@@ -137,10 +137,21 @@ function PropField({ step, k, onChange }: { step: GtStep; k: string; onChange: (
 }
 
 /** 按字段表画表单：每个字段一行（Row），when 不成立的不画 */
-export function FieldForm({ defs, step, onChange }: { defs: FieldDef[]; step: GtStep; onChange: (s: GtStep) => void }) {
+export function FieldForm({
+  defs,
+  step,
+  onChange,
+  handled = [],
+}: {
+  defs: FieldDef[]
+  step: GtStep
+  onChange: (s: GtStep) => void
+  /** 检查器自己另画的字段（比图的容差、不比的区域）：不当「字段表外的字段」再列一遍 */
+  handled?: string[]
+}) {
   const shown = defs.filter((d) => !d.when || d.when(step))
   // 字段表里没列、文件里却有的（录制写的轨迹、手写的字段）：只读列出来，不丢
-  const known = new Set(defs.map((d) => d.k))
+  const known = new Set([...defs.map((d) => d.k), ...handled])
   const extra = Object.keys(step).filter((k) => !known.has(k) && !NOT_FIELDS.has(k))
   return (
     <div className="ue:flex ue:flex-col ue:gap-2.5">

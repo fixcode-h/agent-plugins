@@ -11,8 +11,9 @@ import { GtGuardsGroup } from './gt-guards/GtGuardsGroup.tsx'
 import { GtBlockersGroup } from './GtBlockersGroup.tsx'
 import { type GtMoveConfig, GtMoveSettings, tidyMove } from './GtMoveSettings.tsx'
 import { type GtSkipConfig, GtSkipSettings, readSkip, tidySkip } from './GtSkipSettings.tsx'
+import { CHECK_KEYS, type GtCheckConfig, GtCheckSettings, readChecks, tidyChecks } from './GtCheckSettings.tsx'
 import { tidyKeyRules, type GtKeyRule } from './GtKeyRules.tsx'
-import { overlaySupported, pieWindowSupported, refSupported, REF_MIN_VERSION } from './gt-ref/gate.tsx'
+import { checksSupported, overlaySupported, pieWindowSupported, refSupported, REF_MIN_VERSION } from './gt-ref/gate.tsx'
 import { REF_KEYS, RefSettings, tidyRefConfig } from './gt-ref/RefSettings.tsx'
 import type { RefConfig } from './gt-ref/rules-io.ts'
 import { parseSeed, parseSetup, SETUP_PLACEHOLDER, setupText } from './gt-setup.ts'
@@ -61,7 +62,7 @@ interface ConfigReply {
 }
 
 /** 运行设置在分页设置页里占的几页（GtMoveSettings 是 move、GtSkipSettings 是 skip）：保存栏只在这几页出现 */
-export const GT_RUN_PAGES = ['playback', 'script', 'setup', 'move', 'skip', 'refs', 'guards'] as const
+export const GT_RUN_PAGES = ['playback', 'checks', 'script', 'setup', 'move', 'skip', 'refs', 'guards'] as const
 
 /** 这份表单自己管的字段：保存时以表单为准，其余字段从文件里现取原样写回 */
 const FORM_KEYS = new Set([
@@ -79,6 +80,7 @@ const FORM_KEYS = new Set([
   'itemKeys',
   'allowLuaInvoke',
   'allowLuaInCond',
+  ...CHECK_KEYS,
   ...REF_KEYS,
 ])
 
@@ -107,6 +109,7 @@ export function GtSettings({ onClose, onOpenRules }: { onClose?: () => void; onO
   const [seed, setSeed] = useState('')
   const [move, setMove] = useState<GtMoveConfig>({})
   const [skip, setSkip] = useState<GtSkipConfig>({})
+  const [checks, setChecks] = useState<GtCheckConfig>({ timeScale: '', uiLint: false })
   const [keyRules, setKeyRules] = useState<GtKeyRule[]>([])
   const [luaInvoke, setLuaInvoke] = useState(true)
   const [luaInCond, setLuaInCond] = useState(false)
@@ -139,6 +142,7 @@ export function GtSettings({ onClose, onOpenRules }: { onClose?: () => void; onO
         setSeed(r.config.randomSeed === undefined ? '' : String(r.config.randomSeed))
         setMove(r.config.move ?? {})
         setSkip(readSkip(r.config.skipIf))
+        setChecks(readChecks(r.config as Record<string, unknown>))
         setKeyRules(r.config.itemKeys ?? [])
         setLuaInvoke(r.config.allowLuaInvoke !== false)
         setLuaInCond(r.config.allowLuaInCond === true)
@@ -166,8 +170,9 @@ export function GtSettings({ onClose, onOpenRules }: { onClose?: () => void; onO
     }
     const setupParsed = parseSetup(setup)
     const seedParsed = parseSeed(seed)
-    if (setupParsed.error || seedParsed.error) {
-      setError((setupParsed.error ?? seedParsed.error)!)
+    const checksParsed = tidyChecks(checks)
+    if (setupParsed.error || seedParsed.error || checksParsed.error) {
+      setError((setupParsed.error ?? seedParsed.error ?? checksParsed.error)!)
       return
     }
     setSaving(true)
@@ -190,6 +195,7 @@ export function GtSettings({ onClose, onOpenRules }: { onClose?: () => void; onO
         ...(seedParsed.seed === undefined ? {} : { randomSeed: seedParsed.seed }),
         ...(tidyMove(move) ? { move: tidyMove(move) } : {}),
         ...(tidySkip(skip) !== undefined ? { skipIf: tidySkip(skip) } : {}),
+        ...checksParsed.config,
         // 默认值不写进文件
         ...(luaInvoke ? {} : { allowLuaInvoke: false }),
         ...(luaInCond ? { allowLuaInCond: true } : {}),
@@ -344,7 +350,7 @@ export function GtSettings({ onClose, onOpenRules }: { onClose?: () => void; onO
           title={t('随机种子')}
           desc={t('每次开跑前固定引擎的全局随机')}
           hint={t(
-            '填整数时每次开跑前固定引擎的全局随机（蓝图 Random 节点、FMath::Rand）；游戏自己的随机流、Lua 的 math.random 管不到，用前置步骤里的 GM 固定。空着不固定。',
+            '填整数时每次开跑前固定引擎的全局随机（蓝图 Random 节点、FMath::Rand）；游戏自己的随机流、Lua 的 math.random 管不到，用前置步骤里的 GM 固定。空着时每次随机取一个，GameTest 2.13.0 起也记进报告，报告上能「用同一种子重跑」。',
           )}
         >
           <ui.Input
@@ -357,6 +363,8 @@ export function GtSettings({ onClose, onOpenRules }: { onClose?: () => void; onO
           />
         </SettingRow>
       </SettingGroup>
+
+      <GtCheckSettings value={checks} onChange={setChecks} supported={checksSupported(gtVersion)} />
 
       <SettingGroup
         page="script"

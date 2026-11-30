@@ -15,6 +15,7 @@ import { luaClassOf } from '../../shared/gt-script/ref/ref.ts'
 import { luaRoot } from './gt-author/lua-files.ts'
 import { apiSettingsAction } from './gt-author/api-settings.ts'
 import { libraryAction } from './gt-library/index.ts'
+import { baselineAction } from './gt-baselines.ts'
 import { deleteShots, ocrScenario, shotsSize } from './gt-shots.ts'
 import { insideProject, readEvidenceText, readReportFile, readScenario, scenarioAction } from './gt-files.ts'
 import { expandScriptText } from './gt-expand/index.ts'
@@ -147,6 +148,9 @@ export async function extRoute(ctx: OpCtx, route: string, b: Body, url: URL): Pr
     case 'POST ext/gt/shots':
       // 删除录制截图：一个场景的或全部；action=size 只看占用
       return b.action === 'size' ? shotsSize(p.root) : deleteShots(p.root, b)
+    case 'POST ext/gt/baseline':
+      // 比图检查器（GameTest 2.13.0 shot.match）：基线的最近几次结果、「设为基线 / 接受为新基线」（gt-baselines.ts）
+      return baselineAction(p.root, b)
     case 'POST ext/forge/file':
       // AssetForge 页的右键菜单：在文件夹中显示、用编辑器打开（只认配置根里的）
       return forgeFileAction(p.root, b)

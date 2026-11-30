@@ -76,6 +76,34 @@ declare module '@panel/web/src/components/ui/switch' {
   }): ReactElement
 }
 
+/** 网页：选择小块组（面板 web/src/components/ui/chip-group.tsx）：GameTest 性能节点「记哪些」、界面规范「查哪些」用 */
+declare module '@panel/web/src/components/ui/chip-group' {
+  import type { ReactElement, ReactNode } from 'react'
+  export interface ChipOption<T extends string> {
+    id: T
+    label: string
+    icon?: ReactNode
+    disabled?: boolean
+    title?: string
+    trailing?: ReactNode
+  }
+  type Single<T extends string> = { multiple?: false; value: T; onChange: (v: T) => void }
+  type Multiple<T extends string> = { multiple: true; value: T[]; onChange: (v: T[]) => void }
+  export function ChipGroup<T extends string>(
+    p: { options: ChipOption<T>[]; label: string; size?: 'sm' | 'md'; className?: string } & (Single<T> | Multiple<T>),
+  ): ReactElement
+}
+
+/** 网页：看大图（面板 web/src/components/ui/lightbox.tsx）：GameTest 比图节点点开基线 / 这次 / 差异图 */
+declare module '@panel/web/src/components/ui/lightbox' {
+  import type { ReactElement } from 'react'
+  export interface LightboxImage {
+    src: string
+    name: string
+  }
+  export function Lightbox(p: { images: LightboxImage[]; index: number | undefined; onClose: () => void }): ReactElement
+}
+
 /** 网页：表单里的代码框（面板 web/src/components/ui/code-field.tsx，2026-11-28 加的）：GameTest 的 Lua 代码节点、函数库用 */
 declare module '@panel/web/src/components/ui/code-field' {
   import type { ReactElement } from 'react'

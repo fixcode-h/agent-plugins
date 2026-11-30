@@ -1,5 +1,9 @@
 import {
+  Activity,
   AppWindow,
+  Gauge,
+  Image as ImageIcon,
+  ScanSearch,
   Camera,
   CheckSquare,
   Clock,
@@ -47,6 +51,14 @@ export function actionIcon(a?: string): LucideIcon {
     case 'screenshot':
     case 'snapshot':
       return Camera
+    case 'shot.match':
+      return ImageIcon
+    case 'perf.watch':
+      return Activity
+    case 'perf.check':
+      return Gauge
+    case 'ui.lint':
+      return ScanSearch
     case 'pie.start':
     case 'level.load':
       return Play

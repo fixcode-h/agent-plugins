@@ -10,6 +10,8 @@ export interface DebugRunOpts {
   from?: string
   /** 跑到哪一步停下暂停 */
   to?: string
+  /** 用这个随机种子跑（GameTest 2.13.0 gt.run seed）：报告上「用同一种子重跑」 */
+  seed?: number
 }
 
 export interface DebugSession {

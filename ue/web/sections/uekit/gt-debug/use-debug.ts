@@ -77,6 +77,7 @@ export function useDebug(o: { project: string; root: string; scenario: string; d
       ...(live.length ? { breakpoints: live } : {}),
       ...(r.from ? { from: r.from } : {}),
       ...(r.to ? { to: r.to } : {}),
+      ...(r.seed !== undefined ? { seed: r.seed } : {}),
       ...(params && Object.keys(params).length ? { params } : {}),
     })
   }

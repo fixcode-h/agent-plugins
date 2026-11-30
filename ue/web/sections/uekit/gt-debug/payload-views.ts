@@ -11,6 +11,8 @@ export interface PayloadViewProps {
   payload: Record<string, unknown>
   /** 这一步在脚本里的路径（对不上节点时没有） */
   at?: GtPath
+  /** 这一步通过了没有（比图失败时用红色强调）；不知道时没有 */
+  ok?: boolean
   /** 报告里画成紧凑的一两行，「这一步」里画完整的 */
   compact?: boolean
 }

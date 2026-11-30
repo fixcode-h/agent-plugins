@@ -1,13 +1,15 @@
 import type { ReactNode } from 'react'
 import { getAt, pathStr, type GtScript, type GtStep } from '../../../../shared/gt-script/index.ts'
 import { findStep } from '../gt-flow/bp/graph.ts'
-import { t } from '../../../host.ts'
+import { Dices } from 'lucide-react'
+import { h, t } from '../../../host.ts'
 import { agentLookPrompt } from '../gt-author/agent-look-prompt.ts'
 import { useGtAgentChat } from '../gt-author/useGtAgentChat.tsx'
 import { useEditCtx } from '../gt-edit/ctx.ts'
 import { evidenceOf } from '../GtEvidence.tsx'
 import type { RunOutcome } from '../gt-run/outcome.tsx'
 import type { GtStep as ReportStep } from '../gt-run/step-parts.tsx'
+import { debugSession } from './session.ts'
 import { VerdictBar, type Verdict } from './VerdictBar.tsx'
 
 const stepName = (s: ReportStep) => s.title || s.note || s.action
@@ -68,6 +70,7 @@ export function ReportVerdict({
   doc,
   onRerun,
   actions,
+  seed,
 }: {
   v: Verdict
   firstBad?: ReportStep
@@ -75,7 +78,10 @@ export function ReportVerdict({
   onRerun?: () => void
   /** 结论条上别的按钮（套用推荐的候选并从这步跑） */
   actions?: ReactNode
+  /** 这次按时间生成的随机种子（GameTest 2.13.0）：给「用同一种子重跑」 */
+  seed?: number
 }) {
+  const { ui } = h()
   const ctx = useEditCtx()
   const agent = useGtAgentChat()
   // 脚本里这一步的原文（按 id 找），给 Agent 看写的是什么
@@ -98,5 +104,34 @@ export function ReportVerdict({
             }),
           )
       : undefined
-  return <VerdictBar v={v} onRerun={onRerun} onAgent={onAgent} actions={actions} />
+  const run = debugSession()?.run
+  const seedBtn =
+    seed !== undefined && onRerun && run ? (
+      <ui.Button
+        size="sm"
+        variant="secondary"
+        title={t('用这次的随机种子 {s} 再跑一次，随机出来的结果和这次一样', { s: seed })}
+        onClick={() => run({ seed })}
+      >
+        <Dices className="ue:h-3.5 ue:w-3.5" />
+        {t('用同一种子重跑')}
+      </ui.Button>
+    ) : undefined
+  return (
+    <VerdictBar
+      v={v}
+      onRerun={onRerun}
+      onAgent={onAgent}
+      actions={
+        seedBtn && actions ? (
+          <>
+            {actions}
+            {seedBtn}
+          </>
+        ) : (
+          (seedBtn ?? actions)
+        )
+      }
+    />
+  )
 }

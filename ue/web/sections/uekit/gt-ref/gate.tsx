@@ -14,6 +14,8 @@ export const refSupported = (gameTestVersion?: string) => atLeast(gameTestVersio
 export const pieWindowSupported = (gameTestVersion?: string) => atLeast(gameTestVersion, '2.5.0')
 /** GameTest 2.12.0 起运行设置认 overlay（跑测试时画面上标出点击和控件），旧版读到会报未知字段 */
 export const overlaySupported = (gameTestVersion?: string) => atLeast(gameTestVersion, '2.12.0')
+/** GameTest 2.13.0 起运行设置认 timeScale、uiLint，报告带 seed、gt.run 认 seed（同一种子重跑） */
+export const checksSupported = (gameTestVersion?: string) => atLeast(gameTestVersion, '2.13.0')
 
 /** 文件里原本写的 schemaVersion（打开时数据层会整理，所以从原文读，不从整理后的 doc 读） */
 export function rawSchemaVersion(text: string): number {

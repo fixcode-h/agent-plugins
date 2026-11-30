@@ -126,7 +126,7 @@ export function StepResult({
         <p className="ue:whitespace-pre-wrap ue:break-words ue:text-footnote ue:text-muted">{res.message}</p>
       )}
       {views.map(({ key, View }) => (
-        <View key={key} project={project} payload={res.payload ?? {}} at={res.path} />
+        <View key={key} project={project} payload={res.payload ?? {}} at={res.path} ok={res.ok} />
       ))}
       {sv && (
         <Block title={sv.truncated ? t('这一步用到的变量（只列了一部分）') : t('这一步用到的变量')}>

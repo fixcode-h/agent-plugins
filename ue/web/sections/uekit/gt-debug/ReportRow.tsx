@@ -158,7 +158,7 @@ export function ReportRow({
       {s &&
         payloadViewsOf(s.payload).map(({ key, View }) => (
           <div key={key} className="ue:pr-3 ue:pb-1.5" style={{ paddingLeft: pad + TREE_TEXT }}>
-            <View project={project} payload={s.payload ?? {}} at={path} compact />
+            <View project={project} payload={s.payload ?? {}} at={path} ok={s.status === 'succeeded'} compact />
           </div>
         ))}
     </li>
