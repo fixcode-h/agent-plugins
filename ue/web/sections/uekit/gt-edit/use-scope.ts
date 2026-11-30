@@ -57,5 +57,7 @@ export function useScope(doc: GtScript | undefined, selected: GtPath[], select: 
       setKey(up || undefined)
     },
     root: () => setKey(undefined),
+    /** 换到某一层（跟随运行）：不动选中 */
+    to: (k: string) => setKey(k || undefined),
   }
 }

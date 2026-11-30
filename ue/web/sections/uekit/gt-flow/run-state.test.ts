@@ -54,3 +54,12 @@ test('循环里的步骤每进一次 runs +1，换一次运行清零', () => {
   s = applyFlowEvent(s, { runId: 'r2', phase: 'enter', id: 's5' })
   assert.equal(s.steps.s5.runs, 1)
 })
+
+test('子脚本里的步骤不记进这个脚本，跑到哪停在 call 步骤上', () => {
+  let s = applyFlowEvent(emptyRun(), { runId: 'r', phase: 'enter', id: 'c1' })
+  s = applyFlowEvent(s, { runId: 'r', phase: 'enter', id: 's1', calls: ['c1'] })
+  s = applyFlowEvent(s, { runId: 'r', phase: 'leave', id: 's1', status: 'failed', calls: ['c1'] })
+  assert.equal(s.at, 'c1')
+  assert.deepEqual(Object.keys(s.steps), ['c1'])
+  assert.equal(s.steps.c1.status, 'running')
+})

@@ -5317,5 +5317,7 @@
   "在编辑器里打开一张地图、用它开 PIE，或在游戏里切过去": "Open a map in the editor, start PIE with it, or switch to it in game",
   "这一步中途被打断了 {d}（断点、长加载或对话框），这段时间不算用时和超时": "This step was interrupted for {d} (breakpoint, long load or dialog); that time does not count toward duration or timeouts",
   "停了 {d}": "paused {d}",
-  "步骤 {name}": "Step {name}"
+  "步骤 {name}": "Step {name}",
+  "跟随：开（运行时视口跟着正在执行的节点，点一下关掉）": "Follow: on (the view tracks the running node; click to turn off)",
+  "跟随：关（点一下打开，运行时视口跟着正在执行的节点）": "Follow: off (click to turn on; the view tracks the running node)"
 }

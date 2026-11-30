@@ -113,7 +113,14 @@ const activate: ActivateWeb = (host) => {
       {
         id: 'gt-flow',
         label: t('GameTest · 流程图'),
-        tune: ['canvas', 'countBadge', 'flowNode', 'flowPin'],
+        // 「流程图运行连线」是面板 0.29.x 后加的：旧面板没有这一项（没有它的默认变量）时不列，免得调节面板认不得
+        tune: [
+          'canvas',
+          'countBadge',
+          'flowNode',
+          'flowPin',
+          ...(getComputedStyle(document.documentElement).getPropertyValue('--c-flowEdge-speed') ? ['flowEdge'] : []),
+        ],
         Specimen: FlowSpecimen,
       },
       // GameTest 脚本编辑页（定稿 9.2–9.5）：列表视图、检查器、条件组编辑器，跟面板「行」「输入框」「菜单」的调节项
