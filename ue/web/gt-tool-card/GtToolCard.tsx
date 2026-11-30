@@ -82,9 +82,22 @@ export function GtToolCard({ args, output, running, failed, projectId }: ToolCar
   }, [wantOutline, project, target.scenario])
 
   const phase = runPhase({ calling: running, failed, error: res.error, runId: res.runId, job, tally })
-  const total = job?.planned ?? res.planned
-  const done = job?.total ?? tally?.total ?? 0
   const live = phase === 'running' || phase === 'starting' || phase === 'paused'
+  // 跑完了：步数按报告里列出来的步骤数（循环轮询同一步只算一次），不用作业的记录条数（用户 2026-11-30：8 条「查交互物实例 ID」把步数撑大）
+  const finished = !!job && !live && phase !== 'error' && phase !== 'unknown'
+  useEffect(() => {
+    if (!finished || !project || !res.runId || tally) return
+    let off = false
+    loadRunReport(project, res.runId, false)
+      .then((r) => !off && setTally(tallyOf(r.steps, r.outcome)))
+      .catch(() => undefined)
+    return () => {
+      off = true
+    }
+  }, [finished, project, res.runId, tally])
+  const total = job?.planned ?? res.planned
+  const done = (live ? job?.total : (tally?.total ?? job?.total)) ?? 0
+  const failedSteps = live ? job?.failed : (tally?.failed ?? job?.failed)
   // 停在 to / through 上：从停住的地方接着跑，游戏现场不动（碰杯复盘 O6）
   const resume = () => op(project, 'gt.debug', { action: 'resume' }).catch((e: Error) => h().toast.error(e.message))
   const progress = live ? phaseProgress(job) : undefined
@@ -116,9 +129,7 @@ export function GtToolCard({ args, output, running, failed, projectId }: ToolCar
             <span className="ue:shrink-0 ue:text-subtle">
               {progress ?? (live ? t('第 {n}/{m} 步', { n: done, m: total }) : t('{n} 步', { n: done || total }))}
               {/* 游戏被停时那一步是被打断的、不是失败，不报「失败 N 步」 */}
-              {phase !== 'aborted' &&
-                !!(job?.failed ?? tally?.failed) &&
-                ` · ${t('失败 {n} 步', { n: job?.failed ?? tally?.failed ?? 0 })}`}
+              {phase !== 'aborted' && !!failedSteps && ` · ${t('失败 {n} 步', { n: failedSteps })}`}
             </span>
           )}
         </button>

@@ -64,12 +64,15 @@ export interface TreeRow<S> {
   /** 调用 / 块占位行显示的名字（call 步骤的 id、块的路径） */
   key: string
   depth: number
+  /** 循环、整块重做里同一步跑了几次（大于 1 才有）：只列一行，step 是最后一次的记录 */
+  times?: number
 }
 
 interface Node<S> {
   step?: S
   key: string
   kind?: 'call' | 'block'
+  times?: number
   children: Node<S>[]
 }
 
@@ -91,21 +94,34 @@ export function blockParents(path: string | undefined): string[] {
 
 /**
  * 按层级排：调用 / 块那一步在前，子脚本和块里的步骤缩进跟在下面（记录里调用、块那一步是里面跑完才记的，排在子步骤后面，这里挪到前面）。
- * 同一个调用跑了几次（循环里）各自成组：调用记录到了就把这一组收口，下一次的子步骤另起一个占位
+ * 同一个调用跑了几次（循环里）各自成组：调用记录到了就把这一组收口，下一次的子步骤另起一个占位。
+ * 循环（loop until 轮询）、整块重做里的步骤每轮都有一条记录（用户 2026-11-30：「等交互物创建」下面列了 8 条「查交互物实例 ID」），
+ * 同一层里路径相同的步骤、块合成一行，记最后一次的结果和跑了几次
  */
 export function callTree<S extends PhaseRecord>(records: S[]): TreeRow<S>[] {
   const root: Node<S> = { key: '', children: [] }
   // 还开着（自己的记录没到）的调用和块：链路 → 节点
   const open = new Map<string, Node<S>>()
   const SEP = '\u0001'
+  /** 同一层里已经跑完一轮的块：循环下一轮接着往它里面合（调用不合，各自一组） */
+  const sameBlock = (parent: Node<S>, key: string) =>
+    parent.children.find((c) => c.kind === 'block' && c.key === key && !!c.step)
   const child = (parent: Node<S>, id: string, key: string, kind: 'call' | 'block') => {
     let n = open.get(id)
     if (!n) {
-      n = { key, kind, children: [] }
-      parent.children.push(n)
+      n = (kind === 'block' && sameBlock(parent, key)) || undefined
+      if (!n) {
+        n = { key, kind, children: [] }
+        parent.children.push(n)
+      }
       open.set(id, n)
     }
     return n
+  }
+  /** 记下块 / 步骤这一轮的记录：已经有上一轮的就数一次 */
+  const record = (n: Node<S>, r: S) => {
+    if (n.step) n.times = (n.times ?? 1) + 1
+    n.step = r
   }
   /** 按调用链走到这一层（调用那一步自己在块里、写的是路径时先进块） */
   const chainOf = (r: PhaseRecord) => {
@@ -137,14 +153,19 @@ export function callTree<S extends PhaseRecord>(records: S[]): TreeRow<S>[] {
       ids.push(at.id + SEP + 'b:' + (r.path ?? ''))
       const hit = ids.find((k) => open.has(k))
       if (hit) {
-        open.get(hit)!.step = r
+        record(open.get(hit)!, r)
         close(hit)
         continue
       }
-      at.parent.children.push({ step: r, key: keyOf(r), kind: isCall(r) ? 'call' : 'block', children: [] })
+      const again = !isCall(r) && r.path ? sameBlock(at.parent, r.path) : undefined
+      if (again) record(again, r)
+      else at.parent.children.push({ step: r, key: keyOf(r), kind: isCall(r) ? 'call' : 'block', children: [] })
       continue
     }
-    intoBlocks(chain, r.path).parent.children.push({ step: r, key: keyOf(r), children: [] })
+    const parent = intoBlocks(chain, r.path).parent
+    const again = r.path ? parent.children.find((c) => !c.kind && c.step?.path === r.path) : undefined
+    if (again) record(again, r)
+    else parent.children.push({ step: r, key: keyOf(r), children: [] })
   }
   const out: TreeRow<S>[] = []
   const walk = (n: Node<S>, depth: number, inDone: boolean) => {
@@ -155,6 +176,7 @@ export function callTree<S extends PhaseRecord>(records: S[]): TreeRow<S>[] {
         depth,
         ...(!c.step && c.kind && { kind: c.kind }),
         ...(inDone && { inDone }),
+        ...(c.times && c.times > 1 && { times: c.times }),
       })
       // 跑完没失败的块（调用不算：子脚本的步骤照旧挂着看）里的行，跑着的卡片可以收起
       const done = inDone || (c.kind === 'block' && !!c.step && c.step.status !== 'failed')
@@ -163,6 +185,17 @@ export function callTree<S extends PhaseRecord>(records: S[]): TreeRow<S>[] {
   }
   walk(root, 0, false)
   return out
+}
+
+/**
+ * 列出来的步骤（和报告、卡片上的行一一对应）：去掉附带 GM 外面那层、块和调用那一步自己，循环里同一步跑几轮只算一次。
+ * 卡片头上的「N 步」、报告的「共 N 步」都按它数，不按记录条数（循环轮询会让记录数翻好几倍）
+ */
+export function listedSteps<S extends PhaseRecord>(records: S[]): S[] {
+  const mine = records.filter((r) => !String(r.path ?? '').endsWith('#hooks'))
+  return PHASE_ORDER.flatMap((p) => callTree(mine.filter((r) => phaseOf(r) === p)))
+    .map((x) => x.step)
+    .filter((s): s is S => !!s && !s.block)
 }
 
 export type PhaseState = 'pending' | 'running' | 'passed' | 'failed' | 'blocked' | 'warned' | 'empty' | 'skipped'

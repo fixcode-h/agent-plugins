@@ -8,7 +8,7 @@ import { EnvTimeline } from './EnvTimeline.tsx'
 import { ms, StepIcon, type GtStep as ReportStep } from '../gt-run/step-parts.tsx'
 import { titleOfKey } from './lookup.ts'
 import { ReportValues } from './ReportValues.tsx'
-import { groupPhases, outcomeOf, type TreeRow } from '../gt-rows/phases.ts'
+import { groupPhases, listedSteps, outcomeOf, type TreeRow } from '../gt-rows/phases.ts'
 import { PhaseRow, phaseSummary } from '../gt-rows/PhaseHead.tsx'
 
 /**
@@ -105,7 +105,8 @@ export function RunReport({
               ? t('{n} 步失败', { n: failed })
               : t('全部通过')}
         {warned > 0 && <span className="ue:ml-2 ue:text-warning">{t('{n} 条警告', { n: warned })}</span>}
-        <span className="ue:ml-2 ue:text-subtle">{t('共 {n} 条记录', { n: list.length })}</span>
+        {/* 按列出来的步数数：循环里同一步跑几轮只算一步（以前按记录条数，轮询一多就翻几倍） */}
+        <span className="ue:ml-2 ue:text-subtle">{t('共 {n} 步', { n: listedSteps(list).length })}</span>
       </p>
       {outcome === 'aborted' && (
         <p className="ue:mx-4 ue:mb-2 ue:rounded-md ue:bg-warning/10 ue:px-3 ue:py-2 ue:text-footnote ue:text-fg">
@@ -153,6 +154,20 @@ export function RunReport({
         </section>
       ))}
     </div>
+  )
+}
+
+/** 循环、整块重做里同一步跑了几次：合成一行后在名字后面标「执行 N 次」（用户 2026-11-30） */
+export function Times({ n }: { n?: number }) {
+  if (!n || n < 2) return null
+  return (
+    <span
+      data-gt-times={n}
+      className="ue:ml-1.5 ue:shrink-0 ue:text-caption ue:text-subtle"
+      title={t('循环里跑了 {n} 次，这里是最后一次的结果', { n })}
+    >
+      {t('执行 {n} 次', { n })}
+    </span>
   )
 }
 
@@ -227,6 +242,7 @@ function ReportRow({
           <span className={cn('ue:truncate ue:text-footnote', block ? 'ue:text-muted' : 'ue:text-fg')}>
             {info.path ? info.title : s.title || s.note || s.action}
             {block && s.action !== 'call' && ` · ${t('整块')}`}
+            <Times n={row.times} />
             {s.auto && (
               <span className="ue:ml-1.5 ue:inline-flex ue:align-middle">
                 <Badge tone="muted" title={t('GameTest 自己加的步骤，脚本里没有')}>

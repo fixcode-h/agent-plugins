@@ -6,6 +6,7 @@ import { groupPhases, pendingRows, type PhaseKey, type TreeRow } from '../sectio
 import { PhaseRow, phaseSummary } from '../sections/uekit/gt-rows/PhaseHead.tsx'
 import { stepTitle } from '../sections/uekit/gt-step-title.ts'
 import { liveStepLine } from './state.ts'
+import { Times } from '../sections/uekit/gt-debug/RunReport.tsx'
 
 /** 正在跑的那段最多列这么多行：整份结果跑完后看报告 */
 const LIVE_ROWS = 12
@@ -133,6 +134,7 @@ function LiveRow({
       >
         {line.title}
       </span>
+      <Times n={row.times} />
       {line.detail && (
         <span className={cn('ue:min-w-0 ue:flex-1 ue:truncate', bad ? 'ue:text-danger' : 'ue:text-subtle')}>
           {line.detail}
