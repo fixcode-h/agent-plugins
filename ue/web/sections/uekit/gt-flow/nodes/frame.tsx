@@ -10,10 +10,10 @@ import { Handles, RUN_LOOK, type FlowNodeProps } from './parts.tsx'
 
 /** 框的色调（looks.ts）：底色很淡，只是把一块圈出来；循环青、分支琥珀，和效果图一致 */
 const TONE: Record<FrameTone, string> = {
-  group: 'ue:bg-[color-mix(in_oklab,var(--color-fg)_3%,transparent)] ue:ring-line',
-  loop: 'ue:bg-[color-mix(in_oklab,var(--color-run)_5%,transparent)] ue:ring-run/35',
-  branch: 'ue:bg-[color-mix(in_oklab,var(--color-warning)_5%,transparent)] ue:ring-warning/35',
-  call: 'ue:bg-[color-mix(in_oklab,var(--color-accent)_4%,transparent)] ue:ring-accent/30',
+  group: 'ue:bg-[color-mix(in_oklab,var(--fg)_3%,transparent)] ue:ring-line',
+  loop: 'ue:bg-[color-mix(in_oklab,var(--run)_5%,transparent)] ue:ring-run/35',
+  branch: 'ue:bg-[color-mix(in_oklab,var(--warning)_5%,transparent)] ue:ring-warning/35',
+  call: 'ue:bg-[color-mix(in_oklab,var(--accent)_4%,transparent)] ue:ring-accent/30',
 }
 
 /**
