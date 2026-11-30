@@ -12,7 +12,7 @@ import { GtBlockersGroup } from './GtBlockersGroup.tsx'
 import { type GtMoveConfig, GtMoveSettings, tidyMove } from './GtMoveSettings.tsx'
 import { type GtSkipConfig, GtSkipSettings, readSkip, tidySkip } from './GtSkipSettings.tsx'
 import { tidyKeyRules, type GtKeyRule } from './GtKeyRules.tsx'
-import { pieWindowSupported, refSupported, REF_MIN_VERSION } from './gt-ref/gate.tsx'
+import { overlaySupported, pieWindowSupported, refSupported, REF_MIN_VERSION } from './gt-ref/gate.tsx'
 import { REF_KEYS, RefSettings, tidyRefConfig } from './gt-ref/RefSettings.tsx'
 import type { RefConfig } from './gt-ref/rules-io.ts'
 import { parseSeed, parseSetup, SETUP_PLACEHOLDER, setupText } from './gt-setup.ts'
@@ -31,6 +31,8 @@ interface GtRunConfig {
   clickVia?: 'code' | 'pointer'
   /** pie.start 没写 window 时开在哪（GameTest 2.5.0）：viewport 选中的视口（默认），new 独立窗口 */
   pieWindow?: 'viewport' | 'new'
+  /** 跑测试时在游戏画面上标出点击位置和操作的控件（GameTest 2.12.0，默认 true） */
+  overlay?: boolean
   /** GameTest 1.9.0 以前：阻挡界面 */
   blockers?: GtBlockerRule[]
   /** GameTest 1.9.0 起：全局守护（取代 blockers） */
@@ -67,6 +69,7 @@ const FORM_KEYS = new Set([
   'uiStepGapMs',
   'clickVia',
   'pieWindow',
+  'overlay',
   'blockers',
   'guards',
   'setup',
@@ -98,6 +101,7 @@ export function GtSettings({ onClose, onOpenRules }: { onClose?: () => void; onO
   const [gap, setGap] = useState('')
   const [clickVia, setClickVia] = useState<'code' | 'pointer'>('code')
   const [pieWindow, setPieWindow] = useState<'viewport' | 'new'>('viewport')
+  const [overlay, setOverlay] = useState(true)
   const [rules, setRules] = useState<GtBlockerRule[]>([])
   const [setup, setSetup] = useState('')
   const [seed, setSeed] = useState('')
@@ -130,6 +134,7 @@ export function GtSettings({ onClose, onOpenRules }: { onClose?: () => void; onO
         setMigrated(old)
         setClickVia(r.config.clickVia ?? 'code')
         setPieWindow(r.config.pieWindow === 'new' ? 'new' : 'viewport')
+        setOverlay(r.config.overlay !== false)
         setSetup(setupText(r.config.setup))
         setSeed(r.config.randomSeed === undefined ? '' : String(r.config.randomSeed))
         setMove(r.config.move ?? {})
@@ -174,6 +179,8 @@ export function GtSettings({ onClose, onOpenRules }: { onClose?: () => void; onO
         // 默认就是 code：只在改成真实鼠标时写进文件，文件里不留没意义的默认值
         ...(clickVia === 'pointer' ? { clickVia } : {}),
         ...(pieWindow === 'new' ? { pieWindow } : {}),
+        // 默认开，文件里只留关掉的（旧版 GameTest 上开关是灰的，改不成 false）
+        ...(overlay ? {} : { overlay: false }),
         // 空行不存：点了「添加」没填的不该让整份配置保存失败
         // 新版存守护、不再写 blockers（GameTest 1.9.0 起再读到 blockers 会报错）；旧版照旧存阻挡界面
         ...(guardsOn
@@ -307,6 +314,29 @@ export function GtSettings({ onClose, onOpenRules }: { onClose?: () => void; onO
             options={[
               { value: 'viewport', label: t('选中的视口（默认）') },
               { value: 'new', label: t('独立窗口') },
+            ]}
+          />
+        </SettingRow>
+        <SettingRow
+          title={t('画面上标出步骤和点击')}
+          desc={t('跑测试时在游戏画面上标出正在执行哪一步、点了哪里、操作的是哪个控件')}
+          hint={
+            overlaySupported(gtVersion)
+              ? t(
+                  '画面中上方显示正在执行第几步；每一步操作的控件描框（做着是黄、成功绿、失败红），框上写第几步、控件名和找它用的规则；点击位置画十字圈和波纹，写明是真实鼠标、虚拟鼠标还是代码点击。只给人看：不接输入、不进证据截图、不影响结果。',
+                )
+              : t('要 GameTest 2.12.0 才有：到「UE 插件」更新 GameTest 后重新编译。旧版只描一个框。')
+          }
+        >
+          <ui.Select
+            size="sm"
+            className="ue:w-full"
+            value={overlay ? 'on' : 'off'}
+            disabled={!overlaySupported(gtVersion)}
+            onChange={(e: { target: { value: string } }) => setOverlay(e.target.value === 'on')}
+            options={[
+              { value: 'on', label: t('标出（默认）') },
+              { value: 'off', label: t('不标') },
             ]}
           />
         </SettingRow>
