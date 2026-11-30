@@ -32,3 +32,5 @@ export {
 export * from './names.ts'
 export * from './ref/index.ts'
 export * from './phase-hints.ts'
+export * from './pie.ts'
+export * from './edit-ops.ts'

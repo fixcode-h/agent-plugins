@@ -193,3 +193,19 @@ test('准备和前置检查写在开始段开头、收拾现场写在末尾：�
   })
   assert.ok(!ok.some((x) => x.startsWith('style_precheck') || x.startsWith('style_cleanup')), ok.join(','))
 })
+
+test('开始段用代码调界面回调要提示，预备段里不报', async () => {
+  const scen = await root()
+  const doc = {
+    kind: 'gametest-scenario',
+    schemaVersion: 5,
+    setup: [{ id: 'l0', action: 'lua', code: 'Mgr:OnPlayerChoose(1)' }],
+    steps: [
+      { id: 'l1', action: 'lua', code: 'local m = require("Game.Cheers")\nm.Inst:OnPlayerChoose(2)' },
+      { id: 'f1', action: 'obj.call', obj: 'dlg', function: 'OnBtnOkClicked', args: {} },
+      { id: 'f2', action: 'obj.call', obj: 'dlg', function: 'GetCount', args: {} },
+    ],
+  }
+  const got = (await warn(scen, doc)).filter((x) => x.startsWith('style_bypass_ui'))
+  assert.deepEqual(got, ['style_bypass_ui@f1', 'style_bypass_ui@l1'])
+})

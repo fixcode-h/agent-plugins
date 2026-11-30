@@ -1,8 +1,8 @@
-import { CircleCheck, CircleX } from 'lucide-react'
 import { h, t } from '../../../host.ts'
 import { fmtTime } from '../../../ui.tsx'
 import type { GtHistoryRun } from '../gt-step-history.ts'
 import { ms } from '../gt-run/step-parts.tsx'
+import { OUTCOME_LABEL, OUTCOME_TEXT, OutcomeIcon, outcomeOfRun } from '../gt-run/outcome.tsx'
 
 /**
  * 运行面板的「历史」页：这个脚本最近几次运行（gt.history，跨编辑器会话，最新在前）。
@@ -33,17 +33,17 @@ export function RunHistory({
               current === r.runId && 'ue:bg-sel',
             )}
           >
-            {r.succeeded ? (
-              <CircleCheck className="ue:mt-0.5 ue:h-3.5 ue:w-3.5 ue:shrink-0 ue:text-success" />
-            ) : (
-              <CircleX className="ue:mt-0.5 ue:h-3.5 ue:w-3.5 ue:shrink-0 ue:text-danger" />
-            )}
+            <OutcomeIcon outcome={outcomeOfRun(r)} className="ue:mt-0.5 ue:h-3.5 ue:w-3.5" />
             <span className="ue:flex ue:min-w-0 ue:flex-1 ue:flex-col">
               <span className="ue:text-fg">
                 {r.startedAtUtc ? fmtTime(r.startedAtUtc) : r.runId}
                 {r.durationMs !== undefined && <span className="ue:ml-2 ue:text-subtle">{ms(r.durationMs)}</span>}
               </span>
-              {!r.succeeded && r.message && <span className="ue:truncate ue:text-danger">{r.message}</span>}
+              {!r.succeeded && (r.message || r.outcome) && (
+                <span className={cn('ue:truncate', OUTCOME_TEXT[outcomeOfRun(r)])}>
+                  {outcomeOfRun(r) === 'failed' ? r.message : r.abortedReason || OUTCOME_LABEL[outcomeOfRun(r)]()}
+                </span>
+              )}
             </span>
           </button>
         </li>

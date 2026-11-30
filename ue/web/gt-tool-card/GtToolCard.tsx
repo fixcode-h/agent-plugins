@@ -1,23 +1,26 @@
-import { ChevronDown, ChevronRight, ExternalLink, FlaskConical } from 'lucide-react'
+import { ChevronDown, ChevronRight, ExternalLink, FlaskConical, Play } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { ToolCardProps } from '../../../sdk/web.ts'
 import { op, ppost } from '../api.ts'
 import { h, t } from '../host.ts'
 import { mergeJobEvent } from '../sections/uekit/gt-batch.ts'
 import { RunReport } from '../sections/uekit/gt-debug/RunReport.tsx'
-import { loadReport, type GtJob } from '../sections/uekit/gt-run/types.ts'
+import { loadRunReport, type GtJob } from '../sections/uekit/gt-run/types.ts'
 import { useExtEvents } from '../sections/uekit/ListCol.tsx'
 import { Badge, type Tone } from '../ui.tsx'
 import { gametestRoute, runSub } from './link.ts'
 import { phaseProgress, runPhase, runResult, runTarget, tallyOf, type RunPhase, type RunTally } from './state.ts'
 import { LivePhases, type GtOutline } from './LivePhases.tsx'
+import { GameLine } from './GameLine.tsx'
 
 const PHASE: Record<RunPhase, { tone: Tone; label: () => string }> = {
   starting: { tone: 'run', label: () => t('启动中') },
   running: { tone: 'run', label: () => t('运行中') },
+  paused: { tone: 'warn', label: () => t('已暂停') },
   passed: { tone: 'ok', label: () => t('通过') },
   failed: { tone: 'danger', label: () => t('失败') },
   blocked: { tone: 'warn', label: () => t('前置不满足') },
+  aborted: { tone: 'warn', label: () => t('游戏被停止') },
   error: { tone: 'danger', label: () => t('没跑起来') },
   unknown: { tone: 'muted', label: () => t('已结束') },
 }
@@ -51,8 +54,8 @@ export function GtToolCard({ args, output, running, failed, projectId }: ToolCar
         if (off) return
         if (j.runId === runId) return setJob(j)
         // 作业已经是别的运行了：这次早跑完了，读一次报告定通过没有
-        const steps = await loadReport(project, runId, false)
-        if (!off) setTally(tallyOf(steps))
+        const r = await loadRunReport(project, runId, false)
+        if (!off) setTally(tallyOf(r.steps, r.outcome))
       })
       .catch(() => undefined)
     return () => {
@@ -81,7 +84,9 @@ export function GtToolCard({ args, output, running, failed, projectId }: ToolCar
   const phase = runPhase({ calling: running, failed, error: res.error, runId: res.runId, job, tally })
   const total = job?.planned ?? res.planned
   const done = job?.total ?? tally?.total ?? 0
-  const live = phase === 'running' || phase === 'starting'
+  const live = phase === 'running' || phase === 'starting' || phase === 'paused'
+  // 停在 to / through 上：从停住的地方接着跑，游戏现场不动（碰杯复盘 O6）
+  const resume = () => op(project, 'gt.debug', { action: 'resume' }).catch((e: Error) => h().toast.error(e.message))
   const progress = live ? phaseProgress(job) : undefined
   const goPage = () =>
     target.scenario &&
@@ -110,10 +115,23 @@ export function GtToolCard({ args, output, running, failed, projectId }: ToolCar
           {total !== undefined && (live || job || tally) && (
             <span className="ue:shrink-0 ue:text-subtle">
               {progress ?? (live ? t('第 {n}/{m} 步', { n: done, m: total }) : t('{n} 步', { n: done || total }))}
-              {!!(job?.failed ?? tally?.failed) && ` · ${t('失败 {n} 步', { n: job?.failed ?? tally?.failed ?? 0 })}`}
+              {/* 游戏被停时那一步是被打断的、不是失败，不报「失败 N 步」 */}
+              {phase !== 'aborted' &&
+                !!(job?.failed ?? tally?.failed) &&
+                ` · ${t('失败 {n} 步', { n: job?.failed ?? tally?.failed ?? 0 })}`}
             </span>
           )}
         </button>
+        {phase === 'paused' && project && (
+          <button
+            type="button"
+            data-gt-resume
+            onClick={() => void resume()}
+            className="ue:flex ue:shrink-0 ue:items-center ue:gap-1 ue:text-accent ue:hover:text-fg"
+          >
+            <Play className="ue:h-3 ue:w-3" /> {t('从这里继续')}
+          </button>
+        )}
         {target.scenario && project && (
           <button
             type="button"
@@ -124,6 +142,8 @@ export function GtToolCard({ args, output, running, failed, projectId }: ToolCar
           </button>
         )}
       </div>
+      {/* 跑着、或游戏被停的时候才显示：跑完以后游戏怎样和这次运行没关系了（报告里有当时的情况） */}
+      {(live || phase === 'aborted') && <GameLine game={job?.game} />}
       {open && (
         <div className="ue:border-t ue:border-line">
           {res.error ? (

@@ -655,4 +655,8 @@ declare module '@panel/server/custom-tools/host' {
     id: string,
     r: { ok: boolean; ms: number; summary?: string },
   ): void
+  /** 项目工具跑完（Agent 直接调、按钮起的都算）；旧面板没有这个导出，用前先判断 */
+  export function onProjectToolRun(
+    fn: (e: { projectId: string; id: string; ok: boolean; ms: number }) => void,
+  ): () => void
 }

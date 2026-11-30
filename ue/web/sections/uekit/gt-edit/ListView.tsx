@@ -22,6 +22,7 @@ import { insertPlace, insertStep, openInsertAt, insertMenuItems } from './insert
 import { foldableKeys, ListHead } from './ListHead.tsx'
 import { PHASE_ORDER } from '../gt-rows/phases.ts'
 import { PHASE_META, PhaseSectionHead } from '../gt-rows/PhaseHead.tsx'
+import { PieRow } from './PieRow.tsx'
 import { PhaseHint } from './PhaseHint.tsx'
 import type { ViewProps } from './views.ts'
 
@@ -326,6 +327,7 @@ export function ListView({ doc, onChange, selected, onSelect, onTry, run }: View
         {sections.map((s) => (
           <section key={s.kind} data-gt-section={s.kind}>
             <PhaseSectionHead phase={s.kind} count={endOf(s.slot)} />
+            {s.kind === 'setup' && <PieRow doc={doc} />}
             {s.kind === 'steps' && <PhaseHint doc={doc} onChange={(d) => onChange(d)} />}
             {s.rows.map(row)}
             <div

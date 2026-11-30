@@ -24,6 +24,10 @@ test('状态：调用中、跑着、通过、失败；别的运行的作业不�
   const job = (o: object) => ({ runId: 'r1', status: 'done', busy: false, total: 3, failed: 0, steps: [], ...o })
   assert.equal(runPhase({ calling: true, failed: false }), 'starting')
   assert.equal(runPhase({ calling: false, failed: false, runId: 'r1', job: job({ busy: true }) }), 'running')
+  assert.equal(
+    runPhase({ calling: false, failed: false, runId: 'r1', job: job({ busy: true, status: 'paused' }) }),
+    'paused',
+  )
   assert.equal(runPhase({ calling: false, failed: false, runId: 'r1', job: job({}) }), 'passed')
   assert.equal(runPhase({ calling: false, failed: false, runId: 'r1', job: job({ failed: 1 }) }), 'failed')
   assert.equal(runPhase({ calling: false, failed: false, runId: 'r1', job: job({ runId: 'r0' }) }), 'unknown')
@@ -68,4 +72,19 @@ test('跑着时的一行：写了名称先显示名称、其次说明、结果�
     detail: '等条件成立',
     code: true,
   })
+})
+
+test('游戏被停（GameTest 2.10.0 outcome: aborted）：卡片显示「游戏被停止」，不算失败', () => {
+  const job = {
+    runId: 'r1',
+    status: 'failed',
+    busy: false,
+    total: 3,
+    failed: 1,
+    steps: [],
+    outcome: 'aborted' as const,
+  }
+  assert.equal(runPhase({ calling: false, failed: false, runId: 'r1', job }), 'aborted')
+  const tally = tallyOf([{ index: 0, action: 'ui.click', status: 'failed' }], 'aborted')
+  assert.equal(runPhase({ calling: false, failed: false, runId: 'r1', tally }), 'aborted')
 })

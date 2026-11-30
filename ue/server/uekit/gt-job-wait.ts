@@ -16,10 +16,19 @@ interface Batch {
 export const JOB_WAIT_DEFAULT_MS = 45000
 export const JOB_WAIT_MAX_MS = 55000
 
-/** 进度的「指纹」：失败数、批量里完成到第几个；变了就该让 Agent 看一眼 */
+/** 进度的「指纹」：失败数、跑到哪段（预备段跑完是 Agent 判断「游戏起来了没」的节点）、批量里完成到第几个；变了就该让 Agent 看一眼 */
 function mark(j: JobRec) {
   const b = (j.batch ?? {}) as Batch
-  return `${Number(j.failed ?? 0)}|${b.current ?? ''}|${Number(b.passed ?? 0) + Number(b.failed ?? 0)}`
+  return `${Number(j.failed ?? 0)}|${String(j.phase ?? '')}|${b.current ?? ''}|${Number(b.passed ?? 0) + Number(b.failed ?? 0)}`
+}
+
+/** 还在跑、又没什么变化时，步骤只留最后几步：碰杯测试里一次 job 回 50 步，大半是 Agent 已经看过的 */
+const QUIET_STEPS = 3
+
+function slim(j: JobRec): JobRec {
+  return Array.isArray(j.steps) && j.steps.length > QUIET_STEPS
+    ? { ...j, steps: j.steps.slice(-QUIET_STEPS), stepsOmitted: j.steps.length - QUIET_STEPS }
+    : j
 }
 
 export interface WaitOpts {
@@ -41,7 +50,8 @@ export async function waitJob(read: () => Promise<JobRec>, o: WaitOpts): Promise
   // 跑着的时候编辑器卡住（加载、断点）：gt.job 读不到不算作业没了，接着等它恢复；
   // GameTest 2.9 起卡住的时间不算步骤超时，恢复后作业照常往下走（用户 2026-11-28：卡住被当成断开）
   let stuck = ''
-  while (job.busy === true && mark(job) === first && now() - start < waitMs) {
+  // 停在 to / through 或断点上（status=paused）：busy 还是 true，但不会自己往下走，马上返回
+  while (job.busy === true && job.status !== 'paused' && mark(job) === first && now() - start < waitMs) {
     await sleep(interval)
     try {
       job = await read()
@@ -51,6 +61,12 @@ export async function waitJob(read: () => Promise<JobRec>, o: WaitOpts): Promise
     }
   }
   if (job.busy !== true || waitMs === 0) return job
+  if (job.status === 'paused')
+    return {
+      ...job,
+      paused: true,
+      hint: '停在这里了（to / through / 断点），游戏现场留着：看完后 action=run resume=true 从这里接着跑，不要就 action=stop',
+    }
   const waited = Math.round((now() - start) / 1000)
   if (stuck)
     return {
@@ -59,12 +75,28 @@ export async function waitJob(read: () => Promise<JobRec>, o: WaitOpts): Promise
       stuck,
       hint: `编辑器暂时没回应（见 stuck），作业还在、不是断开：恢复后接着跑，再调一次 job 接着等，不要重跑或重启`,
     }
+  const quiet = mark(job) === first
   return {
-    ...job,
+    ...(quiet ? slim(job) : job),
     stillRunning: true,
-    hint:
-      mark(job) === first
-        ? `等了 ${waited} 秒还在跑：再调一次 job 接着等，不用 sleep`
-        : '进度有变化（有步骤失败或批量里又跑完一个）：先看这次的结果，再调 job 接着等',
+    hint: quiet
+      ? `等了 ${waited} 秒还在跑：再调一次 job 接着等，不用 sleep`
+      : '进度有变化（有步骤失败、进了下一段或批量里又跑完一个）：先看这次的结果，再调 job 接着等',
   }
+}
+
+/**
+ * 等上一次 run 收尾（GameTest 2.10.0 起停 PIE、stop 都是下一帧才真正结束）：stop 后马上 run、停 PIE 后马上开，
+ * 以前会撞上「已有测试在跑」。最多等 waitMs，等不到返回最后一次读到的作业（busy 仍是 true），由调用方说清楚
+ */
+export async function waitIdle(read: () => Promise<JobRec>, o: WaitOpts): Promise<JobRec> {
+  const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
+  const now = o.now ?? Date.now
+  const start = now()
+  let job = await read()
+  while (job.busy === true && now() - start < o.waitMs) {
+    await sleep(o.intervalMs ?? 300)
+    job = await read()
+  }
+  return job
 }

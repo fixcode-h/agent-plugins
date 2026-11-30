@@ -32,7 +32,7 @@ import { findLua, LUA_DEV_ACTIONS, luaDevAction } from './lua/tool-actions.ts'
 import { selectionBrief } from './selection.ts'
 import { luaCompileTool } from './lua-build/tool.ts'
 import { consoleConfig, consoleTags, editorDestroy, editorSpawn } from './editor-tools/tool-actions.ts'
-import { openMap, startPie } from './editor-tools/map.ts'
+import { openMap, startPie, stopPie } from './editor-tools/map.ts'
 import { pieLogSince } from './editor-tools/pie-log.ts'
 import { liveCards } from './instances.ts'
 import { DEBUG_ACTIONS, DEBUG_PROPS, debugAction } from './lua-debug/tool-actions.ts'
@@ -605,7 +605,7 @@ const DEFS = [
         case 'pie_start':
           return out(await startPie(ctx, a))
         case 'pie_stop':
-          return out(await runOp({ ...ctx, target: { instance: 'editor' } }, 'pie', { action: 'stop' }))
+          return out(await stopPie(ctx))
         case 'pie_status':
           return out(await runOp({ ...ctx, target: { instance: 'editor' } }, 'pie', { action: 'status' }))
         // build 不再给 Agent（ADR 0066 梳理，2026-11-15）：结果只能在 UE 页看、Agent 拿不到，又和面板的 request_build 重复；

@@ -27,6 +27,7 @@ import { TEST_LUA_HOOKS, testLuaDeny } from './uekit/gt-luafn/guard.ts'
 import { detectUe, enableRegisteredOnce, ueReady } from './capability.ts'
 import { engineFacts } from './engine-facts.ts'
 import { ueIndexRoots } from './file-index-roots.ts'
+import { stopArtifactsWatch, watchArtifacts } from './uekit/gt-artifacts.ts'
 
 /**
  * UE 插件的服务端入口（agent-panel 插件 SDK，面板 ADR 0059，插件接口 2）。
@@ -88,6 +89,8 @@ const activate: ActivateServer = async (ctx) => {
   setCtx(ctx)
   // 升级到按项目生效：已经在 UE 页接入过的项目都打开一次，免得升级后工具突然不挂了
   await enableRegisteredOnce().catch((e: Error) => ctx.log.warn('UE：打开已接入项目失败', { error: e.message }))
+  // Lua 编译、导表跑完告诉 GameTest，下次测试按需重开游戏（uekit/gt-artifacts.ts）
+  await watchArtifacts().catch((e: Error) => ctx.log.warn('UE：订阅项目工具跑完失败', { error: e.message }))
   return {
     fetch: handle,
     // 清单 hooks 里没写 script 的钩子：拦新建测试 Lua 文件（uekit/gt-luafn/guard.ts）
@@ -186,6 +189,7 @@ const activate: ActivateServer = async (ctx) => {
       stopStateFeeds()
       stopDocsRootFollow()
       stopLogFeeds()
+      stopArtifactsWatch()
     },
   }
 }

@@ -38,6 +38,8 @@ export interface GtStep {
   teardown?: boolean
   /** 在哪个 call 里跑的（GameTest 2.8.0）：外层到内层每个 call 步骤的 id */
   calls?: string[]
+  /** GameTest 自己插的步骤（2.10.0：预备段的「确保游戏在跑」），脚本里没有 */
+  auto?: boolean
 }
 
 export interface StepDef {

@@ -97,3 +97,25 @@ test('一直读不到时等满返回，带 stuck 和不要重启的提示', asyn
   assert.equal(r.stuck, '游戏线程卡住了')
   assert.match(String(r.hint), /不要重跑或重启/)
 })
+
+test('job：进了下一段也返回；没变化时步骤只留最后 3 步', async () => {
+  const r = await waitJob(
+    seq([
+      { busy: true, phase: 'setup' },
+      { busy: true, phase: 'setup' },
+      { busy: true, phase: 'steps' },
+    ]),
+    { waitMs: 45000, ...clock() },
+  )
+  assert.equal(r.phase, 'steps')
+  const steps = Array.from({ length: 10 }, (_, k) => ({ id: `s${k}` }))
+  const q = await waitJob(async () => ({ busy: true, failed: 0, steps }), { waitMs: 3000, ...clock() })
+  assert.equal((q.steps as unknown[]).length, 3)
+  assert.equal(q.stepsOmitted, 7)
+})
+
+test('job：停在 to / through 上（paused）马上返回，提示 resume', async () => {
+  const r = await waitJob(async () => ({ busy: true, status: 'paused', failed: 0 }), { waitMs: 45000, ...clock() })
+  assert.equal(r.paused, true)
+  assert.match(String(r.hint), /resume=true/)
+})
