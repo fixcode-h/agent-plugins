@@ -27,6 +27,7 @@ GameTest 是项目 `Plugins/` 里的 UEKit 扩展，在 PIE 或游戏进程里�
 2. **排正常流程和前置清单，缺的先补**：见下面「先补前置，再按正常流程测」。配置不齐时测出来的结果没有意义，先补齐、导表，再往下写（导表、编译 Lua 后直接跑，预备段会自动重开游戏）。
 3. **查**（不开游戏也行）：
    - `ue_gametest action=look what=library`：**先查本项目的公共库**（场景根 `common/` 下按功能分文件夹的子脚本：进地图等加载完、登录、走到 NPC 旁交互…），每份给 `script`、`title`、`note`、`params`。要走的那段库里有就直接 `call`，见「公共库」。
+   - `ue_gametest action=look what=screen`（游戏开着时）：**此刻屏上的控件树**，含列表 / DynamicEntryBox 生成出来的条目和它们的文字，每行括号里是 `node`；`look what=screen node=n12` 出这个控件的引用（类 + 在哪找 + 标识组，和用户在面板「选对象」里挑出来的一样），照抄进脚本。`filter` 按类名 / 控件名筛。
    - `ue_gametest action=look what=widgets asset=/Game/UI/WBP_Bag`：WBP 的控件树，部件名就是这里的控件名；列表、格子标 `container`。
    - `action=look what=props class=WBP_Shop`：对象的属性树，按「自己（C++ → 蓝图 → Lua）/ 各部件 / 条目数据 / 算出状态」分组，每项给能直接写进脚本的 `prop`、`kind`（决定能用哪些 `op`，见 `opsByKind`）和 `score`（当标识的推荐分）；游戏开着时给 `target={"obj": …}` 或 `object=…`，还带此刻的值、`distinct`（同类几个实例里有几种值）和 `suggest`（能区分同类实例的最少属性组合）。界面绑了 Lua 时加 `module=UI.Shop.ShopPanel`，`---@field` 声明的字段也会列出来。
    - `action=look what=vars scope=widget target={"obj": "shop"}`：字段和只读函数的签名；`scope=subsystem name=QuestSubsystem`、`scope=player which=ps`、`scope=lua module=Game.Quest.QuestMgr`、`scope=object object=<引用>` 同理。
@@ -147,6 +148,30 @@ GameTest 是项目 `Plugins/` 里的 UEKit 扩展，在 PIE 或游戏进程里�
 - **守护**：不定时弹出的东西（引导、公告、断线重连、升级弹窗）写成守护，`when` 用对象判断、`do` 里常用 `obj.close`。不要在主流程里到处插「如果有就关掉」。全局的写在 `_settings.json` 的 `guards`，一个脚本自己的写在顶层 `guards`。
 - **子脚本**：重复出现的一段放进本项目公共库 `common/<功能>/`，用 `call`，见「公共库」。参数传对象时传 `objects` 里的名字，不传选择器。
 - **收尾段**：顶层 `teardown`（GameTest 2.7.0）：主流程跑完、失败、按停止后都会跑，退出玩法、关界面、恢复状态写在这里，见「收尾段，能连着重复跑」。
+
+## 按规则选控件（GameTest 2.11.0）
+
+用户在面板「选对象」里点出来的和你写的规则是同一种东西：**类 + 在哪找（`in`）+ 唯一标识组（`ident`）**。面板里能看到的屏上控件，写成规则都能找到，**没有「不可引用的控件」**：列表条目、运行时生成的按钮也一样。别因为 `look what=widgets`（WBP 静态树）里没有条目就说点不了，用 `look what=screen` 看此刻的。
+
+| 想按什么选         | 写法                                                                                                                                                 |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 类                 | `class`：界面、条目写 WBP 类（`WBP_BagEntry`），普通控件写 `Button`、`TextBlock`                                                                     |
+| 在谁里面（父控件） | `in: {"obj": 界面引用}`（界面里面任意层，含条目）；`in: {"obj": 界面引用, "part": "ListItems"}`（只要这个容器的条目，没显示的也能按 `@item` 滚出来） |
+| 显示的文字         | 条目里子控件的字 `@/TxtName:text`；普通控件自己的字 `@:text`                                                                                         |
+| 第几个             | `@:index`（从 0 起，顺序会变时别用）                                                                                                                 |
+| 条目数据           | `@item.Data.ItemId`、`@item#cfgId`、`@#cfgId`                                                                                                        |
+| 设计器名字         | 有名字的直接当部件 `target: {obj, part: "BtnBuy"}`                                                                                                   |
+
+```jsonc
+// 背包里「铁剑」那一格的装备按钮
+{ "action": "click", "target": { "obj": { "class": "WBP_BagEntry", "in": { "obj": "bag" },
+    "ident": [ { "prop": "@/TxtName:text", "op": "eq", "value": "铁剑" } ] }, "part": "BtnEquip" } }
+// 弹窗里字是「确定」的按钮（运行时生成，没有部件名）
+{ "action": "click", "target": { "class": "Button", "in": { "obj": { "class": "WBP_Confirm" } },
+    "ident": [ { "prop": "@:text", "op": "eq", "value": "确定" } ] } }
+```
+
+写完用 `action=resolve refs=[{ref: …}]` 核对命中几个；同类命中多个（`ref_ambiguous`）就加 `in` 或标识。完整说明 `look what=docs query=ref#1.1`。
 
 ## 写紧凑：一个意图一个节点
 
