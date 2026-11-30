@@ -11,6 +11,7 @@ import { ancestorsOf, failedLeaves } from '../gt-rows/tree-view.ts'
 import { FailList, type FailItem } from './FailList.tsx'
 import { ReportPhase } from './ReportPhase.tsx'
 import { reportRowName } from './ReportRow.tsx'
+import { ReportVerdict, verdictOf } from './ReportVerdict.tsx'
 
 /**
  * 「报告」页 / 对话卡片展开后：这次运行跑完后读 gt.report（协议第 11 节：每步带 id、path，块结束记一条 block），
@@ -26,6 +27,7 @@ export function RunReport({
   onSelect,
   disk,
   inCard,
+  onRerun,
 }: {
   project: string
   runId?: string
@@ -36,6 +38,8 @@ export function RunReport({
   onSelect: (p: GtPath) => void
   /** 在对话卡片里：标题行已经写了结论，不再写一遍；通过的段默认收起 */
   inCard?: boolean
+  /** 结论条上的「重跑」（编辑页给） */
+  onRerun?: () => void
 }) {
   const { cn, ui } = h()
   const [steps, setSteps] = useState<ReportStep[]>()
@@ -143,35 +147,20 @@ export function RunReport({
   return (
     <div ref={box} data-gt-report={outcome} className="ue:flex ue:flex-col">
       {!inCard && (
-        <p
-          className={cn(
-            'ue:px-4 ue:py-2 ue:text-footnote',
-            outcome === 'blocked' || outcome === 'aborted'
-              ? 'ue:text-warning'
-              : failed
-                ? 'ue:text-danger'
-                : 'ue:text-success',
-          )}
-        >
-          {outcome === 'aborted'
-            ? t('游戏中途被停止：测试没跑完')
-            : outcome === 'blocked'
-              ? t('前置不满足：测试没开始')
-              : failed
-                ? t('{n} 步失败', { n: failed })
-                : t('全部通过')}
-          {warned > 0 && <span className="ue:ml-2 ue:text-warning">{t('{n} 条警告', { n: warned })}</span>}
-          {/* 按列出来的步数数：循环里同一步跑几轮只算一步（以前按记录条数，轮询一多就翻几倍） */}
-          <span className="ue:ml-2 ue:text-subtle">{t('共 {n} 步', { n: listed.length })}</span>
-        </p>
+        <ReportVerdict
+          v={verdictOf({ outcome, failed, warned, total: listed.length, firstBad, aborted: meta.aborted, doc })}
+          firstBad={outcome === 'failed' || outcome === 'blocked' ? firstBad : undefined}
+          doc={doc}
+          onRerun={onRerun}
+        />
       )}
-      {outcome === 'aborted' && (
+      {inCard && outcome === 'aborted' && (
         <p className="ue:mx-3 ue:mt-2 ue:rounded-md ue:bg-warning/10 ue:px-3 ue:py-2 ue:text-footnote ue:text-fg">
           {meta.aborted || t('游戏被停止')}
           <span className="ue:block ue:text-subtle">{t('不代表脚本有错：直接重跑，预备段会自动重开游戏')}</span>
         </p>
       )}
-      {outcome === 'blocked' && firstBad && (
+      {inCard && outcome === 'blocked' && firstBad && (
         <p className="ue:mx-3 ue:mt-2 ue:rounded-md ue:bg-warning/10 ue:px-3 ue:py-2 ue:text-footnote ue:text-fg">
           <span className="ue:font-medium ue:text-warning">{firstBad.title || firstBad.note || firstBad.action}</span>
           {firstBad.message && ` · ${firstBad.message}`}

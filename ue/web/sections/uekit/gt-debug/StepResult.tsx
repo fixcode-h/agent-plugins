@@ -44,7 +44,7 @@ export function StepResult({
       <Spin />
     ) : (
       <p className="ue:px-4 ue:py-6 ue:text-center ue:text-footnote ue:text-subtle">
-        {t('在检查器里点「只做这一步」，结果显示在这里')}
+        {t('选中一步后点画布左上的「试这一步」（或检查器里的「只做这一步」），结果显示在这里')}
       </p>
     )
   const step = doc ? (getAt(doc, res.path) as GtStep | undefined) : undefined

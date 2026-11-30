@@ -24,7 +24,7 @@ function readOpen() {
 export function NodeShelf({ children, hint }: { children: ReactNode; hint?: string }) {
   const { cn } = h()
   const [open, setOpen] = useState(readOpen)
-  const pane = usePaneHeight('gt-nodes-h', '260px', 96)
+  const pane = usePaneHeight('gt-nodes-h', '196px', 96)
   const box = useRef<HTMLDivElement>(null)
   const toggle = () => {
     setOpen(!open)

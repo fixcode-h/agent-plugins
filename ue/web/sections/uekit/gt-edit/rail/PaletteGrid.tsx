@@ -8,7 +8,8 @@ import { cellItems, cellLook, cellMatches, paletteCells, TONE_SOFT, type Palette
 import './palette-ue.ts'
 
 /**
- * 节点格子（UE 页二级栏「节点」页签，编辑器用 portal 画进去）：两列小卡片。点一下插到选中步骤后面（一格多项时从格子下沿弹菜单选），
+ * 节点格子（GameTest 左栏底部的「节点」块，编辑器用 portal 画进去）：紧凑图标格（全面审视 U5：以前两列大按钮占左栏四成高，
+ * 场景多时列表被挤到几行），按宽度自动排 3–5 列，图标在上、名字在下，名字放不下时悬停看全名。点一下插到选中步骤后面（一格多项时从格子下沿弹菜单选），
  * 拖到流程图的连线「+」或空槽上插在那里（拖的是这一格第一项）
  */
 export function PaletteGrid({
@@ -49,7 +50,7 @@ export function PaletteGrid({
   }
 
   return (
-    <div className="ue:grid ue:grid-cols-2 ue:gap-1.5">
+    <div className="ue:grid ue:grid-cols-[repeat(auto-fill,minmax(64px,1fr))] ue:gap-1">
       {list.map((c) => {
         const { icon: Icon, tone } = cellLook(c)
         const first = c.run ? undefined : cellItems(c)[0]
@@ -60,7 +61,7 @@ export function PaletteGrid({
             type="button"
             disabled={empty}
             draggable={!!first}
-            title={first?.hint?.()}
+            title={[c.label(), first?.hint?.()].filter(Boolean).join('：')}
             onClick={(e) => click(c, e.currentTarget)}
             onDragStart={(e) => {
               if (!first) return e.preventDefault()
@@ -68,7 +69,7 @@ export function PaletteGrid({
               e.dataTransfer.effectAllowed = 'copy'
             }}
             className={cn(
-              'ue:flex ue:h-9 ue:min-w-0 ue:items-center ue:gap-2 ue:rounded-(--c-row-radius) ue:border ue:border-line ue:bg-panel ue:px-2 ue:text-left ue:text-body ue:text-fg ue:transition-colors',
+              'ue:flex ue:h-12 ue:min-w-0 ue:flex-col ue:items-center ue:justify-center ue:gap-1 ue:rounded-(--c-row-radius) ue:border ue:border-line ue:bg-panel ue:px-1 ue:text-caption ue:text-muted ue:transition-colors',
               empty ? 'ue:cursor-not-allowed ue:opacity-50' : 'ue:cursor-pointer ue:hover:bg-sel/60',
             )}
           >
@@ -80,7 +81,7 @@ export function PaletteGrid({
             >
               <Icon className={cn('ue:h-3.5 ue:w-3.5', TONE_TEXT[tone])} />
             </span>
-            <span className="ue:min-w-0 ue:truncate">{c.label()}</span>
+            <span className="ue:w-full ue:min-w-0 ue:truncate ue:text-center">{c.label()}</span>
           </button>
         )
       })}

@@ -33,8 +33,9 @@ const removeCmd = COMMANDS.find((c) => c.id === 'remove')!
 const RUN_STATUS: Record<string, StepRunStatus> = { ok: 'passed', fail: 'failed', run: 'running', skip: 'skipped' }
 function fromViewRun(r: NonNullable<ViewProps['run']>, live: FlowRunState): FlowRunState {
   const steps = { ...live.steps }
-  for (const [id, st] of Object.entries(r.status ?? {})) steps[id] = { ...steps[id], status: RUN_STATUS[st] }
-  return { ...live, active: live.active || !!r.at, at: r.at ?? live.at, steps }
+  for (const [id, st] of Object.entries(r.status ?? {}))
+    steps[id] = { ...steps[id], status: RUN_STATUS[st], ...(r.ms?.[id] !== undefined && { ms: r.ms[id] }) }
+  return { ...live, active: live.active || !!r.at, at: r.at ?? live.at, steps, phases: r.phases }
 }
 
 /**
@@ -58,6 +59,7 @@ export function FlowEditView({
   onLeave,
   onScope,
   missing,
+  bar,
 }: ViewProps) {
   // 画布上可能有没连上的步骤（_layout.loose）：插入、复制这些通用命令只给流程里的步骤补 id，这里统一补上、去掉空串
   const onChange: ViewProps['onChange'] = (r, what) => {
@@ -140,7 +142,7 @@ export function FlowEditView({
     <div
       ref={box}
       tabIndex={-1}
-      className="ue:min-h-0 ue:flex-1 ue:outline-none"
+      className="ue:relative ue:min-h-0 ue:flex-1 ue:outline-none"
       onKeyDown={(e) => {
         // 输入框里的按键交给输入框（画布上没有，防的是将来节点上加了内联编辑）
         if ((e.target as HTMLElement).closest('input, textarea, [contenteditable]')) return
@@ -153,6 +155,12 @@ export function FlowEditView({
         runKey(e, ctx)
       }}
     >
+      {/* 视图切换、试这一步浮在画布左上角（全面审视 U1，从顶栏挪下来） */}
+      {bar && (
+        <div className="ue:absolute ue:top-3 ue:left-3 ue:z-10 ue:rounded-xl ue:bg-card ue:p-1 ue:shadow-pop">
+          {bar}
+        </div>
+      )}
       <BpView
         doc={doc}
         onChange={(d, focus) => {

@@ -1,3 +1,5 @@
+import type { PhaseKey } from '../gt-rows/phases.ts'
+import type { PhaseSum } from './last-run.ts'
 /**
  * 流程图运行高亮的状态（定稿 9.2、效果图 6）：只由推送更新，不轮询。
  * - gt.flow（协议第 10 节「推送」）：节点进出、循环换轮、守护触发 / 结束、暂停 / 继续；
@@ -24,6 +26,8 @@ export interface FlowRunState {
   /** 当前所在的步骤 */
   at?: string
   steps: Record<string, StepRun>
+  /** 上次运行每段的小结（只在没在跑时由编辑页叠上，段起点胶囊上画；全面审视 U3） */
+  phases?: Partial<Record<PhaseKey, PhaseSum>>
   /** 每条守护这次运行里触发了几次 */
   guards: Record<string, number>
   /** 正在处理的守护 */

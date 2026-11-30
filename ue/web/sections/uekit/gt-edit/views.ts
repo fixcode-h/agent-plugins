@@ -1,5 +1,6 @@
 import type { LucideIcon } from 'lucide-react'
-import type { ComponentType } from 'react'
+import type { ComponentType, ReactNode } from 'react'
+import type { LastRunMarks } from '../gt-flow/last-run.ts'
 import type { EditResult, GtPath, GtScript, GtStep } from '../../../../shared/gt-script/index.ts'
 
 /**
@@ -24,10 +25,23 @@ export interface ViewProps {
   onLeave?: () => void
   /** 直接换到某一层（子图的 key，'' 是最外层）：跟随运行时跑进子图用 */
   onScope?: (key: string) => void
-  /** 运行中的进度：按步骤 id 标状态，视图自己决定怎么画 */
-  run?: { at?: string; status?: Record<string, 'ok' | 'fail' | 'run' | 'skip'> }
+  /**
+   * 运行中的进度或上次运行的结果：按步骤 id 标状态，视图自己决定怎么画；
+   * ms 每步用时、phases 每段小结（上次运行，全面审视 U3）
+   */
+  run?: {
+    at?: string
+    status?: Record<string, 'ok' | 'fail' | 'run' | 'skip'>
+    ms?: Record<string, number>
+    phases?: LastRunMarks['phases']
+  }
   /** 「核对所有对象」后此刻找不到对象的步骤（id 或路径），流程图上标黄 */
   missing?: ReadonlySet<string>
+  /**
+   * 外壳给的视图工具条（全面审视 U1：视图切换、试这一步，从顶栏挪下来）：视图自己决定放哪
+   * （流程图浮在画布左上角，列表放在「步骤」那一行，JSON 放在原文上面）
+   */
+  bar?: ReactNode
 }
 
 export interface ViewDef {
