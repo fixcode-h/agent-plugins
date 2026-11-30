@@ -3,7 +3,7 @@ import { cleanupRun, moveToPhase, precheckRun, type GtScript } from '../../../..
 import { t } from '../../../host.ts'
 
 /**
- * 执行段里混进了准备 / 收尾：在执行段顶上提一句并给一键挪过去的按钮（和服务端写法检查 style_precheck_in_steps /
+ * 开始段里混进了准备 / 收尾：在开始段顶上提一句并给一键挪过去的按钮（和服务端写法检查 style_precheck_in_steps /
  * style_cleanup_in_steps 用同一份判断，shared/gt-script/phase-hints.ts）
  */
 export function PhaseHint({ doc, onChange }: { doc: GtScript; onChange: (d: GtScript) => void }) {
@@ -15,17 +15,17 @@ export function PhaseHint({ doc, onChange }: { doc: GtScript; onChange: (d: GtSc
       {pre > 0 && (
         <Line
           text={t(
-            '开头 {n} 步只是在准备和检查前置，还没开始玩：放到「执行前」，缺配置时会报「前置不满足」而不是测试失败',
+            '开头 {n} 步只是在准备和检查前置，还没开始玩：放到「预备」，缺配置时会报「前置不满足」而不是测试失败',
             { n: pre },
           )}
-          action={t('挪到执行前')}
+          action={t('挪到预备')}
           onClick={() => onChange(moveToPhase(doc, 'setup', pre))}
         />
       )}
       {post > 0 && (
         <Line
-          text={t('末尾 {n} 步是在收拾现场：放到「执行后」，失败、按停止也会做', { n: post })}
-          action={t('挪到执行后')}
+          text={t('末尾 {n} 步是在收拾现场：放到「结束」，失败、按停止也会做', { n: post })}
+          action={t('挪到结束')}
           onClick={() => onChange(moveToPhase(doc, 'teardown', post))}
         />
       )}

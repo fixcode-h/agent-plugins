@@ -41,7 +41,7 @@ function ItemIcon({ s }: { s: string }) {
   if (s === 'running') return <Loader2 className="ue:h-3.5 ue:w-3.5 ue:shrink-0 ue:animate-spin ue:text-warning" />
   if (s === 'passed') return <CircleCheck className="ue:h-3.5 ue:w-3.5 ue:shrink-0 ue:text-success" />
   if (s === 'failed' || s === 'error') return <CircleX className="ue:h-3.5 ue:w-3.5 ue:shrink-0 ue:text-danger" />
-  // 执行前没通过（GameTest 2.8.0）：前置不满足，琥珀色，不算测试失败
+  // 预备没通过（GameTest 2.8.0）：前置不满足，琥珀色，不算测试失败
   if (s === 'blocked') return <CircleAlert className="ue:h-3.5 ue:w-3.5 ue:shrink-0 ue:text-warning" />
   if (s === 'skipped') return <CircleMinus className="ue:h-3.5 ue:w-3.5 ue:shrink-0 ue:text-subtle" />
   return <CircleDashed className="ue:h-3.5 ue:w-3.5 ue:shrink-0 ue:text-subtle" />
@@ -132,7 +132,7 @@ export function GtBatchBar({
                     )}
                   >
                     {x.status === 'blocked'
-                      ? t('执行前：{m}', { m: x.message })
+                      ? t('预备：{m}', { m: x.message })
                       : x.failedStep
                         ? t('第 {n} 步：{m}', { n: x.failedStep, m: x.message })
                         : x.message}

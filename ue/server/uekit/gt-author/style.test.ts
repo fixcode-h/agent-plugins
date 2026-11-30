@@ -170,7 +170,7 @@ test('和公共库一样的一段提示改成 call', async () => {
   assert.equal(lib.items[0].folder, '地图')
 })
 
-test('准备和前置检查写在执行段开头、收拾现场写在末尾：提示挪到执行前 / 执行后', async () => {
+test('准备和前置检查写在开始段开头、收拾现场写在末尾：提示挪到预备 / 结束', async () => {
   const scen = await root()
   const doc = {
     schemaVersion: 5,

@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
-import { callTree, groupPhases, outcomeOf, pendingRows, recordKey } from './phases.ts'
+import { blockParents, callTree, groupPhases, outcomeOf, pendingRows, phaseOf, recordKey } from './phases.ts'
 
 const r = (o: Record<string, unknown>) => ({ index: 0, status: 'succeeded', ...o }) as never
 
@@ -51,7 +51,7 @@ test('循环里调两次同一个脚本：各自一组', () => {
   )
 })
 
-test('执行前失败算前置不满足，执行段没跑', () => {
+test('预备失败算前置不满足，开始段没跑', () => {
   const recs = [
     r({ setup: true, index: 0 }),
     r({ setup: true, index: 1, status: 'failed' }),
@@ -66,7 +66,7 @@ test('执行前失败算前置不满足，执行段没跑', () => {
   )
 })
 
-test('执行段失败是失败；执行后的警告不改结论', () => {
+test('开始段失败是失败；结束的警告不改结论', () => {
   const recs = [r({ path: 'steps.0', status: 'failed' }), r({ teardown: true, status: 'failed', warn: true })]
   assert.equal(outcomeOf(recs), 'failed')
   assert.equal(groupPhases(recs, { live: false })[2].state, 'warned')
@@ -123,4 +123,58 @@ test('跑着时补上还没跑到的顶层步骤：已跑的不重复，正在�
   )
   // 还没开始的段：全列出来、都不转圈
   assert.equal(pendingRows('teardown', [], [], [{ action: 'api' }], false)[0].key, 'teardown.0')
+})
+
+// 截图里的情况（2026-11-30）：预备段的两个 group 已经跑完，开始段跑到第 2 步；旧 GameTest 只给段的直接子步骤标 setup，
+// 推送事件的 phase 是 progress。以前预备段显示「2 步 · 等待」，开始段列出 group 里的十几行、标「第 5/5 步」
+test('预备段 group 里的步骤按路径归到预备段，缩进挂在 group 下面；跑完的 group 收起', () => {
+  const recs = [
+    r({ path: 'setup.0.do.0', title: '记录 Loading' }),
+    r({ path: 'setup.0.do.1', title: '等 Loading 消失' }),
+    r({ path: 'setup.0', block: true, action: 'group', title: '准备环境' }),
+    r({ path: 'setup.1.do.0', title: '查配置' }),
+    r({ path: 'setup.1', block: true, action: 'group', title: '前置检测' }),
+    r({ path: 'steps.0', title: '点交互按钮' }),
+    r({ path: 'steps.1.do.0', title: '推进对话' }),
+  ]
+  const g = groupPhases(recs, {
+    live: true,
+    phase: 'progress',
+    phases: { setup: { done: 0, total: 2 }, steps: { done: 1, total: 5 }, teardown: { done: 0, total: 2 } },
+  })
+  assert.deepEqual(
+    g.map((x) => [x.state, x.done, x.total]),
+    [
+      ['passed', 2, 2],
+      ['running', 1, 5],
+      ['pending', 0, 2],
+    ],
+  )
+  assert.deepEqual(
+    g[0].rows.map((x) => [x.key, x.depth, !!x.inDone]),
+    [
+      ['setup.0', 0, false],
+      ['setup.0.do.0', 1, true],
+      ['setup.0.do.1', 1, true],
+      ['setup.1', 0, false],
+      ['setup.1.do.0', 1, true],
+    ],
+  )
+  // 开始段第 2 步是块、还在跑：先列一行占位，里面跑完的步骤挂在下面，不和顶层步骤排一级
+  assert.deepEqual(
+    g[1].rows.map((x) => [x.key, x.depth, x.kind ?? '']),
+    [
+      ['steps.0', 0, ''],
+      ['steps.1', 0, 'block'],
+      ['steps.1.do.0', 1, ''],
+    ],
+  )
+})
+
+test('子脚本里的记录按调用那一步的路径归段；附带 GM 跟主步骤同一级', () => {
+  assert.equal(phaseOf(r({ path: 'steps.0', calls: ['setup.1.do.0'] })), 'setup')
+  assert.equal(phaseOf(r({ path: 'setup.0' })), 'setup')
+  assert.equal(phaseOf(r({ path: 'teardown.0.do.0' })), 'teardown')
+  assert.deepEqual(blockParents('setup.0.do.1.hooks.ok.0'), ['setup.0'])
+  assert.deepEqual(blockParents('steps.2.then.0.do.3'), ['steps.2', 'steps.2.then.0'])
 })

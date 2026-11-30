@@ -1,9 +1,11 @@
 /**
- * 脚本的三段（执行前 setup / 执行 steps / 执行后 teardown，GameTest 2.8.0）和运行记录的分级：
+ * 脚本的三段（预备 setup / 开始 steps / 结束 teardown，GameTest 2.8.0）和运行记录的分级：
  * 对话卡片、报告、运行记录共用这一份，不依赖 React，单测直接跑（phases.test.ts）。
  *
- * 用户 2026-11-27 定：三段在每个脚本里都在（空的运行时跳过）；执行前没通过算「前置不满足」不算失败；
+ * 用户 2026-11-27 定：三段在每个脚本里都在（空的运行时跳过）；预备没通过算「前置不满足」不算失败；
  * call 进去的子脚本步骤缩进挂在调用那一步下面，不和主脚本的步骤排在同一级。
+ * 用户 2026-11-30：段名改成「预备 / 开始 / 结束」（原来的执行前 / 执行 / 执行后看不出是串起来跑的）；
+ * group、循环这类块里的步骤也缩进挂在块下面，段的「第 n/m 步」只数顶层，列出来的行和步数对得上。
  */
 
 import { t } from '../../../host.ts'
@@ -13,9 +15,9 @@ export const PHASE_ORDER: readonly PhaseKey[] = ['setup', 'steps', 'teardown']
 
 /** 段名（界面上的叫法；脚本字段名 setup / steps / teardown 不变） */
 export const PHASE_TITLE: Record<PhaseKey, () => string> = {
-  setup: () => t('执行前'),
-  steps: () => t('执行'),
-  teardown: () => t('执行后'),
+  setup: () => t('预备'),
+  steps: () => t('开始'),
+  teardown: () => t('结束'),
 }
 
 /** 运行记录里分段、分级用到的字段 */
@@ -33,21 +35,33 @@ export interface PhaseRecord {
   calls?: string[]
 }
 
-export const phaseOf = (r: Pick<PhaseRecord, 'setup' | 'teardown' | 'path'>): PhaseKey =>
-  r.setup ? 'setup' : r.teardown || r.path?.startsWith('teardown') ? 'teardown' : 'steps'
+/**
+ * 记录属于哪段。GameTest 2.9.5 起段里所有记录（块里的、子脚本里的）都带 setup / teardown；
+ * 更早的只给段的直接子步骤标，块里的按路径前缀认，子脚本里的按最外层调用那一步的路径认（调用写了 id 时认不出，算开始段）
+ */
+export function phaseOf(r: Pick<PhaseRecord, 'setup' | 'teardown' | 'path' | 'calls'>): PhaseKey {
+  if (r.setup) return 'setup'
+  if (r.teardown) return 'teardown'
+  const at = r.calls?.length ? r.calls[0] : (r.path ?? '')
+  return at.startsWith('setup.') ? 'setup' : at.startsWith('teardown') ? 'teardown' : 'steps'
+}
 
 /** 一条记录的唯一键：不同段、不同子脚本里的 index / path 会重，合起来才不撞 */
 export const recordKey = (r: PhaseRecord) =>
   [phaseOf(r), ...(r.calls ?? []), r.path ?? `#${r.index}`, r.block ? 'block' : ''].join('|')
 
-/** 分级后的一行：step 为空是还没收到记录的调用（子脚本正在跑，调用那一步的记录要等它跑完才有） */
+/** 分级后的一行：step 为空是还没收到记录的调用或块（子脚本、块正在跑，它自己的记录要等跑完才有） */
 export interface TreeRow<S> {
   step?: S
   /** 还没跑到的顶层步骤（脚本里的定义，pendingRows 补的）：列出来但不打勾 */
   pending?: Record<string, unknown>
   /** 下一个要跑的（正在跑的段里第一个没跑到的） */
   next?: boolean
-  /** 调用占位行显示的名字（call 步骤的 id） */
+  /** 占位行是什么：call = 调用（key 是调用那一步的 id 或路径），block = group、循环这类块（key 是块的路径） */
+  kind?: 'call' | 'block'
+  /** 在一个已经跑完（没失败）的块里：跑着的卡片收起这些行，只留块那一行 */
+  inDone?: boolean
+  /** 调用 / 块占位行显示的名字（call 步骤的 id、块的路径） */
   key: string
   depth: number
 }
@@ -55,6 +69,7 @@ export interface TreeRow<S> {
 interface Node<S> {
   step?: S
   key: string
+  kind?: 'call' | 'block'
   children: Node<S>[]
 }
 
@@ -62,51 +77,91 @@ const isCall = (r: PhaseRecord) => r.block === true && r.action === 'call'
 const keyOf = (r: PhaseRecord) => r.id || r.path || `#${r.index}`
 
 /**
- * 按调用层级排：调用那一步在前，子脚本的步骤缩进跟在下面（记录里调用那一步是子脚本跑完才记的，排在子步骤后面，这里挪到前面）。
+ * 块里步骤的上级块路径，由外到内：`setup.0.do.1.then.0` → [`setup.0`, `setup.0.do.1`]。
+ * 附带 GM（`<路径>.hooks.<组>.<序号>`）和附带 GM 外面那层（`<路径>#hooks`）跟主步骤排在同一级：按主步骤的路径算
+ */
+export function blockParents(path: string | undefined): string[] {
+  const main = path?.split('#')[0].split('.hooks.')[0]
+  if (!main) return []
+  const seg = main.split('.')
+  const out: string[] = []
+  for (let i = 1; i < seg.length - 1; i++) if (/^\d+$/.test(seg[i])) out.push(seg.slice(0, i + 1).join('.'))
+  return out
+}
+
+/**
+ * 按层级排：调用 / 块那一步在前，子脚本和块里的步骤缩进跟在下面（记录里调用、块那一步是里面跑完才记的，排在子步骤后面，这里挪到前面）。
  * 同一个调用跑了几次（循环里）各自成组：调用记录到了就把这一组收口，下一次的子步骤另起一个占位
  */
 export function callTree<S extends PhaseRecord>(records: S[]): TreeRow<S>[] {
   const root: Node<S> = { key: '', children: [] }
-  // 还开着（调用记录没到）的调用：链路 → 节点
+  // 还开着（自己的记录没到）的调用和块：链路 → 节点
   const open = new Map<string, Node<S>>()
-  const ensure = (chain: string[]): Node<S> => {
-    let parent = root
-    for (let i = 0; i < chain.length; i++) {
-      const id = chain.slice(0, i + 1).join('\u0001')
-      let n = open.get(id)
-      if (!n) {
-        n = { key: chain[i], children: [] }
-        parent.children.push(n)
-        open.set(id, n)
-      }
-      parent = n
+  const SEP = '\u0001'
+  const child = (parent: Node<S>, id: string, key: string, kind: 'call' | 'block') => {
+    let n = open.get(id)
+    if (!n) {
+      n = { key, kind, children: [] }
+      parent.children.push(n)
+      open.set(id, n)
     }
-    return parent
+    return n
+  }
+  /** 按调用链走到这一层（调用那一步自己在块里、写的是路径时先进块） */
+  const chainOf = (r: PhaseRecord) => {
+    let parent = root
+    let id = ''
+    for (const c of r.calls ?? []) {
+      for (const b of blockParents(c)) parent = child(parent, (id += SEP + 'b:' + b), b, 'block')
+      parent = child(parent, (id += SEP + 'c:' + c), c, 'call')
+    }
+    return { parent, id }
+  }
+  /** 再按路径走进块 */
+  const intoBlocks = (at: { parent: Node<S>; id: string }, path?: string) => {
+    let { parent, id } = at
+    for (const b of blockParents(path)) parent = child(parent, (id += SEP + 'b:' + b), b, 'block')
+    return { parent, id }
+  }
+  const close = (id: string) => {
+    open.delete(id)
+    // 收口：它下面还开着的（理论上没有）一起关掉
+    for (const k of [...open.keys()]) if (k.startsWith(id + SEP)) open.delete(k)
   }
   for (const r of records) {
-    const chain = r.calls ?? []
-    const parent = ensure(chain)
-    if (isCall(r)) {
-      const id = [...chain, keyOf(r)].join('\u0001')
-      const n = open.get(id)
-      if (n) {
-        n.step = r
-        open.delete(id)
-        // 收口：它下面还开着的（理论上没有）一起关掉
-        for (const k of [...open.keys()]) if (k.startsWith(id + '\u0001')) open.delete(k)
-      } else parent.children.push({ step: r, key: keyOf(r), children: [] })
+    const chain = chainOf(r)
+    if (r.block === true) {
+      // 调用写了 id 时子步骤的占位在调用链这一层（认不出它在哪个块里），先在这一层找；再按路径进块找
+      const at = isCall(r) && r.id && open.has(chain.id + SEP + 'c:' + r.id) ? chain : intoBlocks(chain, r.path)
+      const ids = isCall(r) ? [at.id + SEP + 'c:' + keyOf(r), at.id + SEP + 'c:' + (r.path ?? '')] : []
+      ids.push(at.id + SEP + 'b:' + (r.path ?? ''))
+      const hit = ids.find((k) => open.has(k))
+      if (hit) {
+        open.get(hit)!.step = r
+        close(hit)
+        continue
+      }
+      at.parent.children.push({ step: r, key: keyOf(r), kind: isCall(r) ? 'call' : 'block', children: [] })
       continue
     }
-    parent.children.push({ step: r, key: keyOf(r), children: [] })
+    intoBlocks(chain, r.path).parent.children.push({ step: r, key: keyOf(r), children: [] })
   }
   const out: TreeRow<S>[] = []
-  const walk = (n: Node<S>, depth: number) => {
+  const walk = (n: Node<S>, depth: number, inDone: boolean) => {
     for (const c of n.children) {
-      out.push({ step: c.step, key: c.key, depth })
-      walk(c, depth + 1)
+      out.push({
+        step: c.step,
+        key: c.key,
+        depth,
+        ...(!c.step && c.kind && { kind: c.kind }),
+        ...(inDone && { inDone }),
+      })
+      // 跑完没失败的块（调用不算：子脚本的步骤照旧挂着看）里的行，跑着的卡片可以收起
+      const done = inDone || (c.kind === 'block' && !!c.step && c.step.status !== 'failed')
+      walk(c, depth + 1, done)
     }
   }
-  walk(root, 0)
+  walk(root, 0, false)
   return out
 }
 
@@ -130,7 +185,7 @@ export interface PhaseCounts {
 
 const bad = (r: PhaseRecord) => r.status === 'failed' && !r.warn
 
-/** 这次运行的结论：执行前有失败就是前置不满足（GameTest 2.8.0 报告的 outcome；旧版按记录推） */
+/** 这次运行的结论：预备段有失败就是前置不满足（GameTest 2.8.0 报告的 outcome；旧版按记录推） */
 export function outcomeOf(records: PhaseRecord[]): 'passed' | 'failed' | 'blocked' {
   const first = records.find(bad)
   if (first) return phaseOf(first) === 'setup' ? 'blocked' : 'failed'
@@ -146,9 +201,12 @@ export function groupPhases<S extends PhaseRecord>(records: S[], o: PhaseCounts 
   return PHASE_ORDER.map((phase, i) => {
     const mine = records.filter((r) => phaseOf(r) === phase)
     const count = o.phases?.[phase]
-    const top = new Set(mine.filter((r) => !r.calls?.length && !/\.\w+\.\d+/.test(r.path ?? '')).map(recordKey))
-    const done = count?.done ?? top.size
+    const rows = callTree(mine)
+    // 顶层跑完了几步：按记录自己数（第 0 层、有记录的；附带 GM 外面那层 <路径>#hooks 和主步骤算一步）。
+    // GameTest 2.9.5 前 gt.job 的 phases 不数 group 这类块，取两者大的；报告只回最后几步时它的更准
+    const top = new Set(rows.filter((x) => x.depth === 0 && x.step).map((x) => (x.step?.path ?? x.key).split('#')[0]))
     const total = count?.total ?? o.totals?.[phase]
+    const done = Math.min(Math.max(count?.done ?? 0, top.size), total ?? Infinity)
     let state: PhaseState
     if (total === 0) state = 'empty'
     else if (current === phase) state = 'running'
@@ -159,13 +217,15 @@ export function groupPhases<S extends PhaseRecord>(records: S[], o: PhaseCounts 
     else if (mine.every((r) => r.status === 'skipped')) state = 'skipped'
     else if (mine.some((r) => r.warn)) state = 'warned'
     else state = 'passed'
-    return { phase, rows: callTree(mine), done, total, state }
+    return { phase, rows, done, total, state }
   })
 }
 
+export const isPhaseKey = (p: unknown): p is PhaseKey => (PHASE_ORDER as readonly unknown[]).includes(p)
+
 /** 正在跑哪段：job 给了就用；否则按最后一条记录，一条都没有时是第一个有步骤的段 */
 function currentPhase(records: PhaseRecord[], o: PhaseCounts): PhaseKey {
-  if (o.phase && (PHASE_ORDER as readonly string[]).includes(o.phase)) return o.phase as PhaseKey
+  if (isPhaseKey(o.phase)) return o.phase
   const last = records[records.length - 1]
   if (last) return phaseOf(last)
   return PHASE_ORDER.find((p) => (o.phases?.[p]?.total ?? 1) > 0) ?? 'steps'

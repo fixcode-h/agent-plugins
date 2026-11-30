@@ -40,7 +40,7 @@ export function ListView({ doc, onChange, selected, onSelect, onTry, run }: View
   const box = useRef<HTMLDivElement>(null)
   const sections = useMemo(
     () =>
-      // 三段（执行前 / 执行 / 执行后）在每个脚本里都在，空的运行时跳过（用户 2026-11-27）
+      // 三段（预备 / 开始 / 结束）在每个脚本里都在，空的运行时跳过（用户 2026-11-27）
       PHASE_ORDER.map((kind) => ({ slot: [kind], kind, rows: listRows(doc, [kind], kind, collapsed) })),
     [doc, collapsed],
   )
@@ -233,7 +233,7 @@ export function ListView({ doc, onChange, selected, onSelect, onTry, run }: View
         ) : null}
         <BreakpointDot k={k} inline />
         <Icon className={cn('ue:h-3.5 ue:w-3.5 ue:shrink-0', TONE_TEXT[ui.tone])} />
-        {/* 写了名称（title）的先显示名称：块（如执行前的「准备环境」「前置检测」两组）替掉种类名，
+        {/* 写了名称（title）的先显示名称：块（如预备的「准备环境」「前置检测」两组）替掉种类名，
             单步（接口、调用这些摘要不看名称的）把摘要退到后面淡色显示 */}
         {(block || named) && (
           <span className="ue:shrink-0 ue:font-medium ue:text-fg" title={named && block ? ui.title() : undefined}>
