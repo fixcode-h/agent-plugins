@@ -147,14 +147,12 @@ function pinsOf(step: GtStep, path: GtPath, folded: boolean): BpPin[] {
   const next: BpPin = { id: 'next', kind: 'next', at: { slot, index: index + 1 } }
   const slots = folded ? [] : slotsOf(step)
   return [
-    ...slots.map(
-      (r): BpPin => ({
-        id: `s:${pathStr(r.key)}`,
-        kind: r.kind,
-        index: r.index,
-        at: { slot: [...path, ...r.key], index: 0 },
-      }),
-    ),
+    ...slots.map((r): BpPin => ({
+      id: `s:${pathStr(r.key)}`,
+      kind: r.kind,
+      index: r.index,
+      at: { slot: [...path, ...r.key], index: 0 },
+    })),
     next,
   ]
 }
@@ -192,14 +190,17 @@ export function scopeOfSlot(doc: GtScript, slot: GtPath): string {
   return ''
 }
 
-/** 按子图（段）的 key 找回它现在的路径（找不到返回 undefined：被删了或换了 id） */
-export function findScope(doc: GtScript, key: string): GtPath | undefined {
-  let hit: GtPath | undefined
+/**
+ * 按顺序走脚本里每一步（主流程、预备、结束、守护的处理步骤、没连上的串，连同块里面的），
+ * hit 返回 true 就停下并返回那一步的路径
+ */
+export function findStep(doc: GtScript, hit: (step: GtStep, path: GtPath) => boolean): GtPath | undefined {
+  let found: GtPath | undefined
   const visit = (slot: GtPath) => {
     arr(doc, slot).forEach((raw, i) => {
-      if (hit || !isStep(raw)) return
+      if (found || !isStep(raw)) return
       const p = [...slot, i]
-      if (scopeKey(raw, p) === key && isSubgraph(raw) && slotsOf(raw).length) return void (hit = p)
+      if (hit(raw, p)) return void (found = p)
       for (const r of slotsOf(raw)) visit([...p, ...r.key])
     })
   }
@@ -208,8 +209,12 @@ export function findScope(doc: GtScript, key: string): GtPath | undefined {
   visit(['teardown'])
   arr(doc, ['guards']).forEach((_, i) => visit(['guards', i, 'do']))
   ;(layoutOf(doc).loose ?? []).forEach((_, i) => visit(looseSlot(i)))
-  return hit
+  return found
 }
+
+/** 按子图（段）的 key 找回它现在的路径（找不到返回 undefined：被删了或换了 id） */
+export const findScope = (doc: GtScript, key: string): GtPath | undefined =>
+  findStep(doc, (raw, p) => scopeKey(raw, p) === key && isSubgraph(raw) && slotsOf(raw).length > 0)
 
 /** 从脚本算出画布上的节点和连线（位置：记过的照记的，没记的自动摆） */
 export function bpGraph(doc: GtScript, o: GraphOptions = {}): BpGraph {

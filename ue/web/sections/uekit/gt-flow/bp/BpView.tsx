@@ -24,6 +24,8 @@ import { addLoose, addNote, clearPositions, connect, disconnect, insertAtPin, mo
 import { BP_EDGE_TYPES, type BpEdgeData } from './edge.tsx'
 import { bpGraph, pinOf, scopeKey, type BpAt, type BpNode } from './graph.ts'
 import { CANVAS_KEYS } from './keys.ts'
+import { visibleAt } from './follow.ts'
+import { FollowCamera, FollowToggle } from './follow-view.tsx'
 import { AlignTools, MiniMapToggle, NodeSearch, useMiniMapPref, ZoomReadout } from './toolbar.tsx'
 import { BP_NODE_TYPES, type BpData } from './nodes.tsx'
 
@@ -57,6 +59,8 @@ export interface BpViewProps {
   onSelectMany?: (s: BpSelection[]) => void
   /** 「核对所有对象」后此刻找不到对象的步骤 key */
   missing?: ReadonlySet<string>
+  /** 跟随（运行时视口跟着正在执行的节点）：开关；不给就没有这个按钮 */
+  follow?: { on: boolean; set: (v: boolean) => void }
 }
 
 type RFNode = Node<BpData>
@@ -105,6 +109,7 @@ function BpCanvas({
   picked,
   onSelectMany,
   missing,
+  follow,
 }: BpViewProps) {
   const editable = !!onChange
   const { IconButton } = h().ui
@@ -151,9 +156,14 @@ function BpCanvas({
         targetHandle: 'in',
         type: 'bp',
         selectable: false,
-        data: { edge: e },
+        data: { edge: e, head: byId.get(e.from)?.kind !== 'step' },
       })),
-    [graph],
+    [graph, byId],
+  )
+  // 这一层画布上代表「跑到哪」的节点：跑进子图时是那个子图节点（连线流动、跟随都对着它）
+  const runAt = useMemo(
+    () => (run.active ? visibleAt(doc, run.at, (k) => byId.has(k)) : undefined),
+    [run.active, run.at, doc, byId],
   )
 
   const apply = useCallback(
@@ -189,6 +199,8 @@ function BpCanvas({
         picked,
         onSelectMany,
         missing,
+        runAt,
+        follow,
       }}
       onAddGuard={here ? undefined : onAddGuard}
       toolbarLeft={
@@ -248,6 +260,8 @@ function BpInner({
   picked,
   onSelectMany,
   missing,
+  runAt,
+  follow,
 }: {
   doc: GtScript
   graph: ReturnType<typeof bpGraph>
@@ -270,7 +284,10 @@ function BpInner({
   picked?: string[]
   onSelectMany?: (s: BpSelection[]) => void
   missing?: ReadonlySet<string>
+  runAt?: string
+  follow?: BpViewProps['follow']
 }) {
+  const followTo = follow?.on ? runAt : undefined
   const pickedSet = useMemo(() => new Set(picked ?? []), [picked])
   const [searching, setSearching] = useState(false)
   const [mini, setMini] = useMiniMapPref()
@@ -279,8 +296,12 @@ function BpInner({
   useEffect(() => {
     if (lastHere.current === here) return
     lastHere.current = here
+    // 跟随着运行换的层：对准正在执行的节点（FollowCamera），不整层收进视口
+    if (followTo) return
     const id = requestAnimationFrame(() => void rf.current?.fitView({ padding: 0.2, maxZoom: 1, duration: 150 }))
     return () => cancelAnimationFrame(id)
+    // 只在换层时做：跟随目标每一步都在变，按它会每步把整层收进视口
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [here])
   const wrap = useRef<HTMLDivElement>(null)
   // ReactFlow 实例要在 GraphCanvas 里面才有：坐标换算放进 Bridge 里拿，存进 ref
@@ -360,6 +381,7 @@ function BpInner({
   const ctx = useMemo<BpCtx>(
     () => ({
       run,
+      runAt,
       editable,
       missing,
       linked: linkedPins(graph),
@@ -377,7 +399,7 @@ function BpInner({
       editNote: (id, text) => apply(updateNote(doc, id, text === undefined ? undefined : { text })),
     }),
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- pickNode 每次渲染都新建，按它会每帧重建上下文
-    [run, editable, missing, selected, pickedSet, doc, graph, apply],
+    [run, runAt, editable, missing, selected, pickedSet, doc, graph, apply],
   )
 
   const onConnect = (c: Connection) => {
@@ -566,6 +588,7 @@ function BpInner({
         >
           <Bridge into={rf} />
           <ReadableFit />
+          <FollowCamera target={followTo} tick={`${here}|${run.at ?? ''}|${run.steps[run.at ?? '']?.runs ?? 0}`} />
           <CanvasToolbar>
             {toolbarLeft}
             <NodeSearch
@@ -586,6 +609,7 @@ function BpInner({
             <CanvasToolbarSep />
             <ZoomReadout />
             <MiniMapToggle on={mini} onChange={setMini} />
+            {follow && <FollowToggle on={follow.on} onChange={follow.set} live={!!followTo} />}
           </CanvasToolbar>
         </GraphCanvas>
       </div>

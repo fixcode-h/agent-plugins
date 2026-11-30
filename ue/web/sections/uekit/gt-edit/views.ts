@@ -22,6 +22,8 @@ export interface ViewProps {
   onEnter?: (path: GtPath, step: GtStep) => void
   /** 回到上一层 */
   onLeave?: () => void
+  /** 直接换到某一层（子图的 key，'' 是最外层）：跟随运行时跑进子图用 */
+  onScope?: (key: string) => void
   /** 运行中的进度：按步骤 id 标状态，视图自己决定怎么画 */
   run?: { at?: string; status?: Record<string, 'ok' | 'fail' | 'run' | 'skip'> }
   /** 「核对所有对象」后此刻找不到对象的步骤（id 或路径），流程图上标黄 */

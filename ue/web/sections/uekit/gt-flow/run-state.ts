@@ -42,6 +42,8 @@ export interface GtFlowEvent {
   guard?: string
   ms?: number
   vars?: Record<string, unknown>
+  /** 子脚本里的步骤（GameTest 2.8.0）：外层到内层每个 call 步骤的 key，这一步的 id / path 是子脚本里的 */
+  calls?: string[]
 }
 
 export const emptyRun = (): FlowRunState => ({ active: false, paused: false, steps: {}, guards: {} })
@@ -53,6 +55,13 @@ const DONE = new Set<string>(['passed', 'failed', 'skipped', 'already', 'warned'
 export function applyFlowEvent(s: FlowRunState, e: GtFlowEvent): FlowRunState {
   // 新的一次运行：上一次的高亮、计数都清掉
   const base = e.runId && e.runId !== s.runId ? { ...emptyRun(), runId: e.runId } : s
+  // 子脚本里的步骤：id / path 是子脚本的，和这个脚本的步骤可能重名，不记进 steps；
+  // 「跑到哪」记成这个脚本里那个 call 步骤（它自己的进出照常推），画布高亮、跟随都停在它上面
+  const call = e.calls?.find((c) => typeof c === 'string' && c)
+  if (call) {
+    if (e.phase !== 'enter' && e.phase !== 'pause') return base
+    return { ...base, active: true, at: call, ...(e.phase === 'pause' ? { paused: true, vars: e.vars } : {}) }
+  }
   const key = keyOf(e)
   const put = (patch: Partial<StepRun>) =>
     key ? { ...base.steps, [key]: { ...(base.steps[key] ?? { status: 'running' as const }), ...patch } } : base.steps

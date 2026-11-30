@@ -7,18 +7,22 @@ import { canDrop, readDrop, wantsCopy } from '../dnd.ts'
 import { useBp } from './ctx.ts'
 import type { BpEdge } from './graph.ts'
 
-export type BpEdgeData = { edge: BpEdge }
+/** head：从事件节点（开始、预备、结束、守护、子图里的入口）出来的线，起点没有运行状态 */
+export type BpEdgeData = { edge: BpEdge; head?: boolean }
 
 const STROKE = { idle: 'var(--muted)', run: 'var(--run)', done: 'var(--success)' }
 
-/** 运行中的线色：起点做完、终点也走到是走过的路（绿），终点正在跑（青），其余灰 */
-function useTone(from: string, to: string) {
-  const { run } = useBp()
-  const a = run.steps[from]?.status
-  const b = run.steps[to]?.status
-  const done = (s?: string) => s === 'passed' || s === 'already' || s === 'skipped'
-  if (b === 'running' && (done(a) || !a)) return 'run'
-  if (done(a) && b) return 'done'
+/**
+ * 运行中的线（用户 2026-11-30：连线流动，一眼看出跑到哪）：
+ * - run：接到「跑到哪」那个节点的线，青色、流动的虚线（面板的 .edge-active，设置 → 组件「流程图运行连线」可调）；
+ * - done：走过的路（终点进去过，起点也进去过或是事件节点），绿色；设置里开了「走过的线也流动」时慢慢流；
+ * - 其余灰。暂停时那根线不流动，只上色
+ */
+function useTone(from: string, to: string, head?: boolean) {
+  const { run, runAt } = useBp()
+  const went = (k: string) => !!run.steps[k.replace(/^~/, '')]
+  if (run.active && runAt === to && (head || went(from))) return 'run'
+  if (went(to) && (head || went(from))) return 'done'
   return 'idle'
 }
 
@@ -27,9 +31,9 @@ function useTone(from: string, to: string) {
  */
 export const BpEdgeView = memo(function BpEdgeView(p: EdgeProps<Edge<BpEdgeData>>) {
   const e = p.data!.edge
-  const { editable, insertAt, disconnect } = useBp()
+  const { editable, insertAt, disconnect, run } = useBp()
   const { cn, toast } = h()
-  const tone = useTone(e.from, e.to)
+  const tone = useTone(e.from, e.to, p.data!.head)
   const [hover, setHover] = useState(false)
   const [over, setOver] = useState(false)
   const [path, lx, ly] = getBezierPath({
@@ -49,7 +53,12 @@ export const BpEdgeView = memo(function BpEdgeView(p: EdgeProps<Edge<BpEdgeData>
         id={p.id}
         path={path}
         interactionWidth={18}
-        style={{ stroke: STROKE[tone], strokeWidth: tone === 'idle' ? 1.6 : 2.2, opacity: tone === 'idle' ? 0.8 : 1 }}
+        className={tone === 'run' && !run.paused ? 'edge-active' : tone === 'done' ? 'edge-trail' : undefined}
+        style={{
+          stroke: STROKE[tone],
+          strokeWidth: tone === 'idle' ? 1.6 : tone === 'run' ? 'var(--c-flowEdge-width, 2.2px)' : 2.2,
+          opacity: tone === 'idle' ? 0.8 : 1,
+        }}
       />
       {/* 透明的粗线接住鼠标：移上去才出按钮，不挡画布 */}
       <path

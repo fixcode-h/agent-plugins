@@ -8,6 +8,8 @@ import type { BpAt, BpGraph } from './graph.ts'
  */
 export interface BpCtx {
   run: FlowRunState
+  /** 这一层画布上代表「跑到哪」的节点（run.at 在子图里时是包着它的子图节点，follow.ts visibleAt） */
+  runAt?: string
   editable: boolean
   /** 「核对所有对象」后此刻找不到对象的步骤 key：节点标黄 */
   missing?: ReadonlySet<string>
