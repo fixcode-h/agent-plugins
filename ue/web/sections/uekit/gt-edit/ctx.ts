@@ -21,6 +21,8 @@ export interface EditCtx {
   at?: GtPath
   /** 改脚本「对象」里的一条（对象块点开抓取框改命名对象时用；只读时不给） */
   setObject?: (name: string, ref: GtRef) => void
+  /** 在场景库里新建了脚本（乱点「存成脚本」）：重拉列表，左边马上能看到 */
+  onCreated?: () => void
 }
 
 export const EditContext = createContext<EditCtx>({ project: '', root: '', live: false, apis: [], aliases: [] })

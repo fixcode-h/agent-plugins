@@ -110,6 +110,18 @@ test('移动文件夹：call 跟着改（保留缩进），历史换成新路径
   // 不能移进自己里面；目标重名不覆盖
   await assert.rejects(libraryAction(project, { ...r, action: 'move', path: 'shared', toDir: 'shared/common' }))
   await libraryAction(project, { ...r, action: 'create', dir: 'daily', name: 'login' })
+  // 带内容新建（乱点「存成脚本」）：步骤照用，名字、kind 以这里为准
+  const repro = (await libraryAction(project, {
+    ...r,
+    action: 'create',
+    dir: 'daily',
+    name: '复现',
+    doc: { name: '别的名字', kind: 'x', steps: [{ action: 'mark', text: 'hi' }] },
+  })) as { path: string }
+  const rd = JSON.parse(await readFile(path.join(inRoot, repro.path), 'utf8'))
+  assert.equal(rd.name, '复现')
+  assert.equal(rd.kind, 'gametest-scenario')
+  assert.equal(rd.steps[0].text, 'hi')
   await assert.rejects(
     libraryAction(project, { ...r, action: 'move', path: 'daily/login.json', toDir: 'shared/common' }),
   )
