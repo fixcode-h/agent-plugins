@@ -19,7 +19,7 @@ export interface GtJob {
   failed: number
   steps: GtStep[]
   /** 结论（GameTest 2.8.0）：blocked = 预备没通过（前置不满足）；aborted = 游戏中途被停（2.10.0），都不算测试失败 */
-  outcome?: 'passed' | 'failed' | 'blocked' | 'aborted'
+  outcome?: 'passed' | 'failed' | 'flaky' | 'blocked' | 'aborted'
   blockedStep?: string
   blockedReason?: string
   abortedReason?: string
@@ -96,6 +96,11 @@ export interface GtRunReport {
   abortedReason?: string
   pie?: GtPieInfo
   environment?: GtEnvEvent[]
+  /** 第几次跑（GameTest 2.13.0 rerunOnFail 自动重跑时 > 1）和第一次的 runId：时好时坏时看第一次的报告 */
+  attempt?: number
+  firstRunId?: string
+  /** 失败停住后在现场改过写法的步骤 id（gt.debug retry）：这次能过只说明改法对 */
+  patched?: string[]
 }
 
 type ReportJson = Partial<GtRunReport> & { truncated?: boolean; file?: string }
@@ -106,6 +111,8 @@ const pick = (r: ReportJson, steps: GtStep[]): GtRunReport => ({
   ...(r.abortedReason && { abortedReason: r.abortedReason }),
   ...(r.pie && { pie: r.pie }),
   ...(Array.isArray(r.environment) && r.environment.length && { environment: r.environment }),
+  ...(r.attempt && r.attempt > 1 && { attempt: r.attempt, firstRunId: r.firstRunId }),
+  ...(Array.isArray(r.patched) && r.patched.length && { patched: r.patched }),
 })
 
 export async function loadRunReport(project: string, runId: string, disk: boolean): Promise<GtRunReport> {

@@ -9,6 +9,7 @@ import {
   Loader2,
   X,
 } from 'lucide-react'
+import { OutcomeIcon } from './gt-run/outcome.tsx'
 import { h, t } from '../../host.ts'
 import { ms } from './gt-run/step-parts.tsx'
 
@@ -35,6 +36,8 @@ export interface GtBatch {
   blocked?: number
   /** 游戏中途被停的场景数（GameTest 2.10.0） */
   aborted?: number
+  /** 失败后自动重跑才通过的场景数（GameTest 2.13.0，算不通过） */
+  flaky?: number
   skipped?: number
   items?: GtBatchItem[]
 }
@@ -43,6 +46,8 @@ function ItemIcon({ s }: { s: string }) {
   if (s === 'running') return <Loader2 className="ue:h-3.5 ue:w-3.5 ue:shrink-0 ue:animate-spin ue:text-warning" />
   if (s === 'passed') return <CircleCheck className="ue:h-3.5 ue:w-3.5 ue:shrink-0 ue:text-success" />
   if (s === 'failed' || s === 'error') return <CircleX className="ue:h-3.5 ue:w-3.5 ue:shrink-0 ue:text-danger" />
+  // 时好时坏（GameTest 2.13.0）：重跑才过，算不通过
+  if (s === 'flaky') return <OutcomeIcon outcome="flaky" className="ue:h-3.5 ue:w-3.5" />
   // 预备没通过（GameTest 2.8.0）：前置不满足，琥珀色，不算测试失败
   if (s === 'blocked' || s === 'aborted')
     return <CircleAlert className="ue:h-3.5 ue:w-3.5 ue:shrink-0 ue:text-warning" />
@@ -95,6 +100,9 @@ export function GtBatchBar({
         {batch.failed > 0 && (
           <span className="ue:text-danger ue:tabular-nums">{t('失败 {n}', { n: batch.failed })}</span>
         )}
+        {(batch.flaky ?? 0) > 0 && (
+          <span className="ue:text-danger ue:tabular-nums">{t('时好时坏 {n}', { n: batch.flaky ?? 0 })}</span>
+        )}
         {(batch.aborted ?? 0) > 0 && (
           <span className="ue:text-warning ue:tabular-nums">{t('游戏被停止 {n}', { n: batch.aborted ?? 0 })}</span>
         )}
@@ -106,7 +114,7 @@ export function GtBatchBar({
         )}
         <div className="ue:h-1 ue:min-w-12 ue:flex-1 ue:overflow-hidden ue:rounded-full ue:bg-sel">
           <div
-            className={cn('ue:h-full', batch.failed ? 'ue:bg-danger' : 'ue:bg-run')}
+            className={cn('ue:h-full', batch.failed || batch.flaky ? 'ue:bg-danger' : 'ue:bg-run')}
             style={{ width: `${batch.total ? (done / batch.total) * 100 : 0}%` }}
           />
         </div>

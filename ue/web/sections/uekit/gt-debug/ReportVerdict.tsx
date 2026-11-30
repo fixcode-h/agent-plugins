@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { getAt, pathStr, type GtScript, type GtStep } from '../../../../shared/gt-script/index.ts'
 import { findStep } from '../gt-flow/bp/graph.ts'
 import { t } from '../../../host.ts'
@@ -31,6 +32,13 @@ export function verdictOf(x: {
       detail: [x.aborted, t('不代表脚本有错：直接重跑，预备段会自动重开游戏')].filter(Boolean).join(' · '),
       meta,
     }
+  if (x.outcome === 'flaky')
+    return {
+      outcome: 'flaky',
+      title: t('时好时坏：第一次失败，原样重跑才通过'),
+      detail: t('不算通过：先修等待条件、动画、加载这类不稳定。第一次失败的报告在「历史」里'),
+      meta,
+    }
   if (x.outcome === 'blocked')
     return {
       outcome: 'blocked',
@@ -59,11 +67,14 @@ export function ReportVerdict({
   firstBad,
   doc,
   onRerun,
+  actions,
 }: {
   v: Verdict
   firstBad?: ReportStep
   doc?: GtScript
   onRerun?: () => void
+  /** 结论条上别的按钮（套用推荐的候选并从这步跑） */
+  actions?: ReactNode
 }) {
   const ctx = useEditCtx()
   const agent = useGtAgentChat()
@@ -87,5 +98,5 @@ export function ReportVerdict({
             }),
           )
       : undefined
-  return <VerdictBar v={v} onRerun={onRerun} onAgent={onAgent} />
+  return <VerdictBar v={v} onRerun={onRerun} onAgent={onAgent} actions={actions} />
 }

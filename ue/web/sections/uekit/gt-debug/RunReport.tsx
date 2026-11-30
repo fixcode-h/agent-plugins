@@ -12,6 +12,10 @@ import { FailList, type FailItem } from './FailList.tsx'
 import { ReportPhase } from './ReportPhase.tsx'
 import { reportRowName } from './ReportRow.tsx'
 import { ReportVerdict, verdictOf } from './ReportVerdict.tsx'
+import { fixOf } from '../../../../shared/gt-run/fix.ts'
+import type { GtHistoryRun } from '../gt-step-history.ts'
+import { FailTriage, FixAction } from './FailTriage.tsx'
+import type { ApplyFix } from './FixCandidates.tsx'
 
 /**
  * 「报告」页 / 对话卡片展开后：这次运行跑完后读 gt.report（协议第 11 节：每步带 id、path，块结束记一条 block），
@@ -28,6 +32,8 @@ export function RunReport({
   disk,
   inCard,
   onRerun,
+  history,
+  onFix,
 }: {
   project: string
   runId?: string
@@ -40,10 +46,20 @@ export function RunReport({
   inCard?: boolean
   /** 结论条上的「重跑」（编辑页给） */
   onRerun?: () => void
+  /** 这个脚本最近几次运行：和上次通过对比用 */
+  history?: GtHistoryRun[]
+  /** 套用失败候选（编辑页给：改脚本，给了 from 就存盘后从这步跑） */
+  onFix?: ApplyFix
 }) {
   const { cn, ui } = h()
   const [steps, setSteps] = useState<ReportStep[]>()
-  const [meta, setMeta] = useState<{ aborted?: string; pie?: GtPieInfo; env?: GtEnvEvent[] }>({})
+  const [meta, setMeta] = useState<{
+    aborted?: string
+    flaky?: boolean
+    patched?: string[]
+    pie?: GtPieInfo
+    env?: GtEnvEvent[]
+  }>({})
   const [error, setError] = useState('')
   const [onlyBad, setOnlyBad] = useState(false)
   const [phaseOpen, setPhaseOpen] = useState<Partial<Record<PhaseKey, boolean>>>({})
@@ -64,7 +80,13 @@ export function RunReport({
       .then((r) => {
         if (off) return
         setSteps(r.steps)
-        setMeta({ ...(r.outcome === 'aborted' && { aborted: r.abortedReason ?? '' }), pie: r.pie, env: r.environment })
+        setMeta({
+          ...(r.outcome === 'aborted' && { aborted: r.abortedReason ?? '' }),
+          ...(r.outcome === 'flaky' && { flaky: true }),
+          patched: r.patched,
+          pie: r.pie,
+          env: r.environment,
+        })
       })
       .catch((e: Error) => !off && setError(e.message))
     return () => {
@@ -96,13 +118,16 @@ export function RunReport({
       </div>
     )
   // 附带 GM 外面包的那层（<路径>#hooks）不列：主步骤和每条附带 GM 各有一条记录
-  const list = steps.filter((s) => !String(s.path ?? '').endsWith('#hooks'))
+  // 失败后在现场改了重试、被后面那次取代的记录（GameTest 2.13.0）也不列：结论按重试那次算
+  const list = steps.filter((s) => !String(s.path ?? '').endsWith('#hooks') && !s.superseded)
   // 按列出来的步骤数（块那一行、循环里的重复不算），和卡片标题行的「失败 N 步」一致
   const listed = listedSteps(list)
   const failed = listed.filter((s) => s.status === 'failed' && !s.warn).length
   const warned = list.filter((s) => s.warn).length
   // 游戏中途被停（GameTest 2.10.0）只有报告顶层知道，每步记录里看不出来
-  const outcome = meta.aborted !== undefined ? 'aborted' : outcomeOf(list)
+  // 时好时坏（GameTest 2.13.0）：失败后重跑才过，每步记录看着全通过，只有报告顶层知道
+  const outcome = meta.aborted !== undefined ? 'aborted' : meta.flaky ? 'flaky' : outcomeOf(list)
+  const fix = outcome === 'failed' ? fixOf(list) : undefined
   const firstBad = list.find((s) => s.status === 'failed' && !s.warn)
   const groups = groupPhases(list, {
     live: false,
@@ -152,6 +177,7 @@ export function RunReport({
           firstBad={outcome === 'failed' || outcome === 'blocked' ? firstBad : undefined}
           doc={doc}
           onRerun={onRerun}
+          actions={<FixAction fix={fix} onFix={onFix} />}
         />
       )}
       {inCard && outcome === 'aborted' && (
@@ -168,6 +194,19 @@ export function RunReport({
         </p>
       )}
       <FailList items={fails} onLocate={locate} />
+      {(outcome === 'failed' || outcome === 'flaky' || !!meta.patched?.length) && (
+        <FailTriage
+          project={project}
+          runId={runId}
+          fix={fix}
+          firstBad={firstBad}
+          steps={list}
+          history={history}
+          disk={disk}
+          patched={meta.patched}
+          onFix={onFix}
+        />
+      )}
       {meta.pie?.pie && meta.pie.pie !== 'reused' && <PieLine pie={meta.pie} />}
       {(!!meta.env?.length || fails.length > 0) && (
         <div className="ue:flex ue:min-w-0 ue:items-start ue:gap-3 ue:px-3.5 ue:pt-2 ue:pb-2">

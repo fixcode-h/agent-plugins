@@ -1,26 +1,30 @@
-import { CircleAlert, CircleCheck, CircleSlash, CircleX } from 'lucide-react'
+import { CircleAlert, CircleCheck, CircleDashed, CircleSlash, CircleX } from 'lucide-react'
 import { h, t } from '../../../host.ts'
 
 /**
  * 一次运行的结论四种（GameTest 2.8.0 / 2.10.0，碰杯复盘 O1）：通过、失败、前置不满足、游戏被停止。
- * 后两种不是测试失败：列表、历史条、对话卡片、批量汇总都按这一份画，颜色和说法一致（以前历史里一律红叉）
+ * 后两种不是测试失败：列表、历史条、对话卡片、批量汇总都按这一份画，颜色和说法一致（以前历史里一律红叉）。
+ * GameTest 2.13.0 加「时好时坏」（flaky）：失败后原样重跑才通过，算不通过，要先修不稳定
  */
-export type RunOutcome = 'passed' | 'failed' | 'blocked' | 'aborted'
+export type RunOutcome = 'passed' | 'failed' | 'flaky' | 'blocked' | 'aborted'
 
 /** 运行摘要（gt.runs、gt.history 的一条）→ 结论；旧 GameTest 没有 outcome，按 succeeded */
 export function outcomeOfRun(r: { succeeded?: boolean; outcome?: string }): RunOutcome {
-  if (r.outcome === 'blocked' || r.outcome === 'aborted') return r.outcome
+  if (r.outcome === 'blocked' || r.outcome === 'aborted' || r.outcome === 'flaky') return r.outcome
   return r.succeeded ? 'passed' : 'failed'
 }
 
-/** 历史串的一格（p / f / b / a，GameTest 2.10.0 起后两种）→ 结论；认不出的空格返回 undefined */
+const MARKS: Record<string, RunOutcome> = { p: 'passed', f: 'failed', k: 'flaky', b: 'blocked', a: 'aborted' }
+
+/** 历史串的一格（p / f / b / a，GameTest 2.10.0 起后两种，2.13.0 起 k 时好时坏）→ 结论；认不出的空格返回 undefined */
 export function outcomeOfMark(m: string): RunOutcome | undefined {
-  return m === 'p' ? 'passed' : m === 'f' ? 'failed' : m === 'b' ? 'blocked' : m === 'a' ? 'aborted' : undefined
+  return MARKS[m]
 }
 
 export const OUTCOME_LABEL: Record<RunOutcome, () => string> = {
   passed: () => t('通过'),
   failed: () => t('失败'),
+  flaky: () => t('时好时坏'),
   blocked: () => t('前置不满足'),
   aborted: () => t('游戏被停止'),
 }
@@ -29,17 +33,19 @@ export const OUTCOME_LABEL: Record<RunOutcome, () => string> = {
 export const OUTCOME_TEXT: Record<RunOutcome, string> = {
   passed: 'ue:text-success',
   failed: 'ue:text-danger',
+  flaky: 'ue:text-danger',
   blocked: 'ue:text-warning',
   aborted: 'ue:text-warning',
 }
 export const OUTCOME_BG: Record<RunOutcome, string> = {
   passed: 'ue:bg-success',
   failed: 'ue:bg-danger',
+  flaky: 'ue:bg-danger/55',
   blocked: 'ue:bg-warning',
   aborted: 'ue:bg-warning/50',
 }
 
-const ICON = { passed: CircleCheck, failed: CircleX, blocked: CircleAlert, aborted: CircleSlash }
+const ICON = { passed: CircleCheck, failed: CircleX, flaky: CircleDashed, blocked: CircleAlert, aborted: CircleSlash }
 
 export function OutcomeIcon({ outcome, className }: { outcome: RunOutcome; className?: string }) {
   const { cn } = h()

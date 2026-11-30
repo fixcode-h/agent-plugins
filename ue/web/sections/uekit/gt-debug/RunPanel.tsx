@@ -8,6 +8,7 @@ import { RunReport } from './RunReport.tsx'
 import type { StepTry } from './step-try.ts'
 import { StepResult } from './StepResult.tsx'
 import type { DebugApi } from './use-debug.ts'
+import type { ApplyFix } from './FixCandidates.tsx'
 import { VarsTable } from './VarsTable.tsx'
 
 /** 右栏里运行相关的三页（检查器那一页由外壳画） */
@@ -32,6 +33,7 @@ export function RunPanel({
   disk,
   step,
   onRerun,
+  onFix,
 }: {
   project: string
   doc?: GtScript
@@ -48,6 +50,8 @@ export function RunPanel({
   step?: { res?: StepTry; busy?: boolean; n: number }
   /** 报告结论条上的「重跑」 */
   onRerun?: () => void
+  /** 报告里套用失败候选 */
+  onFix?: ApplyFix
 }) {
   const { ui } = h()
   // 报告页看的哪一次：没挑过就是这次编辑里最近跑的那次，再没有就是历史里最新的
@@ -100,6 +104,8 @@ export function RunPanel({
               onSelect={onSelect}
               disk={disk}
               onRerun={onRerun}
+              history={history}
+              onFix={onFix}
             />
           ))}
         {tab === 'history' && (
