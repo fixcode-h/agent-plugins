@@ -11,6 +11,7 @@ import { PropPickField } from '../../gt-ref/PropPickField.tsx'
 import { NumberField, patch, Row, TextField } from '../parts.tsx'
 import { NOT_FIELDS, type FieldDef } from './registry.ts'
 import { KeyField, MapField } from './suggest-fields.tsx'
+import { WordsField } from './words-field.tsx'
 
 /** 一个字段的控件（按 FieldDef.kind） */
 function Control({ def, step, onChange }: { def: FieldDef; step: GtStep; onChange: (s: GtStep) => void }) {
@@ -76,6 +77,8 @@ function Control({ def, step, onChange }: { def: FieldDef; step: GtStep; onChang
         />
       )
     }
+    case 'words':
+      return <WordsField value={v} placeholder={ph} onChange={(x) => set(x)} />
     case 'target':
       return <TargetInput value={v} onChange={(x) => set(x)} />
     case 'obj':
