@@ -253,7 +253,7 @@ GameTest 是项目 `Plugins/` 里的 UEKit 扩展，在 PIE 或游戏进程里�
 每次 run，预备段最前面自动加一步「确保游戏在跑」（报告里标「自动」）：没开就开，已经在跑就沿用，地图不对或 Lua 编译 / 导表比这次 PIE 新就重开。所以：
 
 - **正常的测试脚本不写 `pie.start`、`wait until=pie`**，也不在跑之前自己 `ue_editor pie_start` / `pie_stop`。改完代码、导完表直接 `run`。
-- 脚本顶层 `pie` 改默认：`"pie": "manual"`（多人、独立窗口、先切关卡这类特殊启动，脚本自己写 `pie.start` / `level.load`；写了它们的脚本自动按 manual 算）；`"pie": "none"`（只测编辑器，只有 `editor.*` 的自动按 none 算）；对象写法 `{"map": "/Game/…", "fresh": "code|always|never", "readyWhen": 条件}`：`map` 指定地图，`fresh` 定什么时候重开（默认 `code`，代码更新过才重开），`readyWhen` 是项目自己的「游戏准备好了」条件，写了会多等一步。
+- 脚本顶层 `pie` 改默认：`"pie": "manual"`（多人、独立窗口、先切关卡这类特殊启动，脚本自己写 `pie.start` / `level.load`；写了它们的脚本自动按 manual 算）；`"pie": "none"`（只测编辑器，只有 `editor.*` 的自动按 none 算）；对象写法 `{"map": "/Game/…", "fresh": "code|always|never", "readyWhen": 条件}`：`map` 指定地图，`fresh` 定什么时候重开（默认 `code`，代码更新过才重开），`readyWhen` 是项目自己的「游戏准备好了」条件，写了会多等一步。公共库（例如「进地图并等就绪」）把自己要的条件写在库脚本顶层 `"pie": {"readyWhen": 条件}`，被 `call` 时先等它成立再跑库的 setup（GameTest 2.10.0），调用方不用再抄一遍。
 - 跑的时候 PIE 被停掉（人点了停止、编辑器崩了、你调了 `pie_stop`）：测试马上中止，结果是 `outcome: "aborted"`（游戏被停止），不算通过也不算失败。**不要改脚本**，直接重跑；要停 PIE 就等测试跑完，`ue_editor pie_stop` 会先停掉正在跑的测试。
 - 报告的 `pie` 写了这次是沿用、开了还是重开（`why` 写原因），`environment` 记了跑的过程中游戏开停、编辑器失焦这类环境事件，判断失败原因时先看一眼。
 
