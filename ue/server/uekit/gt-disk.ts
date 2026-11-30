@@ -173,6 +173,8 @@ const SUMMARY_KEYS = [
   'durationMs',
   'total',
   'failed',
+  // 前置不满足、游戏被停止（GameTest 2.10.0）：列表、最近运行按它画，不然和测试失败分不开
+  'outcome',
 ]
 
 /** 产物目录（<名字>-<时间>），最新的在前：按目录的修改时间排，目录名里的时间是 UTC 不一定好比 */

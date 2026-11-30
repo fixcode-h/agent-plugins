@@ -114,7 +114,15 @@ export function RunReport({
         </p>
       )}
       {meta.pie?.pie && <PieLine pie={meta.pie} />}
-      {meta.env && <EnvTimeline events={meta.env} />}
+      {meta.env && (
+        <EnvTimeline
+          events={meta.env}
+          stepName={(p) => {
+            const s = list.find((x) => x.path === p)
+            return s ? s.title || s.note || s.action : p
+          }}
+        />
+      )}
       {outcome === 'blocked' && firstBad && (
         <p className="ue:mx-4 ue:mb-2 ue:rounded-md ue:bg-warning/10 ue:px-3 ue:py-2 ue:text-footnote ue:text-fg">
           <span className="ue:font-medium ue:text-warning">{firstBad.title || firstBad.note || firstBad.action}</span>

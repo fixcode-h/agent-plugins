@@ -26,7 +26,8 @@ const clock = (atMs?: number) => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 }
 
-export function EnvTimeline({ events }: { events: GtEnvEvent[] }) {
+/** stepName：步骤路径换成报告里的步骤标题（没有就原样显示路径），用户认得「点交互按钮」认不得「steps.0」 */
+export function EnvTimeline({ events, stepName }: { events: GtEnvEvent[]; stepName?: (path: string) => string }) {
   const { cn } = h()
   const serious = events.some((e) => SERIOUS.has(e.kind))
   const [open, setOpen] = useState(serious)
@@ -54,7 +55,9 @@ export function EnvTimeline({ events }: { events: GtEnvEvent[] }) {
                 className="ue:min-w-0 ue:truncate ue:text-subtle"
                 title={[e.step, e.note].filter(Boolean).join(' · ')}
               >
-                {[e.step && t('在「{step}」', { step: e.step }), e.note].filter(Boolean).join(' · ')}
+                {[e.step && t('在「{step}」', { step: stepName?.(e.step) ?? e.step }), e.note]
+                  .filter(Boolean)
+                  .join(' · ')}
               </span>
             </li>
           ))}
