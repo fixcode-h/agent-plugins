@@ -3,6 +3,7 @@ import { runOp } from '../ops.ts'
 import { out, str, tool } from '../toolkit.ts'
 import { gtApi, gtValidate, gtVars, gtWidgets, STRUCT_MAX } from './gt-author/tool-actions.ts'
 import { gtLibrary } from './gt-author/library.ts'
+import { gtEdit } from './gt-author/edit.ts'
 import { scenarioRoot } from './gt-disk.ts'
 import { gtProps } from './gt-ref/tool.ts'
 import { gtVerdict, withBlockedHint } from './gt-verdict.ts'
@@ -62,7 +63,7 @@ const withVerdict = (r: McpResult, verified: McpResult['verified']) => (verified
 type Op = (name: string, args?: Record<string, unknown>, timeout?: number) => Promise<Record<string, unknown>>
 
 /**
- * ue_gametest action=history：给 scenario 是这个场景的历史；不给时再带上这次会话最近的 run（gt.runs），
+ * ue_gametest look what=history：给 scenario 是这个场景的历史；不给时再带上这次会话最近的 run（gt.runs），
  * 临时步骤不进按场景的历史，Agent 只能从这里找回 runId。编辑器没开时 gt.runs 拿不到，只回历史
  */
 async function gtHistory(op: Op, a: Record<string, unknown>) {
@@ -71,8 +72,22 @@ async function gtHistory(op: Op, a: Record<string, unknown>) {
   return runs ? { ...history, recentRuns: runs.runs ?? runs } : history
 }
 
-/** look 能看的：原来各自一个 action 的查询，加上 gmRecent（用户最近在 GM 页点过的，转成「执行 GM」步骤） */
-const LOOK = ['status', 'actions', 'vars', 'widgets', 'api', 'props', 'scenarios', 'library', 'gmRecent'] as const
+/**
+ * look 能看的：原来各自一个 action 的查询，加上 gmRecent（用户最近在 GM 页点过的，转成「执行 GM」步骤）。
+ * 0.75.0 起 history 也并进来，腾出位置给 edit（ADR 0067 一个工具不超过 10 个 action）
+ */
+const LOOK = [
+  'status',
+  'actions',
+  'vars',
+  'widgets',
+  'api',
+  'props',
+  'scenarios',
+  'library',
+  'gmRecent',
+  'history',
+] as const
 
 /** 用户刚在 GM 页调过的 GM → 能直接放进脚本的 gm.run 步骤（测试页梳理 F5）；对象调用那种记录不是 GM，跳过 */
 async function gmRecent(projectId: string, a: Record<string, unknown>) {
@@ -110,6 +125,8 @@ async function look(op: Op, a: Record<string, unknown>, ctx: Parameters<typeof g
       return out(await gtLibrary(await scenarioRoot(ctx.project.root), a))
     case 'gmRecent':
       return out(await gmRecent(ctx.project.id, a))
+    case 'history':
+      return out(await gtHistory(op, a))
     default:
       return out({ error: `look 要给 what：${LOOK.join(' / ')}` })
   }
@@ -117,16 +134,15 @@ async function look(op: Op, a: Record<string, unknown>, ctx: Parameters<typeof g
 
 export const GT_TOOL = tool(
   'ue_gametest',
-  'GameTest：在 PIE / 游戏进程里跑 UI 和玩法测试脚本（场景根下的 JSON，schemaVersion 5；对象引用 {class, in?, ident}（class 可写 lua:模块名）、部件 {obj, part}，ident 可写条件组 {any|all, not?}，属性路径 @/子控件.属性、@.属性、@#Lua字段、@:状态；写法按技能 ue-gametest-authoring）。' +
-    'look what=…：status 场景根和连接；props 对象的属性树和推荐标识（给 class 不用开游戏）；widgets WBP 控件树；vars 变量和函数签名（按 scope）；api 接口库；actions 动作；scenarios 场景；library 本项目公共库 common/（写前先查，有就 call）；gmRecent 用户刚在 GM 页执行过的 GM（转成 gm.run 步骤）。' +
-    '写测试：look→写→validate→ run → job / report；validate 报 schema_old / path_old 按新写法重写。' +
-    'run：scenario（可带 params、from / to / through 步骤 id）、steps + name 或批量 tag / scenarios，马上返回编号；step 执行一步；resolve 核对引用命中几个和 skipIf；inspect 看视口某点是什么；job 等进度（最多等 45 秒）；report 报告（失败步骤 payload.evidence 有截图、控件、日志、属性）；history 最近结果；stop 取消。' +
-    '预备段自动开游戏，不写 pie.start；aborted 就重跑。' +
-    '编辑器没开时 look scenarios / library、report / history 读磁盘。跑场景文件通过的 report / job 算完成依据。',
+  'GameTest：在 PIE / 游戏进程里跑 UI 和玩法测试脚本（场景根下的 JSON，schemaVersion 5；对象引用 {class, in?, ident}、部件 {obj, part}，属性路径 @/子控件.属性、@.属性、@#Lua字段、@:状态；写法按技能 ue-gametest-authoring）。' +
+    'look what=…：status 连接；props 对象属性树和推荐标识；widgets WBP 控件树；vars 变量和函数签名；api 接口库；actions 动作；scenarios 场景；library 公共库 common/（写前先查）；gmRecent 用户刚在 GM 页执行的 GM；history 最近结果。' +
+    '写测试：look→写文件→validate；改已有场景用 edit 按步骤 id 增删改（改完自动校验），不整份重写。' +
+    'run：scenario（可带 params、from / to / through 步骤 id）、steps + name 或批量 tag / scenarios，马上返回编号；job 等进度（最多 45 秒）；report 报告（失败步骤有截图、日志、坐标）；step 执行一步（只查状态用 ue_lua eval）；resolve 核对引用；inspect 看视口某点；stop 取消。' +
+    '预备段自动开游戏，不写 pie.start；aborted 就重跑。编辑器没开时 look、report 读磁盘。跑场景文件通过的 report / job 算完成依据。',
   {
     action: {
       type: 'string',
-      enum: ['look', 'validate', 'run', 'step', 'resolve', 'inspect', 'job', 'report', 'history', 'stop'],
+      enum: ['look', 'validate', 'edit', 'run', 'step', 'resolve', 'inspect', 'job', 'report', 'stop'],
     },
     what: { type: 'string', enum: [...LOOK], description: 'look：看什么' },
     scenario: { type: 'string', description: '场景文件，相对场景根' },
@@ -143,6 +159,11 @@ export const GT_TOOL = tool(
     ignoreSkipIf: { type: 'boolean' },
     name: { type: 'string' },
     step: { type: 'object', description: 'step：{action, target?, …}' },
+    edits: {
+      type: 'array',
+      items: { type: 'object' },
+      description: 'edit：[{op: insert|replace|set|remove|move, id, after|before|section, step(s), params}]',
+    },
     stepDelayMs: { type: 'number' },
     scope: { type: 'string', description: 'look vars：widget / class / subsystem / player / object / lua' },
     target: { type: 'object', description: 'look vars / props：{obj: 引用, part?}' },
@@ -200,8 +221,8 @@ export const GT_TOOL = tool(
         const report = await op('gt.report', { runId: a.runId })
         return withVerdict(out(withBlockedHint(report)), gtVerdict(report))
       }
-      case 'history':
-        return out(await gtHistory(op, a))
+      case 'edit':
+        return out(await gtEdit(op, a, ctx))
       case 'stop':
         return out(await gtStop(op))
       case 'migrate':

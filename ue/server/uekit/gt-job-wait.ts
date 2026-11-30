@@ -16,10 +16,19 @@ interface Batch {
 export const JOB_WAIT_DEFAULT_MS = 45000
 export const JOB_WAIT_MAX_MS = 55000
 
-/** 进度的「指纹」：失败数、批量里完成到第几个；变了就该让 Agent 看一眼 */
+/** 进度的「指纹」：失败数、跑到哪段（预备段跑完是 Agent 判断「游戏起来了没」的节点）、批量里完成到第几个；变了就该让 Agent 看一眼 */
 function mark(j: JobRec) {
   const b = (j.batch ?? {}) as Batch
-  return `${Number(j.failed ?? 0)}|${b.current ?? ''}|${Number(b.passed ?? 0) + Number(b.failed ?? 0)}`
+  return `${Number(j.failed ?? 0)}|${String(j.phase ?? '')}|${b.current ?? ''}|${Number(b.passed ?? 0) + Number(b.failed ?? 0)}`
+}
+
+/** 还在跑、又没什么变化时，步骤只留最后几步：碰杯测试里一次 job 回 50 步，大半是 Agent 已经看过的 */
+const QUIET_STEPS = 3
+
+function slim(j: JobRec): JobRec {
+  return Array.isArray(j.steps) && j.steps.length > QUIET_STEPS
+    ? { ...j, steps: j.steps.slice(-QUIET_STEPS), stepsOmitted: j.steps.length - QUIET_STEPS }
+    : j
 }
 
 export interface WaitOpts {
@@ -59,13 +68,13 @@ export async function waitJob(read: () => Promise<JobRec>, o: WaitOpts): Promise
       stuck,
       hint: `编辑器暂时没回应（见 stuck），作业还在、不是断开：恢复后接着跑，再调一次 job 接着等，不要重跑或重启`,
     }
+  const quiet = mark(job) === first
   return {
-    ...job,
+    ...(quiet ? slim(job) : job),
     stillRunning: true,
-    hint:
-      mark(job) === first
-        ? `等了 ${waited} 秒还在跑：再调一次 job 接着等，不用 sleep`
-        : '进度有变化（有步骤失败或批量里又跑完一个）：先看这次的结果，再调 job 接着等',
+    hint: quiet
+      ? `等了 ${waited} 秒还在跑：再调一次 job 接着等，不用 sleep`
+      : '进度有变化（有步骤失败、进了下一段或批量里又跑完一个）：先看这次的结果，再调 job 接着等',
   }
 }
 
