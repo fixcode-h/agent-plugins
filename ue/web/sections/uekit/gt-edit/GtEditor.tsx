@@ -430,6 +430,7 @@ export function GtEditor({
                   onOpenCall?.(script)
                 }}
                 onLeave={scope.leave}
+                onScope={scope.to}
                 history={{ undo: s.undo, redo: s.redo, canUndo: s.canUndo, canRedo: s.canRedo }}
                 run={!run && !debug.flow.active && lastFailed ? { status: lastFailed } : undefined}
                 missing={check.missing}

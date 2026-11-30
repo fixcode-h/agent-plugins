@@ -1,6 +1,6 @@
 import { Plus, Redo2, Trash2, Undo2 } from 'lucide-react'
 import { GrabButton } from './GrabButton.tsx'
-import { useMemo, useRef, useState, type MouseEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import {
   getAt,
   pathStr,
@@ -20,6 +20,8 @@ import type { ViewProps } from '../gt-edit/views.ts'
 import { CanvasToolbarSep } from '@panel/web/src/components/flow/GraphCanvas'
 import { BpView, type BpSelection } from './bp/BpView.tsx'
 import { tidyLoose } from './bp/edit.ts'
+import { scopeOfStep } from './bp/follow.ts'
+import { useFollowPref } from './bp/follow-view.tsx'
 import { bpKey } from './bp/graph.ts'
 import type { FlowRunState, StepRunStatus } from './run-state.ts'
 import { useFlowRun } from './use-flow-run.ts'
@@ -54,6 +56,7 @@ export function FlowEditView({
   scope,
   onEnter,
   onLeave,
+  onScope,
   missing,
 }: ViewProps) {
   // 画布上可能有没连上的步骤（_layout.loose）：插入、复制这些通用命令只给流程里的步骤补 id，这里统一补上、去掉空串
@@ -66,6 +69,14 @@ export function FlowEditView({
   const { IconButton } = h().ui
   const { project } = useEditCtx()
   const live = useFlowRun(project, doc.name)
+  const [follow, setFollow] = useFollowPref()
+  // 跟随：正在执行的那步在别的层（跑进 / 跑出子图）时画布跟着换层，换完由画布对准它
+  const followScope = follow && live.active ? scopeOfStep(doc, live.at) : undefined
+  useEffect(() => {
+    if (followScope !== undefined) onScope?.(followScope)
+    // 只在该看的那层变了时换：onScope 每次渲染都是新的
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [followScope])
   const box = useRef<HTMLDivElement>(null)
   const [guardKey, setGuardKey] = useState<string>()
 
@@ -156,6 +167,7 @@ export function FlowEditView({
         onSelectMany={selectMany}
         run={run ? fromViewRun(run, live) : live}
         missing={missing}
+        follow={{ on: follow, set: setFollow }}
         // 空白处右键「加守护」：加一条空守护，事件节点出现在画布上，触发条件到右栏「这个脚本的守护」里填
         onAddGuard={() => {
           const guards = doc.guards ?? []

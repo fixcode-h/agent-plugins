@@ -5335,5 +5335,7 @@
   "脚本设了不要游戏（pie: none）": "The script doesn't need the game (pie: none)",
   "只测编辑器，不开游戏": "Editor-only test, the game isn't started",
   "脚本顶层写 pie: auto / manual / none 可以改；pie.map 指定地图，pie.fresh 定什么时候重开": "Set pie: auto / manual / none at the top of the script to change this; pie.map picks the map, pie.fresh decides when to restart",
-  "被打断（游戏停了）": "Interrupted (game stopped)"
+  "被打断（游戏停了）": "Interrupted (game stopped)",
+  "跟随：开（运行时视口跟着正在执行的节点，点一下关掉）": "Follow: on (the view tracks the running node; click to turn off)",
+  "跟随：关（点一下打开，运行时视口跟着正在执行的节点）": "Follow: off (click to turn on; the view tracks the running node)"
 }
