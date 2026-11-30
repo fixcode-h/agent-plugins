@@ -42,7 +42,7 @@ export function runResult(output: string): { runId?: string; planned?: number; e
   }
 }
 
-export type RunPhase = 'starting' | 'running' | 'passed' | 'failed' | 'blocked' | 'error' | 'unknown'
+export type RunPhase = 'starting' | 'running' | 'passed' | 'failed' | 'blocked' | 'aborted' | 'error' | 'unknown'
 
 /** 跑完的这次运行的报告摘要：作业已经换成别的运行时，按报告里失败的步数定通过没有 */
 export interface RunTally {
@@ -50,14 +50,16 @@ export interface RunTally {
   failed: number
   /** 预备段没通过：前置不满足（GameTest 2.8.0） */
   blocked?: boolean
+  /** 游戏中途被停（GameTest 2.10.0 报告的 outcome） */
+  aborted?: boolean
 }
 
-export function tallyOf(steps: PhaseRecord[]): RunTally {
+export function tallyOf(steps: PhaseRecord[], outcome?: string): RunTally {
   const real = steps.filter((s) => !s.block)
   return {
     total: real.length,
     failed: real.filter((s) => s.status === 'failed' && !s.warn).length,
-    ...(outcomeOf(steps) === 'blocked' && { blocked: true }),
+    ...(outcome === 'aborted' ? { aborted: true } : outcomeOf(steps) === 'blocked' && { blocked: true }),
   }
 }
 
@@ -75,8 +77,14 @@ export function runPhase(o: {
   if (!o.runId) return 'error'
   const j = o.job?.runId === o.runId ? o.job : undefined
   if (j && (j.busy || j.status === 'running')) return 'running'
-  if (j) return j.outcome === 'blocked' ? 'blocked' : j.failed > 0 || j.status === 'failed' ? 'failed' : 'passed'
-  if (o.tally) return o.tally.blocked ? 'blocked' : o.tally.failed > 0 ? 'failed' : 'passed'
+  if (j)
+    return j.outcome === 'aborted' || j.outcome === 'blocked'
+      ? j.outcome
+      : j.failed > 0 || j.status === 'failed'
+        ? 'failed'
+        : 'passed'
+  if (o.tally)
+    return o.tally.aborted ? 'aborted' : o.tally.blocked ? 'blocked' : o.tally.failed > 0 ? 'failed' : 'passed'
   return 'unknown'
 }
 

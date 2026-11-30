@@ -6,7 +6,7 @@ import { gtLibrary } from './gt-author/library.ts'
 import { scenarioRoot } from './gt-disk.ts'
 import { gtProps } from './gt-ref/tool.ts'
 import { gtVerdict, withBlockedHint } from './gt-verdict.ts'
-import { JOB_WAIT_DEFAULT_MS, waitJob } from './gt-job-wait.ts'
+import { JOB_WAIT_DEFAULT_MS, waitIdle, waitJob } from './gt-job-wait.ts'
 import { readLocal } from '../store.ts'
 import { refOfRun } from '../../shared/gt-script/gm/ref-of-run.ts'
 
@@ -26,9 +26,35 @@ function runArgs(a: Record<string, unknown>) {
   if (Array.isArray(a.scenarios) && a.scenarios.length)
     return { scenarios: a.scenarios, ...(a.name ? { name: a.name } : {}) }
   const all = a.ignoreSkipIf === true ? { ignoreSkipIf: true } : {}
-  const v3 = Object.fromEntries(['params', 'from', 'to'].filter((k) => a[k] !== undefined).map((k) => [k, a[k]]))
+  const v3 = Object.fromEntries(
+    ['params', 'from', 'to', 'through'].filter((k) => a[k] !== undefined).map((k) => [k, a[k]]),
+  )
   if (a.scenario) return { scenario: a.scenario, ...delay, ...all, ...v3 }
   return { steps: a.steps ?? [], name: a.name || 'agent', ...delay, ...all }
+}
+
+/** 上一次 run 最多等它收尾 10 秒（stop、停 PIE 都在下一帧才结束） */
+const IDLE_WAIT_MS = 10000
+
+/** gt.job 读不到（编辑器没开、旧版）不挡 run / stop：交给后面那个操作自己报 */
+const readJob = (op: Op) => () => op('gt.job', { steps: 0 }, 5000).catch(() => ({ busy: false }))
+
+/** run 前等上一次收尾；等不到不发 run，说清楚该怎么办 */
+async function gtRun(op: Op, a: Record<string, unknown>) {
+  const prev = await waitIdle(readJob(op), { waitMs: IDLE_WAIT_MS })
+  if (prev.busy === true)
+    return {
+      error: 'busy',
+      message: `上一次测试（${String(prev.name ?? prev.runId ?? '')}）还在跑：等它跑完（action=job）或先 action=stop，再 run`,
+    }
+  return op('gt.run', runArgs(a))
+}
+
+/** stop 发出后等它真正结束再返回，Agent 接着 run 不会撞上 */
+async function gtStop(op: Op) {
+  const r = await op('gt.stop')
+  const job = await waitIdle(readJob(op), { waitMs: IDLE_WAIT_MS })
+  return job.busy === true ? { ...r, stillStopping: true, hint: '还在收尾，过几秒再 run' } : { ...r, stopped: true }
 }
 
 const withVerdict = (r: McpResult, verified: McpResult['verified']) => (verified ? { ...r, verified } : r)
@@ -91,10 +117,11 @@ async function look(op: Op, a: Record<string, unknown>, ctx: Parameters<typeof g
 
 export const GT_TOOL = tool(
   'ue_gametest',
-  'GameTest：在 PIE / 游戏进程里跑 UI 和玩法测试脚本（场景根下的 JSON，schemaVersion 5；对象引用 {class, in?, ident}（class 可写 lua:模块名）、部件 {obj, part}，ident 可写条件组 {any|all, not?}，属性路径 @/子控件.属性、@.属性、@#Lua字段、@:状态；有 if / loop / call / set / obj.* / api / gm.run / 守护 / 表达式，步骤可挂 hooks（执行前 / 成功后 / 失败时的 GM）；写法按技能 ue-gametest-authoring）。' +
+  'GameTest：在 PIE / 游戏进程里跑 UI 和玩法测试脚本（场景根下的 JSON，schemaVersion 5；对象引用 {class, in?, ident}（class 可写 lua:模块名）、部件 {obj, part}，ident 可写条件组 {any|all, not?}，属性路径 @/子控件.属性、@.属性、@#Lua字段、@:状态；写法按技能 ue-gametest-authoring）。' +
     'look what=…：status 场景根和连接；props 对象的属性树和推荐标识（给 class 不用开游戏）；widgets WBP 控件树；vars 变量和函数签名（按 scope）；api 接口库；actions 动作；scenarios 场景；library 本项目公共库 common/（写前先查，有就 call）；gmRecent 用户刚在 GM 页执行过的 GM（转成 gm.run 步骤）。' +
-    '写测试：look 查 → 写脚本 → validate（编辑器没开时只查结构）→ run → job / report。validate 报 schema_old / path_old 时按新写法重写。' +
-    'run：scenario（可带 params、from / to 步骤 id）、steps + name 或批量 tag / scenarios，马上返回编号；step 执行一步；resolve 核对引用命中几个和 skipIf；inspect 看视口某点是什么；job 等进度（最多等 45 秒）；report 报告，失败步骤的 payload.evidence 有截图、控件快照、日志、对象属性；history 最近结果；stop 取消。' +
+    '写测试：look→写→validate→ run → job / report；validate 报 schema_old / path_old 按新写法重写。' +
+    'run：scenario（可带 params、from / to / through 步骤 id）、steps + name 或批量 tag / scenarios，马上返回编号；step 执行一步；resolve 核对引用命中几个和 skipIf；inspect 看视口某点是什么；job 等进度（最多等 45 秒）；report 报告（失败步骤 payload.evidence 有截图、控件、日志、属性）；history 最近结果；stop 取消。' +
+    '预备段自动开游戏，不写 pie.start；aborted 就重跑。' +
     '编辑器没开时 look scenarios / library、report / history 读磁盘。跑场景文件通过的 report / job 算完成依据。',
   {
     action: {
@@ -107,7 +134,8 @@ export const GT_TOOL = tool(
     steps: { type: 'array', items: { type: 'object' }, description: 'run：临时步骤' },
     params: { type: 'object', description: 'run：脚本参数' },
     from: { type: 'string', description: 'run：从这个步骤 id 开始' },
-    to: { type: 'string', description: 'run：跑到这个步骤 id 停下' },
+    to: { type: 'string', description: 'run：跑到这个步骤 id 前停（setup / steps = 段末）' },
+    through: { type: 'string', description: 'run：执行完这个 id 就暂停' },
     tag: { type: 'string' },
     scenarios: { type: 'array', items: { type: 'string' } },
     refs: { type: 'array', items: { type: 'object' }, description: 'resolve：[{id?, ref}]' },
@@ -147,7 +175,7 @@ export const GT_TOOL = tool(
       case 'validate':
         return out(await gtValidate(op, a, ctx))
       case 'run':
-        return out(await op('gt.run', runArgs(a)))
+        return out(await gtRun(op, a))
       case 'step':
         return out(await op('gt.step', { step: a.step ?? {} }, 120000))
       case 'resolve':
@@ -175,7 +203,7 @@ export const GT_TOOL = tool(
       case 'history':
         return out(await gtHistory(op, a))
       case 'stop':
-        return out(await op('gt.stop'))
+        return out(await gtStop(op))
       case 'migrate':
         // v5 起不迁移（用户 2026-11-21）：旧调用给一句改用什么
         return out({

@@ -68,3 +68,19 @@ export async function waitJob(read: () => Promise<JobRec>, o: WaitOpts): Promise
         : '进度有变化（有步骤失败或批量里又跑完一个）：先看这次的结果，再调 job 接着等',
   }
 }
+
+/**
+ * 等上一次 run 收尾（GameTest 2.10.0 起停 PIE、stop 都是下一帧才真正结束）：stop 后马上 run、停 PIE 后马上开，
+ * 以前会撞上「已有测试在跑」。最多等 waitMs，等不到返回最后一次读到的作业（busy 仍是 true），由调用方说清楚
+ */
+export async function waitIdle(read: () => Promise<JobRec>, o: WaitOpts): Promise<JobRec> {
+  const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
+  const now = o.now ?? Date.now
+  const start = now()
+  let job = await read()
+  while (job.busy === true && now() - start < o.waitMs) {
+    await sleep(o.intervalMs ?? 300)
+    job = await read()
+  }
+  return job
+}

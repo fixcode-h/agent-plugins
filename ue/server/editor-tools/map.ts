@@ -65,7 +65,7 @@ async function waitInfo(card: Card, until: (i: Instance) => boolean, timeoutMs: 
 const editorCtx = (ctx: OpCtx): OpCtx => ({ ...ctx, target: { instance: 'editor' } })
 
 /** 停掉 PIE 并等它真的停下（打开地图前；PIE 里不能换编辑器的图） */
-async function stopPie(ctx: OpCtx, card: Card) {
+async function stopPieForMap(ctx: OpCtx, card: Card) {
   await runOp(editorCtx(ctx), 'pie', { action: 'stop' })
   const r = await waitInfo(card, (i) => !pieWorlds(i).length, 30000)
   if (!r.ok) throw new BridgeError('PIE 30 秒内没停下来：去编辑器看一下是不是卡在弹窗或断点上')
@@ -188,7 +188,7 @@ export async function openMap(ctx: OpCtx, a: Record<string, unknown>) {
     throw new BridgeError(inst.error || `UE 编辑器（${card.pid}）没有回应：用 ue_editor action=wait_ready 等它可用`)
   let stoppedPie = false
   if (pieWorlds(inst).length) {
-    await stopPie(ctx, card)
+    await stopPieForMap(ctx, card)
     stoppedPie = true
   }
   const r = inst.ops?.includes('editor.map')
@@ -222,6 +222,15 @@ export async function startPie(ctx: OpCtx, a: Record<string, unknown>) {
     throw new BridgeError(
       `UE 里的 UELink 是 ${card.bridge}，pie_start 带 map 要 2.22.0：先 open_map 换图再 pie_start，或到 UE 页「UE 插件」更新 UELink 后重新编译`,
     )
+  // 已经在跑且没要换图：沿用，不再发一次启动（以前会排一个新会话、把正在跑的测试世界换掉）
+  const now = await info(card)
+  if (!map && now.online && pieWorlds(now).length)
+    return {
+      reused: true,
+      ready: true,
+      worlds: pieWorlds(now).map((x) => ({ id: x.id, map: x.map, netMode: x.netMode })),
+      note: 'PIE 已经在跑，沿用。要干净环境先 pie_stop 再 pie_start；跑 GameTest 不用自己开，预备段会自动确保游戏在跑',
+    }
   const logSince = await markPieLog(ctx, card.pid)
   const window = await pieWindow(ctx, a)
   const r = await runOp(editorCtx(ctx), 'pie', {
@@ -252,5 +261,27 @@ export async function startPie(ctx: OpCtx, a: Record<string, unknown>) {
     ready: true,
     worlds: worlds.map((x) => ({ id: x.id, map: x.map, netMode: x.netMode })),
     note: '游戏逻辑（主模块、Lua 环境）可能还在初始化：取不到对象时用 ue_log pie=true 看这次 PIE 有没有报错，别直接下结论；PIE 里出过错先 pie_stop 再重开，不要在坏掉的会话上接着查',
+  }
+}
+
+/**
+ * pie_stop：先停掉正在跑的 GameTest（不然它会被记成 aborted、Agent 以为测试坏了），再停 PIE，等 PIE 世界都没了才返回。
+ * 以前马上返回，Agent 紧接着 pie_start 会撞上「PIE 还没停完」
+ */
+export async function stopPie(ctx: OpCtx) {
+  const card = await editorCard(ctx)
+  const job = await runOp(editorCtx(ctx), 'gt.job', { steps: 0 }, 5000).catch(() => undefined)
+  let test: string | undefined
+  if (job?.busy === true) {
+    await runOp(editorCtx(ctx), 'gt.stop', {}, 10000).catch(() => undefined)
+    test = String(job.name ?? job.scenario ?? job.runId ?? '')
+  }
+  const r = await runOp(editorCtx(ctx), 'pie', { action: 'stop' })
+  const w = await waitInfo(card, (i) => pieWorlds(i).length === 0, 15000)
+  return {
+    ...r,
+    stopped: w.ok,
+    ...(test !== undefined && { stoppedTest: test || true, testNote: '先停了正在跑的测试（它会显示为已取消）' }),
+    ...(!w.ok && { note: 'PIE 还没停完（可能卡在弹窗或断点）：用 ue_status 看 worlds' }),
   }
 }

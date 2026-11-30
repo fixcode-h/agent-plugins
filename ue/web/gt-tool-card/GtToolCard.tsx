@@ -5,7 +5,7 @@ import { op, ppost } from '../api.ts'
 import { h, t } from '../host.ts'
 import { mergeJobEvent } from '../sections/uekit/gt-batch.ts'
 import { RunReport } from '../sections/uekit/gt-debug/RunReport.tsx'
-import { loadReport, type GtJob } from '../sections/uekit/gt-run/types.ts'
+import { loadRunReport, type GtJob } from '../sections/uekit/gt-run/types.ts'
 import { useExtEvents } from '../sections/uekit/ListCol.tsx'
 import { Badge, type Tone } from '../ui.tsx'
 import { gametestRoute, runSub } from './link.ts'
@@ -18,6 +18,7 @@ const PHASE: Record<RunPhase, { tone: Tone; label: () => string }> = {
   passed: { tone: 'ok', label: () => t('通过') },
   failed: { tone: 'danger', label: () => t('失败') },
   blocked: { tone: 'warn', label: () => t('前置不满足') },
+  aborted: { tone: 'warn', label: () => t('游戏被停止') },
   error: { tone: 'danger', label: () => t('没跑起来') },
   unknown: { tone: 'muted', label: () => t('已结束') },
 }
@@ -51,8 +52,8 @@ export function GtToolCard({ args, output, running, failed, projectId }: ToolCar
         if (off) return
         if (j.runId === runId) return setJob(j)
         // 作业已经是别的运行了：这次早跑完了，读一次报告定通过没有
-        const steps = await loadReport(project, runId, false)
-        if (!off) setTally(tallyOf(steps))
+        const r = await loadRunReport(project, runId, false)
+        if (!off) setTally(tallyOf(r.steps, r.outcome))
       })
       .catch(() => undefined)
     return () => {
@@ -110,7 +111,10 @@ export function GtToolCard({ args, output, running, failed, projectId }: ToolCar
           {total !== undefined && (live || job || tally) && (
             <span className="ue:shrink-0 ue:text-subtle">
               {progress ?? (live ? t('第 {n}/{m} 步', { n: done, m: total }) : t('{n} 步', { n: done || total }))}
-              {!!(job?.failed ?? tally?.failed) && ` · ${t('失败 {n} 步', { n: job?.failed ?? tally?.failed ?? 0 })}`}
+              {/* 游戏被停时那一步是被打断的、不是失败，不报「失败 N 步」 */}
+              {phase !== 'aborted' &&
+                !!(job?.failed ?? tally?.failed) &&
+                ` · ${t('失败 {n} 步', { n: job?.failed ?? tally?.failed ?? 0 })}`}
             </span>
           )}
         </button>

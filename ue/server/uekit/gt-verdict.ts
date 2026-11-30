@@ -14,6 +14,8 @@ export function gtVerdict(r: Record<string, unknown>): McpResult['verified'] {
     return { passed: batch.passed === batch.total, name: `GameTest ${batch.label ?? ''}`.trim() }
   // 编辑器没开时从磁盘读到的是以前的报告（offline），不能当成这次的结论
   if (r.offline === true || r.busy === true || typeof r.succeeded !== 'boolean') return undefined
+  // 游戏被停了（GameTest 2.10.0 的 outcome: aborted）：测试没跑完，不算通过也不算没通过
+  if (r.outcome === 'aborted') return undefined
   const scenario = typeof r.scenario === 'string' ? r.scenario : ''
   if (!scenario) return undefined
   return { passed: r.succeeded, name: `GameTest ${r.name || scenario}` }
@@ -24,6 +26,13 @@ export function gtVerdict(r: Record<string, unknown>): McpResult['verified'] {
  * 甚至在运行时改配置绕过入口（碰杯那次），这里写明该回去补前置
  */
 export function withBlockedHint(r: Record<string, unknown>): Record<string, unknown> {
+  if (r.outcome === 'aborted') {
+    const why = typeof r.abortedReason === 'string' && r.abortedReason ? `（${r.abortedReason}）` : ''
+    return {
+      ...r,
+      next: `游戏中途被停了${why}，测试没跑完，不代表脚本有错。不要改脚本，直接重跑（预备段会自动重开游戏）；是你自己停的 PIE 就等测试结束后再停`,
+    }
+  }
   if (r.outcome !== 'blocked') return r
   const step = typeof r.blockedStep === 'string' ? r.blockedStep : '预备的一步'
   const why = typeof r.blockedReason === 'string' && r.blockedReason ? `（${r.blockedReason}）` : ''

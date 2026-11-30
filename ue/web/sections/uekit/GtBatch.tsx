@@ -33,6 +33,8 @@ export interface GtBatch {
   failed: number
   /** 前置不满足的场景数（GameTest 2.8.0） */
   blocked?: number
+  /** 游戏中途被停的场景数（GameTest 2.10.0） */
+  aborted?: number
   skipped?: number
   items?: GtBatchItem[]
 }
@@ -42,7 +44,8 @@ function ItemIcon({ s }: { s: string }) {
   if (s === 'passed') return <CircleCheck className="ue:h-3.5 ue:w-3.5 ue:shrink-0 ue:text-success" />
   if (s === 'failed' || s === 'error') return <CircleX className="ue:h-3.5 ue:w-3.5 ue:shrink-0 ue:text-danger" />
   // 预备没通过（GameTest 2.8.0）：前置不满足，琥珀色，不算测试失败
-  if (s === 'blocked') return <CircleAlert className="ue:h-3.5 ue:w-3.5 ue:shrink-0 ue:text-warning" />
+  if (s === 'blocked' || s === 'aborted')
+    return <CircleAlert className="ue:h-3.5 ue:w-3.5 ue:shrink-0 ue:text-warning" />
   if (s === 'skipped') return <CircleMinus className="ue:h-3.5 ue:w-3.5 ue:shrink-0 ue:text-subtle" />
   return <CircleDashed className="ue:h-3.5 ue:w-3.5 ue:shrink-0 ue:text-subtle" />
 }
@@ -92,6 +95,9 @@ export function GtBatchBar({
         {batch.failed > 0 && (
           <span className="ue:text-danger ue:tabular-nums">{t('失败 {n}', { n: batch.failed })}</span>
         )}
+        {(batch.aborted ?? 0) > 0 && (
+          <span className="ue:text-warning ue:tabular-nums">{t('游戏被停止 {n}', { n: batch.aborted ?? 0 })}</span>
+        )}
         {(batch.blocked ?? 0) > 0 && (
           <span className="ue:text-warning ue:tabular-nums">{t('前置不满足 {n}', { n: batch.blocked ?? 0 })}</span>
         )}
@@ -128,14 +134,16 @@ export function GtBatchBar({
                   <span
                     className={cn(
                       'ue:min-w-0 ue:truncate',
-                      x.status === 'blocked' ? 'ue:text-warning' : 'ue:text-danger',
+                      x.status === 'blocked' || x.status === 'aborted' ? 'ue:text-warning' : 'ue:text-danger',
                     )}
                   >
                     {x.status === 'blocked'
                       ? t('预备：{m}', { m: x.message })
-                      : x.failedStep
-                        ? t('第 {n} 步：{m}', { n: x.failedStep, m: x.message })
-                        : x.message}
+                      : x.status === 'aborted'
+                        ? t('游戏被停止：{m}', { m: x.message })
+                        : x.failedStep
+                          ? t('第 {n} 步：{m}', { n: x.failedStep, m: x.message })
+                          : x.message}
                   </span>
                 ) : (
                   x.name && <span className="ue:min-w-0 ue:truncate ue:font-mono ue:text-subtle">{x.scenario}</span>

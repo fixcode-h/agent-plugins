@@ -18,10 +18,13 @@ export interface GtJob {
   planned?: number
   failed: number
   steps: GtStep[]
-  /** 结论（GameTest 2.8.0）：blocked = 预备没通过（前置不满足） */
-  outcome?: 'passed' | 'failed' | 'blocked'
+  /** 结论（GameTest 2.8.0）：blocked = 预备没通过（前置不满足）；aborted = 游戏中途被停（2.10.0），都不算测试失败 */
+  outcome?: 'passed' | 'failed' | 'blocked' | 'aborted'
   blockedStep?: string
   blockedReason?: string
+  abortedReason?: string
+  /** 预备段「确保游戏在跑」做了什么（GameTest 2.10.0） */
+  pie?: GtPieInfo
   /** 正在跑哪段、每段的进度（GameTest 2.8.0） */
   phase?: string
   phases?: PhaseCounts['phases']
@@ -55,12 +58,42 @@ export interface GtScenarioFile {
  * 一次运行每一步的结果：gt.report 直接回报告本身（不是 { report }）；超过 12000 字时 UE 把整份写进文件、
  * 只回 file，这时由面板读那份文件。disk：编辑器没连上，由面板从产物目录里的 report.json 读
  */
+/** 预备段「确保游戏在跑」的结果：reused 沿用 / started 开了 / restarted 重开了（why 写原因）/ game 独立游戏进程 */
+export interface GtPieInfo {
+  pie?: 'reused' | 'started' | 'restarted' | 'game' | string
+  why?: string
+  ms?: number
+  map?: string
+}
+
+/** 报告里除了每步记录，卡片和报告页还要的结论字段 */
+export interface GtRunReport {
+  steps: GtStep[]
+  outcome?: GtJob['outcome']
+  abortedReason?: string
+  pie?: GtPieInfo
+}
+
+type ReportJson = Partial<GtRunReport> & { truncated?: boolean; file?: string }
+
+const pick = (r: ReportJson, steps: GtStep[]): GtRunReport => ({
+  steps,
+  ...(r.outcome && { outcome: r.outcome }),
+  ...(r.abortedReason && { abortedReason: r.abortedReason }),
+  ...(r.pie && { pie: r.pie }),
+})
+
+export async function loadRunReport(project: string, runId: string, disk: boolean): Promise<GtRunReport> {
+  const r = await op<ReportJson>(project, 'gt.report', { runId, ...(disk ? { disk: true } : {}) })
+  if (r.steps) return pick(r, r.steps)
+  // 报告太长写成了文件：顶层还留着结论字段，每步记录从文件读
+  if (r.file) {
+    const full = await ppost<ReportJson>(project, 'ext/gt/report', { file: r.file })
+    return pick({ ...full, ...r }, full.steps ?? [])
+  }
+  return pick(r, [])
+}
+
 export async function loadReport(project: string, runId: string, disk: boolean): Promise<GtStep[]> {
-  const r = await op<{ steps?: GtStep[]; truncated?: boolean; file?: string }>(project, 'gt.report', {
-    runId,
-    ...(disk ? { disk: true } : {}),
-  })
-  if (r.steps) return r.steps
-  if (r.file) return (await ppost<{ steps?: GtStep[] }>(project, 'ext/gt/report', { file: r.file })).steps ?? []
-  return []
+  return (await loadRunReport(project, runId, disk)).steps
 }
