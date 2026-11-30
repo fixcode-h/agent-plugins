@@ -3,7 +3,7 @@
  * 跑的是哪个脚本、这次的运行号、现在怎样。不依赖 React，单测直接跑（state.test.ts）
  */
 import type { GtJob } from '../sections/uekit/gt-run/types.ts'
-import { groupPhases, outcomeOf, PHASE_TITLE, type PhaseRecord } from '../sections/uekit/gt-rows/phases.ts'
+import { groupPhases, listedSteps, outcomeOf, PHASE_TITLE, type PhaseRecord } from '../sections/uekit/gt-rows/phases.ts'
 import { t } from '../host.ts'
 
 /** 这次调用跑的是什么：脚本路径、按标签批量、临时步骤 */
@@ -64,7 +64,8 @@ export interface RunTally {
 }
 
 export function tallyOf(steps: PhaseRecord[], outcome?: string): RunTally {
-  const real = steps.filter((s) => !s.block)
+  // 和展开后列出来的行一个口径：循环里同一步跑几轮算一步、失败按最后一轮
+  const real = listedSteps(steps)
   return {
     total: real.length,
     failed: real.filter((s) => s.status === 'failed' && !s.warn).length,
