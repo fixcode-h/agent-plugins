@@ -32,6 +32,8 @@ export type FieldKind =
   | 'map'
   /** UE 键名：键盘、鼠标、手柄的常用键能直接挑 */
   | 'key'
+  /** 几个词一组（顿号、逗号隔开），存成字符串数组 */
+  | 'words'
 
 export interface FieldDef {
   k: string

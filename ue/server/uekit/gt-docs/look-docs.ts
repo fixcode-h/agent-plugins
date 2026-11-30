@@ -2,7 +2,7 @@ import { GT_DOCS } from './bundle.gen.ts'
 import type { GtDocAction, GtDocsBundle, GtDocSection } from './types.ts'
 
 /**
- * ue_gametest look what=docs：查打包进插件的 GameTest 文档（UEKit 的 game-test*.md），按小节返回。
+ * ue_gametest look what=docs：查打包进插件的 GameTest 文档（UEKit 的 game-test*.md 含配方，加上本插件的写测试做法 guide.md），按小节返回。
  * 为什么有它：文档只在 UEKit 仓库，用户 UE 项目里只有 GameTest 源码，Agent 查不到写法就去读 C++（2026-11-30 用户反馈）。
  * 不给 query 回目录；query 是小节 id（目录里的 test#动作、script#4.5）就回那一节；
  * 否则按词打分：动作名完全对上先回动作清单里那一行，再回分数最高的几节全文，其余命中的只列标题。
@@ -79,11 +79,11 @@ export interface LookDocsResult {
 
 export function lookDocs(query?: string, docs: GtDocsBundle = GT_DOCS): LookDocsResult {
   const q = (query ?? '').trim()
-  const base = { version: docs.version, source: 'UEKit docs/game-test*.md（随 UE 插件打包）' }
+  const base = { version: docs.version, source: 'UEKit docs/game-test*.md + 写测试的做法 guide.md（随 UE 插件打包）' }
   if (!q)
     return {
       ...base,
-      hint: '给 query 查写法（动作名、字段名、@events、条件、守护…），或直接给目录里的 id 读那一节',
+      hint: '给 query 查写法（动作名、字段名、@events、条件、守护…），或直接给目录里的 id 读那一节。recipe# 是可直接抄的片段，guide# 是写测试的做法',
       toc: docs.sections.map((s) => `${s.id}  ${s.title}`),
     }
   const byId = docs.sections.find((s) => s.id === q)

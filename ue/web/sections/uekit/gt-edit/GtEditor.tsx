@@ -366,6 +366,7 @@ export function GtEditor({
         aliases,
         at: s.selected.length === 1 ? s.selected[0] : undefined,
         setObject,
+        onCreated: onSaved,
       }}
     >
       <div className="ue:flex ue:min-h-0 ue:flex-1 ue:flex-col">

@@ -13,6 +13,7 @@ import { evidenceOf, GtEvidence } from '../GtEvidence.tsx'
 import { ValueTree } from '../value/ValueTree.tsx'
 import type { StepTry } from './step-try.ts'
 import { stepVars } from './VarsTable.tsx'
+import { payloadViewsOf, viewedKeys } from './views.ts'
 
 /** 回包里单独画的几项，其余的（找到的对象、读到的值……）按值树原样列 */
 const SHOWN = new Set(['invoke', 'vars', 'varsTruncated', 'evidence'])
@@ -52,7 +53,12 @@ export function StepResult({
   const invoke = invokesOf({ payload: res.payload })
   const sv = stepVars(res.payload)
   const ev = res.ok ? undefined : evidenceOf(res.payload)
-  const rest = Object.entries(res.payload ?? {}).filter(([k]) => !SHOWN.has(k))
+  const views = payloadViewsOf(res.payload)
+  // 有专门画法的项（乱点结果……）不再进值树；乱点的 summary 就是消息那句，也不重复列
+  const viewed = viewedKeys()
+  const rest = Object.entries(res.payload ?? {}).filter(
+    ([k]) => !SHOWN.has(k) && !viewed.has(k) && !(k === 'summary' && views.length > 0),
+  )
   const fileUrl = (p: string) => api.url(`/p/${encodeURIComponent(project)}/ext/file?path=${encodeURIComponent(p)}`)
   const Icon = face?.icon
   const last = res.path[res.path.length - 1]
@@ -119,6 +125,9 @@ export function StepResult({
       {res.ok && res.message && invoke.length === 0 && (
         <p className="ue:whitespace-pre-wrap ue:break-words ue:text-footnote ue:text-muted">{res.message}</p>
       )}
+      {views.map(({ key, View }) => (
+        <View key={key} project={project} payload={res.payload ?? {}} at={res.path} />
+      ))}
       {sv && (
         <Block title={sv.truncated ? t('这一步用到的变量（只列了一部分）') : t('这一步用到的变量')}>
           {Object.entries(sv.vars).map(([k, v]) => (

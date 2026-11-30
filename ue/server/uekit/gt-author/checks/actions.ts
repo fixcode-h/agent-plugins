@@ -8,7 +8,8 @@ function hookIssues(s: StepRef, hooks: unknown): Issue[] {
     return [issue(s, 'bad_type', 'hooks 要写成 {before, after, fail}，每组是步骤数组')]
   const out: Issue[] = []
   for (const [k, v] of Object.entries(hooks)) {
-    if (!['before', 'after', 'fail'].includes(k)) out.push(issue(s, 'unknown_field', `hooks 不认识 ${k}（可用：before, after, fail）`))
+    if (!['before', 'after', 'fail'].includes(k))
+      out.push(issue(s, 'unknown_field', `hooks 不认识 ${k}（可用：before, after, fail）`))
     else if (!Array.isArray(v)) out.push(issue(s, 'bad_type', `hooks.${k} 要写成步骤数组`))
     else
       for (const it of v as Record<string, unknown>[])
@@ -49,6 +50,7 @@ const V1 = [
   'net.compare',
   'assert',
   'probe',
+  'explore',
   'stack.push',
   'stack.pop',
   'ability.input',
@@ -115,7 +117,13 @@ export const actions: Check = {
       if (setVar && !has(o, 'value') && !has(o, 'from')) out.push(issue(s, 'param_missing', 'set 要写 value 或 from'))
       if (a === 'api') need('api', '接口名，如 Object.Find、项目.QuestTest.AcceptQuest')
       if (a === 'gm.run' && !isGmRef(o.gm))
-        out.push(issue(s, 'param_missing', 'gm.run 缺 gm：{kind: cpp/lua/console/custom/macro, name}，run 由面板存盘时按 GM 库生成'))
+        out.push(
+          issue(
+            s,
+            'param_missing',
+            'gm.run 缺 gm：{kind: cpp/lua/console/custom/macro, name}，run 由面板存盘时按 GM 库生成',
+          ),
+        )
       if (o.hooks !== undefined) out.push(...hookIssues(s, o.hooks))
       if (a === 'editor.open' && !has(o, 'asset') && !has(o, 'map'))
         out.push(issue(s, 'param_missing', 'editor.open 要写 asset（资源路径）或 map（关卡）'))

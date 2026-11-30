@@ -2,6 +2,7 @@ import { actions } from './actions.ts'
 import { apis } from './apis.ts'
 import { calls } from './calls.ts'
 import { exprs } from './exprs.ts'
+import { fields } from './fields.ts'
 import { ids } from './ids.ts'
 import { lua } from './lua.ts'
 import { luacode } from './luacode.ts'
@@ -22,6 +23,8 @@ const table: { check: Check; panelOnly?: boolean }[] = [
   { check: ids },
   { check: refs },
   { check: actions },
+  // 字段拼错按打包的动作清单查；编辑器开着时 UE 的 gt.validate 自己报 unknown_field
+  { check: fields },
   { check: calls },
   { check: vars },
   { check: exprs },

@@ -67,3 +67,31 @@ test('edit：改法做不了或校验有错时不写', async () => {
   assert.equal(await readFile(file, 'utf8'), before)
   assert.match(String((await gtEdit(op, { scenario: 'nope', edits: [] }, ctx)).error), /不存在/)
 })
+
+test('edit scaffold：新建三段骨架，预备段接公共库的进地图、结束段接回主界面；已有场景不覆盖', async () => {
+  const { ctx } = await project()
+  const scen = await scenarioRoot((ctx as { project: { root: string } }).project.root)
+  const lib = async (rel: string, doc: object) => {
+    await mkdir(path.dirname(path.join(scen, rel)), { recursive: true })
+    await writeFile(path.join(scen, rel), JSON.stringify({ kind: 'gametest-scenario', schemaVersion: 5, ...doc }))
+  }
+  await lib('common/地图/进入主城并等就绪.json', {
+    title: '进主城',
+    params: { map: { note: '地图名' } },
+    steps: [{ action: 'mark', text: 'x' }],
+  })
+  await lib('common/界面/回主界面.json', { title: '回主界面', steps: [{ action: 'mark', text: 'x' }] })
+  const r = await gtEdit(op, { scenario: '背包/使用道具', edits: [{ op: 'scaffold', goal: '测背包使用道具' }] }, ctx)
+  assert.equal(r.saved, '背包/使用道具.json', JSON.stringify(r))
+  const doc = JSON.parse(await readFile(path.join(scen, '背包/使用道具.json'), 'utf8')) as {
+    setup: { do: { script?: string; note?: string }[] }[]
+    steps: { title: string }[]
+    teardown: { script?: string }[]
+  }
+  assert.equal(doc.setup[0].do[0].script, 'common/地图/进入主城并等就绪')
+  assert.deepEqual((doc.setup[0].do[0] as { with?: unknown }).with, { map: '$map' })
+  assert.equal(doc.teardown[0].script, 'common/界面/回主界面')
+  assert.ok(doc.steps.every((s) => s.title.startsWith('待填')))
+  const again = await gtEdit(op, { scenario: '背包/使用道具', edits: [{ op: 'scaffold', goal: 'x' }] }, ctx)
+  assert.match(String(again.error), /已经有了/)
+})

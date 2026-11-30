@@ -7,7 +7,10 @@ import { SearchBox } from '@panel/web/src/components/ui/search-box'
 import { CompareEdit } from '../gt-cond/compare.tsx'
 import { useEditCtx } from '../gt-edit/ctx.ts'
 import { matchWidgets } from '../gt-widget-match.ts'
-import { FieldGroups, itemKey } from './FieldGroups.tsx'
+import type { GmObject } from '../../../../shared/gm/schema.ts'
+import { MemberPane, type MemberTab } from '../../../obj-kit/MemberPane.tsx'
+import type { FnInfo } from '../../../obj-kit/members.ts'
+import type { VarSel } from '../../../obj-kit/VarList.tsx'
 import { useVars, type VarGroup, type VarItem, type VarScope } from './model.ts'
 
 const PLAYERS = ['pawn', 'pc', 'ps', 'gs', 'gi', 'gm', 'hud'] as const
@@ -46,6 +49,51 @@ export function checkOf(scope: VarScope, g: VarGroup, it: VarItem): CondNode {
   return c
 }
 
+/** 范围 → 成员面板看的对象：界面按类（有引用，游戏开着读实例的值），玩家对象、子系统、Lua 模块按来源（gt.vars 列字段和值） */
+function objOf(scope: VarScope): GmObject {
+  if (scope.scope === 'widget') return { name: scope.class, ref: { class: scope.class } } as GmObject
+  if (scope.scope === 'player') return { name: scope.which, src: `@${scope.which}` } as GmObject
+  if (scope.scope === 'subsystem') return { name: scope.name ?? 'sub', src: `@sub.${scope.name ?? ''}` } as GmObject
+  if (scope.scope === 'lua') return { name: scope.module, src: `@luaMod.${scope.module}` } as GmObject
+  return { name: 'object', src: '@object' } as GmObject
+}
+
+/** 成员面板里挑的一行 → gt.vars 里的那一项（拼条件要它的分组：子系统名、C++ / Lua） */
+function findItem(groups: VarGroup[], pred: (g: VarGroup, it: VarItem) => boolean) {
+  for (const g of groups) for (const it of g.items) if (pred(g, it)) return { g, it }
+  return undefined
+}
+
+/** 挑的变量 → 条件：gt.vars 里找得到按 checkOf 拼；界面上游戏实例读出来的（gt.props 的路径已经是 v5 写法）直接用 */
+export function condOfVar(scope: VarScope, groups: VarGroup[], v: VarSel): CondNode | undefined {
+  const name = v.prop.replace(/^@[.#]/, '')
+  const hit = findItem(
+    groups,
+    (g, it) =>
+      it.kind === 'prop' && (v.lua ? g.src === 'lua' && it.name === name : g.src !== 'lua' && it.path === v.prop),
+  )
+  if (hit) return checkOf(scope, hit.g, v.value !== undefined ? { ...hit.it, value: v.value } : hit.it)
+  if (scope.scope !== 'widget') return undefined
+  // obj.set 认的 Lua 字段写法 @.x，条件里 Lua 字段是 @#x
+  const prop = v.lua && v.prop.startsWith('@.') ? `@#${v.prop.slice(2)}` : v.prop
+  const val = v.value
+  const c: CondNode = { obj: { class: scope.class }, prop }
+  if (typeof val === 'boolean') Object.assign(c, { op: 'is', value: val })
+  else if (typeof val === 'number' || typeof val === 'string') Object.assign(c, { op: 'eq', value: val })
+  else Object.assign(c, { op: 'is', value: true })
+  return c
+}
+
+/** 挑的函数 → 条件：只认不带参数的（条件里调函数不传参，带参数的先用对象调用存下返回值再判断） */
+export function condOfFn(scope: VarScope, groups: VarGroup[], f: FnInfo): CondNode | undefined {
+  if (f.params.length) return undefined
+  const hit = findItem(
+    groups,
+    (g, it) => it.kind === 'fn' && it.name === f.name && (g.class ?? g.title) === f.owner && g.src === f.src,
+  )
+  return hit ? checkOf(scope, hit.g, hit.it) : undefined
+}
+
 /**
  * 从代码选变量（定稿 9.5、效果图 4）：左边分类树（界面、游戏对象、子系统、Lua 模块、控制台变量），
  * 右边按 C++ / 蓝图 / Lua 分组的字段表；挑一个字段，下面拼好比较，「用这个」加进条件组。
@@ -60,7 +108,11 @@ export function VarsDialog({ onClose, onPick }: { onClose: () => void; onPick: (
   const [luaMod, setLuaMod] = useState('')
   const [cvar, setCvar] = useState('')
   const [pick, setPick] = useState<{ key: string; cond: CondNode }>()
+  const [tab, setTab] = useState<MemberTab>('props')
+  const [hint, setHint] = useState('')
   const vars = useVars(ctx.project, scope, ctx.live)
+  const groups = vars.data?.groups ?? []
+  const obj = useMemo(() => (scope ? objOf(scope) : undefined), [scope])
   const widgets = useMemo(() => matchWidgets(index.idx, q, 60).rows, [index.idx, q])
 
   const node = (key: string, label: ReactNode, s: VarScope, icon: ReactNode) => {
@@ -72,6 +124,7 @@ export function VarsDialog({ onClose, onPick }: { onClose: () => void; onPick: (
         onClick={() => {
           setScope(s)
           setPick(undefined)
+          setHint('')
         }}
         className={cn(
           'ue:flex ue:h-7 ue:w-full ue:cursor-pointer ue:items-center ue:gap-2 ue:rounded-(--c-row-radius) ue:px-2 ue:text-left ue:text-footnote ue:hover:bg-hover',
@@ -172,15 +225,34 @@ export function VarsDialog({ onClose, onPick }: { onClose: () => void; onPick: (
                   {vars.error || t('编辑器没开：只列得出 Lua 文件里扫到的字段；C++ 和蓝图要编辑器开着按反射读')}
                 </p>
               )}
-              {vars.loading && !vars.data ? (
-                <p className="ue:p-4 ue:text-footnote ue:text-subtle">{t('正在读…')}</p>
-              ) : (
-                <FieldGroups
-                  groups={vars.data?.groups ?? []}
-                  showValue
-                  selected={new Set(pick ? [pick.key] : [])}
-                  onToggle={(g, it) => setPick({ key: itemKey(g, it), cond: checkOf(scope, g, it) })}
+              {obj && (
+                <MemberPane
+                  project={ctx.project}
+                  obj={obj}
+                  live={ctx.live}
+                  scope={scope}
+                  vars={vars}
+                  tab={tab}
+                  onTab={setTab}
+                  tabs={['fns', 'props', 'luaFns', 'luaVars']}
+                  fn={pick?.key.startsWith('fn:') ? pick.key.slice(3) : undefined}
+                  onFn={(f) => {
+                    const cond = condOfFn(scope, groups, f)
+                    setHint(
+                      cond ? '' : t('带参数的函数不能直接当条件：先用对象调用存下返回值（saveAs），再判断这个变量'),
+                    )
+                    setPick(cond ? { key: `fn:${f.name}`, cond } : undefined)
+                  }}
+                  varSel={pick?.key.startsWith('var:') ? pick.key.slice(4) : undefined}
+                  onVar={(v) => {
+                    const cond = condOfVar(scope, groups, v)
+                    setHint(cond ? '' : t('这个字段拼不成条件：换一个，或直接在条件里写路径'))
+                    setPick(cond ? { key: `var:${v.prop}`, cond } : undefined)
+                  }}
                 />
+              )}
+              {hint && (
+                <p className="ue:border-t ue:border-line ue:px-3 ue:py-1.5 ue:text-caption ue:text-warning">{hint}</p>
               )}
             </>
           )}

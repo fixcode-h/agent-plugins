@@ -11,6 +11,7 @@ import {
   Move,
   Play,
   ScrollText,
+  Shuffle,
   Square,
   Terminal,
   Type,
@@ -57,6 +58,8 @@ export function actionIcon(a?: string): LucideIcon {
       return ScrollText
     case 'move':
       return Footprints
+    case 'explore':
+      return Shuffle
     case 'editor.open':
     case 'editor.select':
     case 'editor.prop':
