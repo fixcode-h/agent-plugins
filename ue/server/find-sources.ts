@@ -2,8 +2,8 @@ import type { ExternalFindSource, FindHit, FindRequest } from '../../sdk/server.
 
 /**
  * UE 项目找代码的路（面板插件接口 21 的 findSources，面板 ADR 0081 能力路由）：
- * C++ 走 VS 里 UEToVS 的符号索引，Lua 走 IDEA 里 EmmyLua 的 lua_code。这里只描述工具名、参数和结果怎么读，
- * 服务开没开、IDE 的 projectPath、仅路由器、建索引时等待都由面板处理，Agent 只调面板的 find、看不到这些工具。
+ * C++ 走 VS 里 UEToVS 的符号索引，Lua 走 IDEA 里 EmmyLua 插件自带 MCP 服务（条目名 emmylua）的 lua_code。这里只描述工具名、参数和结果怎么读，
+ * 服务开没开、项目选哪个、建索引时等待都由面板和 EmmyLua 处理，Agent 只调面板的 find、看不到这些工具。
  * 分页由面板做（几条路合并后才分页）：这里要 offset + limit 条、从头开始
  */
 
