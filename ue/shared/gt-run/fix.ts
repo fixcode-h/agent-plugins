@@ -8,7 +8,7 @@ import type { EditOp } from '../gt-script/edit-ops.ts'
  */
 
 /** 失败类别：和 GameTest 的 FGameTestTriageRegistry 登记的名字一致 */
-export const FAIL_CATEGORIES = ['env', 'crash', 'script', 'locate', 'value', 'timeout'] as const
+export const FAIL_CATEGORIES = ['env', 'crash', 'script', 'locate', 'missed_transient', 'value', 'timeout'] as const
 export type FailCategory = (typeof FAIL_CATEGORIES)[number]
 
 export interface TriageCandidate {

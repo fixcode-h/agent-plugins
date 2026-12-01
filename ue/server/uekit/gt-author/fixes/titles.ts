@@ -43,7 +43,10 @@ const TITLE: Record<string, (o: Obj) => string> = {
   luafn: (o) => `调 ${s(o.fn) || '函数'}`,
   lua: () => '执行 Lua',
   move: () => '移动角色',
-  'events.watch': () => '开始盯事件',
+  'events.watch': (o) => `开始录事件 ${s(o.as)}`.trim(),
+  'events.wait': (o) =>
+    `等 ${Array.isArray(o.name) ? (o.name as unknown[]).map(String).join('/') : s(o.name) || (o.seq ? '一串事件' : '事件')}`,
+  'events.expect': (o) => `检查 ${s(o.watch) || '录像带'} 里的事件`,
   screenshot: () => '截图',
   group: () => '一组步骤',
   if: () => '按条件分支',

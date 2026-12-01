@@ -164,7 +164,7 @@ export const BpEventNode = memo(function BpEventNode({ data }: Props) {
     const count = gid ? (run.guards[gid] ?? 0) : 0
     const sel = n.guardPath ? selected === `guard:${n.guardPath.join('.')}` : false
     const lines = [
-      ...condLines(g.when).map((l, i) => (i === 0 ? { ...l, text: t('当 {w}', { w: l.text }) } : l)),
+      ...condLines(g.on ?? g.when).map((l, i) => (i === 0 ? { ...l, text: t('当 {w}', { w: l.text }) } : l)),
       ...(n.global ? [{ text: t('运行设置里改') }] : []),
     ]
     return (

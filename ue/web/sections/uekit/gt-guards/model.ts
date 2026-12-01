@@ -64,20 +64,23 @@ export function removeGuard<T extends { guards?: GtGuard[] }>(doc: T, i: number)
   return (list.length ? { ...rest, guards: list } : rest) as T
 }
 
+/**
+ * 守护各项的默认值（协议第 5 节）。按事件触发的（on，GameTest 2.15.0）默认 max 0（不限）、cooldownMs 0、
+ * unlessStepTargets false：每条事件只触发一次，再限次数、等间隔反而会漏掉
+ */
+export function guardDefaults(g: GtGuard): Record<string, unknown> {
+  const base = { check: 'both', after: 'retry', onFail: 'stop', disabled: false }
+  return g.on !== undefined
+    ? { ...base, max: 0, cooldownMs: 0, unlessStepTargets: false }
+    : { ...base, max: 20, cooldownMs: 1000, unlessStepTargets: true }
+}
+
 /** 存盘前：去掉没写条件也没写动作的空条；默认值不写进文件 */
 export function tidyGuards(list: GtGuard[]): GtGuard[] {
-  const DEFAULTS: Record<string, unknown> = {
-    check: 'both',
-    after: 'retry',
-    max: 20,
-    cooldownMs: 1000,
-    unlessStepTargets: true,
-    onFail: 'stop',
-    disabled: false,
-  }
   return list
-    .filter((g) => g.when !== undefined || (g.do ?? []).length)
+    .filter((g) => g.when !== undefined || g.on !== undefined || (g.do ?? []).length)
     .map((g) => {
+      const DEFAULTS = guardDefaults(g)
       const out: GtGuard = {}
       for (const [k, v] of Object.entries(g)) if (v !== undefined && v !== '' && DEFAULTS[k] !== v) out[k] = v
       return out

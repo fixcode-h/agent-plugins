@@ -89,6 +89,15 @@ export interface GtEnvEvent {
   note?: string
 }
 
+/** 一卷事件录像带的摘要（GameTest 2.15.0 报告的 events.<名字>）：整卷在 file（相对项目根的 .jsonl，一行一条） */
+export interface GtEventTape {
+  count?: number
+  /** 超过 keep 被挤掉的最早几条 */
+  dropped?: number
+  contract?: string
+  file?: string
+}
+
 /** 报告里除了每步记录，卡片和报告页还要的结论字段 */
 export interface GtRunReport {
   steps: GtStep[]
@@ -108,6 +117,8 @@ export interface GtRunReport {
   timeScale?: number
   /** 运行配置 uiLint 打开时：每个界面出现时检查的汇总 */
   uiLint?: Record<string, unknown>
+  /** 事件录像带（GameTest 2.15.0）：录像带名 → 摘要 */
+  events?: Record<string, GtEventTape>
 }
 
 type ReportJson = Partial<GtRunReport> & { truncated?: boolean; file?: string }
@@ -123,6 +134,7 @@ const pick = (r: ReportJson, steps: GtStep[]): GtRunReport => ({
   ...(typeof r.seed === 'number' && { seed: r.seed, seedFixed: r.seedFixed === true }),
   ...(typeof r.timeScale === 'number' && r.timeScale !== 1 && { timeScale: r.timeScale }),
   ...(r.uiLint && typeof r.uiLint === 'object' && { uiLint: r.uiLint }),
+  ...(r.events && typeof r.events === 'object' && Object.keys(r.events).length && { events: r.events }),
 })
 
 export async function loadRunReport(project: string, runId: string, disk: boolean): Promise<GtRunReport> {

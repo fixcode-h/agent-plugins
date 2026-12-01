@@ -3,9 +3,10 @@ import { useEffect, useRef, useState } from 'react'
 import type { GtPath, GtScript } from '../../../../shared/gt-script/index.ts'
 import { h, t } from '../../../host.ts'
 import { ErrorText } from '../../../ui.tsx'
-import { loadRunReport, type GtEnvEvent, type GtPieInfo, type GtRunReport } from '../gt-run/types.ts'
+import { loadRunReport, type GtEnvEvent, type GtEventTape, type GtPieInfo, type GtRunReport } from '../gt-run/types.ts'
 import { RunChecksLine, type RunChecks } from '../gt-checks/RunChecksLine.tsx'
 import { EnvTimeline } from './EnvTimeline.tsx'
+import { EventTapes } from './EventTapes.tsx'
 import { ms, type GtStep as ReportStep } from '../gt-run/step-parts.tsx'
 import { groupPhases, listedSteps, outcomeOf, PHASE_TITLE, type PhaseGroup, type PhaseKey } from '../gt-rows/phases.ts'
 import { ancestorsOf, failedLeaves } from '../gt-rows/tree-view.ts'
@@ -61,6 +62,7 @@ export function RunReport({
     pie?: GtPieInfo
     env?: GtEnvEvent[]
     checks?: RunChecks
+    events?: Record<string, GtEventTape>
   }>({})
   const [error, setError] = useState('')
   const [onlyBad, setOnlyBad] = useState(false)
@@ -89,6 +91,7 @@ export function RunReport({
           pie: r.pie,
           env: r.environment,
           checks: checksOf(r),
+          events: r.events,
         })
       })
       .catch((e: Error) => !off && setError(e.message))
@@ -230,6 +233,7 @@ export function RunReport({
           )}
         </div>
       )}
+      {meta.events && <EventTapes project={project} tapes={meta.events} stepName={stepName} />}
       {groups.map((g) => (
         <ReportPhase
           key={g.phase}

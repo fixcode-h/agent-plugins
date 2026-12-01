@@ -1,5 +1,8 @@
 import {
   Activity,
+  CircleDot,
+  ListChecks,
+  Radio,
   AppWindow,
   Gauge,
   Image as ImageIcon,
@@ -57,6 +60,12 @@ export function actionIcon(a?: string): LucideIcon {
       return Activity
     case 'perf.check':
       return Gauge
+    case 'events.watch':
+      return Radio
+    case 'events.wait':
+      return CircleDot
+    case 'events.expect':
+      return ListChecks
     case 'ui.lint':
       return ScanSearch
     case 'pie.start':
