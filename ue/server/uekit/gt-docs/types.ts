@@ -4,7 +4,7 @@ export interface GtDocAction {
   params: string[]
   target?: boolean
   editorOnly?: boolean
-  /** 看得见的动作（GameTest 2.15.0）：步间隔只停在这些动作后面 */
+  /** 看得见的动作（GameTest 2.15.0）：步间隔只停在它们后面，逻辑步骤之后不停 */
   visible?: boolean
   module: string
   summary: string

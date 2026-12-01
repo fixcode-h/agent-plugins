@@ -14,6 +14,8 @@ import {
   User,
   Cpu,
   CodeXml,
+  RefreshCw,
+  TriangleAlert,
 } from 'lucide-react'
 import { useState, type MouseEvent } from 'react'
 import type { GmObject } from '../../../../shared/gm/schema.ts'
@@ -58,6 +60,8 @@ export function ObjList({
   onRenameFolder,
   onDeleteFolder,
   onMove,
+  onRecheck,
+  canRecheck,
   isFav,
   onFav,
 }: {
@@ -81,6 +85,9 @@ export function ObjList({
   onNewFolder: (parent: string) => void
   onRenameFolder: (path: string) => void
   onDeleteFolder: (path: string, objects: GmObject[]) => void
+  /** 重新核对 Lua 对象（存的时候当场核对过一次，O7） */
+  onRecheck: (o: GmObject) => void
+  canRecheck: (o: GmObject) => boolean
   onMove: (src: DragSrc<GmObject>, toDir: string) => void
   isFav: (name: string) => boolean
   onFav: (name: string) => void
@@ -130,6 +137,12 @@ export function ObjList({
       { label: t('读取…'), icon: ScanSearch, onClick: () => onCall(o.name, 'get') },
       'sep',
       o.ref && { label: t('改匹配规则…'), icon: Crosshair, onClick: () => onEdit(o) },
+      canRecheck(o) && {
+        label: t('重新核对'),
+        icon: RefreshCw,
+        hint: o.warn ? t('标黄了') : undefined,
+        onClick: () => onRecheck(o),
+      },
       { label: t('重命名'), icon: Pencil, onClick: () => onRename(o) },
       { label: t('复制'), icon: Copy, onClick: () => onCopy(o) },
       { label: t('移到文件夹…'), icon: FolderInput, onClick: () => onMoveTo(o) },
@@ -179,11 +192,22 @@ export function ObjList({
           onFolderClick={setActiveFolder}
           leafIcon={(o) => ({
             icon: iconOf(o),
-            tone: o.src?.startsWith('@luaMod.') || o.ref?.class.startsWith('lua:') ? 'ue:text-muted' : 'ue:text-accent',
+            tone:
+              o.warn && !hits[o.name]?.count
+                ? 'ue:text-warning'
+                : o.src?.startsWith('@luaMod.') || o.ref?.class.startsWith('lua:')
+                  ? 'ue:text-muted'
+                  : 'ue:text-accent',
           })}
           leafRight={(o) => (
             <>
               {o.by === 'agent' && <AgentBadge />}
+              {/* 存的时候核对没找到（O7）：此刻命中了就不再标 */}
+              {o.warn && !hits[o.name]?.count && (
+                <span title={o.warn} className="ue:inline-flex ue:shrink-0 ue:text-warning">
+                  <TriangleAlert className="ue:h-3.5 ue:w-3.5" aria-label={o.warn} />
+                </span>
+              )}
               {o.ref && live ? <HitBadge n={hits[o.name]?.count} error={hits[o.name]?.error} /> : null}
             </>
           )}

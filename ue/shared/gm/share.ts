@@ -41,7 +41,8 @@ export function shareMacro(g: GmStore, id: string, extra?: Mod[]) {
   return pack({ macros: [m], custom, modules: modsFor(g, custom, extra) })
 }
 
-export const shareObject = (o: GmObject) => pack({ objects: [o] })
+/** 分享出去不带本机核对的黄标（warn 是存的时候在这台机器上核对的结果） */
+export const shareObject = ({ warn: _w, ...o }: GmObject) => pack({ objects: [o as GmObject] })
 
 /** 模块：带里面的自定义 GM（扫描出来的 GM 在别人项目里不一定有，只带模块名） */
 export function shareModule(g: GmStore, m: Mod) {

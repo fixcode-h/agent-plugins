@@ -77,7 +77,15 @@ export interface GtRef {
 }
 
 /** 引用的三种写法：objects 里的名字、内联、`$var` */
-export type GtRefLike = string | GtRef
+/**
+ * 按路径取 Lua 对象（GameTest 2.15.0）：`{lua: "@luaG.M.Cur:GetSubModule('X')"}`，不写 @ 开头时按 `@luaG.` 补。
+ * Lua 框架自己 new 的对象按类找不到时用，每次现取，和 `$变量` 一样当直接给的对象
+ */
+export interface GtLuaRef {
+  lua: string
+}
+
+export type GtRefLike = string | GtRef | GtLuaRef
 
 /** 动作落点（协议第 2 节） */
 export interface GtTarget {

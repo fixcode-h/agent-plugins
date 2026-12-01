@@ -3,6 +3,7 @@ import { show } from '../../../api.ts'
 import { t } from '../../../host.ts'
 import { ambiguousOf, humanStep } from '../gt-steps.ts'
 import type { RowPlace } from '../gt-rows/rows.ts'
+import type { GtStepTiming } from '../gt-debug/StepTiming.tsx'
 
 // 运行结果里一步的类型和几个小部件（状态图标、耗时、核对标记、一行摘要）。
 // 原来放在列表时代的步骤详情 GtStepDetail.tsx 里，那块界面删了（分析文档 B9），用到的类型和小工具挪到这里
@@ -25,6 +26,8 @@ export interface GtStep {
   durationMs?: number
   /** 这一步被打断的时间（GameTest 2.9.0：断点、长加载、模态框，一帧超过 2 秒的部分），不算进 durationMs 和超时 */
   pausedMs?: number
+  /** 时间拆分（GameTest 2.15.0）：起步前的步间隔、UI 间隔，执行里的稳住和真正执行；为 0 的项不写 */
+  timing?: GtStepTiming
   /** 运行配置里的前置步骤（GameTest 1.2.5）：index 是它在前置步骤里的序号，不对应场景的步骤 */
   setup?: boolean
   /** GameTest 1.9.0 起：步骤路径（steps.1.do.0），块里的步骤 index 只是所在槽里的序号，按它对行 */

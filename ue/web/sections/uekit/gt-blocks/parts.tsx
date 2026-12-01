@@ -138,7 +138,16 @@ export function NoteField({
  * 执行（失败了怎么办、选了重试才出次数、总时限）、跳过（停用、已达成就跳过 + 条件）、判定（报错算失败）。
  * 名称和说明单独放在检查器最上面（NoteField）
  */
-export function CommonFields({ step, onChange }: { step: GtStep; onChange: (s: GtStep) => void }) {
+export function CommonFields({
+  step,
+  onChange,
+  gtVersion,
+}: {
+  step: GtStep
+  onChange: (s: GtStep) => void
+  /** 编辑器里 GameTest 的版本：块上的时间缩放 2.15.0 起才认，旧版填了会报不认识的字段 */
+  gtVersion?: string
+}) {
   const { ui } = h()
   const [skip, setSkip] = useState(!!step.skipIf)
   const onFail = typeof step.onFail === 'string' ? step.onFail : 'stop'
@@ -183,6 +192,7 @@ export function CommonFields({ step, onChange }: { step: GtStep; onChange: (s: G
             <span className="ue:text-footnote ue:text-subtle">{t('毫秒（0 = 不限）')}</span>
           </div>
         </Row>
+        {isBlock(step) && <TimeScaleRow step={step} onChange={onChange} gtVersion={gtVersion} />}
       </FieldGroup>
       <FieldGroup title={t('跳过')}>
         <SwitchRow
@@ -216,5 +226,50 @@ export function CommonFields({ step, onChange }: { step: GtStep; onChange: (s: G
         </div>
       )}
     </div>
+  )
+}
+
+/** 块上的时间缩放 2.15.0 起才认 */
+const TIME_SCALE_MIN_VERSION = '2.15.0'
+
+/**
+ * 块上的「时间缩放」（GameTest 2.15.0 的 timeScale，设计稿 O4）：进块把游戏时间设成这个倍数、出块恢复。
+ * 等短窗口时放慢、等冷却时加快，替代不可靠的 console slomo。只有块能写，叶子要单独放慢就用分组包起来
+ */
+function TimeScaleRow({
+  step,
+  onChange,
+  gtVersion,
+}: {
+  step: GtStep
+  onChange: (s: GtStep) => void
+  gtVersion?: string
+}) {
+  const v = step.timeScale
+  const bad = typeof v === 'number' && (v < 0.1 || v > 20)
+  const old = !!gtVersion && v !== undefined && !satisfies(gtVersion.replace(/-.*$/, ''), `>=${TIME_SCALE_MIN_VERSION}`)
+  return (
+    <Row
+      label={t('时间缩放')}
+      hint={t(
+        '进这一块时把游戏时间设成这个倍数，出块恢复：0.5 = 慢一半（看清很短的状态），2 = 快一倍（等冷却）。不填 = 不改',
+      )}
+    >
+      <div className="ue:flex ue:w-full ue:flex-col ue:gap-1">
+        <div className="ue:flex ue:items-center ue:gap-2">
+          <NumberField step={step} k="timeScale" onChange={onChange} placeholder="1" />
+          <span className="ue:text-footnote ue:text-subtle">{t('倍（0.1–20）')}</span>
+        </div>
+        {bad && <span className="ue:text-caption ue:text-danger">{t('要在 0.1 到 20 之间')}</span>}
+        {old && (
+          <span className="ue:text-caption ue:text-warning">
+            {t('GameTest {v} 起才认时间缩放，现在是 {cur}：先在「UE 插件」里升级', {
+              v: TIME_SCALE_MIN_VERSION,
+              cur: gtVersion,
+            })}
+          </span>
+        )}
+      </div>
+    </Row>
   )
 }

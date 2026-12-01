@@ -6,7 +6,7 @@ import type { GtScript } from '../types.ts'
 import { refSites, renameObject, unusedObjects, usesOf } from './collect.ts'
 import { describeCheck, describeRef, describeTarget } from './describe.ts'
 import { childOfPath, formatPropPath, oldPathHint, parsePropPath, rebasePath } from './path.ts'
-import { classKey, findRefCycle, inWords, luaClassOf, refForm, shortClass, toTarget } from './ref.ts'
+import { classKey, findRefCycle, inWords, luaClassOf, luaRefSource, refForm, shortClass, toTarget } from './ref.ts'
 import { validateRefs, validateSettingsRefs } from './validate.ts'
 
 test('三种写法和 target', () => {
@@ -280,4 +280,30 @@ test('Lua 字段后面调函数、接运行状态报 path_syntax', () => {
     .filter((x) => x.code.startsWith('path_'))
     .map((x) => x.code)
   assert.deepEqual(codes, ['path_syntax', 'path_syntax'])
+})
+
+test('按路径取 Lua 对象 {lua}：写法、描述、校验（GameTest 2.15.0）', () => {
+  const sub = { lua: "@luaG._SP.ModuleManager.CurrentModule:GetSubModule('ClinkGlasses')" }
+  assert.equal(refForm(sub), 'lua')
+  // 有 class 的仍是内联写法
+  assert.equal(refForm({ class: 'lua:M', lua: 'x' }), 'inline')
+  assert.equal(luaRefSource({ lua: '_SP.M' }), '@luaG._SP.M')
+  assert.equal(luaRefSource({ lua: '@luaMod.a.b' }), '@luaMod.a.b')
+  assert.equal(describeRef({ lua: '@luaG._SP.M' }), 'Lua _SP.M')
+  const codes = (doc: GtScript) => validateRefs(doc).map((x) => `${x.code}@${x.at.join('.')}`)
+  const doc: GtScript = {
+    schemaVersion: 5,
+    objects: {
+      sub: sub as never,
+      pawn: '@pawn' as never,
+      mod: '@luaMod.UI.Shop' as never,
+      extra: { lua: '_SP.M', ident: [] } as never,
+      wrongRoot: { lua: '@pawn.Foo' } as never,
+    },
+    steps: [
+      { id: 's1', action: 'obj.find', obj: { lua: '_SP.M' } as never, saveAs: 'm' },
+      { id: 's2', action: 'obj.call', obj: 'sub', function: 'Debug_GetState' },
+    ],
+  }
+  assert.deepEqual(codes(doc).sort(), ['bad_type@objects.wrongRoot.lua', 'unknown_field@objects.extra.ident'])
 })
