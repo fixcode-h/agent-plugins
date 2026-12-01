@@ -37,7 +37,10 @@ export function TableTree({
   isFav,
   onFav,
   onReveal,
+  fullPath = (p) => p,
 }: {
+  /** 表格路径对应的本机完整路径：右键「复制完整路径」用 */
+  fullPath?: (path: string) => string
   /** 收藏：右键文件「收藏 / 取消收藏」 */
   isFav?: (path: string) => boolean
   onFav?: (path: string) => void
@@ -135,8 +138,11 @@ export function TableTree({
               {isFav?.(menuAt.path) ? t('取消收藏') : t('收藏')}
             </ContextMenuItem>
           )}
+          <ContextMenuItem onSelect={() => void copyText(fullPath(menuAt.path), { done: t('已复制路径') })}>
+            {t('复制完整路径')}
+          </ContextMenuItem>
           <ContextMenuItem onSelect={() => void copyText(menuAt.path, { done: t('已复制路径') })}>
-            {t('复制路径')}
+            {t('复制相对路径')}
           </ContextMenuItem>
           {onReveal && (
             <ContextMenuItem onSelect={() => onReveal(menuAt.path)}>{t('在文件管理器中显示')}</ContextMenuItem>

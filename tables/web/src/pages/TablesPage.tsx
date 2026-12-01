@@ -9,6 +9,7 @@ import { NewTableDialog } from '@/components/tables/NewTableDialog'
 import { rememberTablesProject, TABLES_SECTION, tablesRoute, useTablesEntry, useTablesProjects } from '@/lib/tables-nav'
 import { toast, toastError } from '@/lib/toast'
 import { parseRef } from '@shared/table-struct'
+import { joinPath } from '@shared/doc-root'
 import { findRefTarget } from '@shared/table-refs'
 import { ListPane } from '@/components/layout/ListPane'
 import { IconButton } from '@/components/ui/icon-button'
@@ -81,6 +82,7 @@ export function TablesPage({ path, active = true, project }: { path: string; act
       pinned={!!project}
       exports={tablesOf(projects.find((p) => p.id === projectId))?.exports ?? []}
       readOnlyProject={!!tablesOf(projects.find((p) => p.id === projectId))?.readOnly}
+      projectDir={projects.find((p) => p.id === projectId)?.path ?? ''}
       want={want}
       onOpened={() => go(tablesRoute(projectId))}
       onProject={(id) => go(tablesRoute(id))}
@@ -99,9 +101,12 @@ function Workbench({
   onSettings,
   exports,
   readOnlyProject,
+  projectDir,
   want,
   onOpened,
 }: {
+  /** 项目目录（本机绝对路径）：右键「复制完整路径」拼在表格的相对路径前面 */
+  projectDir: string
   /** 地址带来的要打开的文件（<文件>#<工作表>），空串没有 */
   want: string
   /** 打开了 want：地址换回只有项目的，下次从弹窗再点同一个文件也能再跳过来 */
@@ -357,6 +362,9 @@ function Workbench({
   const [curRun, setCurRun] = useState(0)
   const [outOpen, setOutOpen] = useState(true)
   const runSeq = useRef(0)
+  // 右键「在文件管理器中显示」「复制完整路径」：表格路径相对项目目录（项目外的表格目录本来就是绝对路径，joinPath 原样用）
+  const reveal = (p: string) => void tablesApi.reveal(projectId, p).catch(toastError)
+  const fullPath = (p: string) => (projectDir ? joinPath(projectDir, p) : p)
   const runExport = (index: number, paths: string[], dirtyNow?: number) => {
     const script = exports[index]
     if (!script) return
@@ -488,7 +496,8 @@ function Workbench({
               onExport={runExport}
               isFav={marks.isFav}
               onFav={marks.toggleFav}
-              onReveal={(p) => void tablesApi.reveal(projectId, p).catch(toastError)}
+              onReveal={reveal}
+              fullPath={fullPath}
             />
           </>
         ) : mode === 'check' ? (
@@ -524,6 +533,8 @@ function Workbench({
             onClose={(p) => close(p)}
             onCloseMany={closeMany}
             onReorder={setTabs}
+            onReveal={reveal}
+            fullPath={fullPath}
             onLocate={(p) => {
               setMode('name')
               setQuery('')
