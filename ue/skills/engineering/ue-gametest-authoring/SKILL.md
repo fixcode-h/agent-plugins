@@ -1,10 +1,12 @@
 ---
 name: ue-gametest-authoring
-description: 给 UE 功能写、校验、跑和维护 GameTest 回放测试（v5 脚本：对象引用 + 部件、对象判断、块、表达式、守护、执行 GM、对象调用、节点内 Lua 和函数库）。验证刚改的玩法或界面、复现用户说的操作、把录制整理成带循环和分支的流程、补回归测试时使用；不用等用户录制，从项目代码直接写。
+description: 给 UE 功能写、校验、跑和维护 GameTest 回放测试（v5 脚本：对象引用 + 部件、对象判断、块、表达式、守护、执行 GM、对象调用、节点内 Lua 和函数库）。新写脚本、改已有脚本、复现用户说的操作、把录制整理成带循环和分支的流程、补回归测试时使用；不用等用户录制，从项目代码直接写。只是验证改动、已经有覆盖这块的回归脚本时先用 ue-gametest-verify 跑现成的。
 user-invocable: true
 ---
 
 # 写 GameTest 测试
+
+**只是验证改动**：先 `look what=covers changed=[改过的文件]` 找现成的回归脚本跑（技能 `ue-gametest-verify`），有就不新写。
 
 GameTest 是项目 `Plugins/` 里的 UEKit 扩展，在 PIE 或游戏进程里按 JSON 脚本操作界面、调函数、检查状态。脚本放在场景根（`look what=status` 的 `scenarioRoot`），格式是 **v5**（`schemaVersion: 5`）。这里只放核心流程和硬规则，**细节按需查**：
 
@@ -36,14 +38,25 @@ GameTest 是项目 `Plugins/` 里的 UEKit 扩展，在 PIE 或游戏进程里�
 4. **写**：
    - **新场景先出骨架**：`action=edit scenario=<模块>/<名字> edits=[{"op": "scaffold", "goal": "测背包使用道具"}]`，按三段生成：预备段接公共库里「进地图并等就绪」、结束段接「回主界面」（认不出时留待填的 mark，`setup` / `teardown` 可直接给库脚本路径），开始段留「待填」。再把待填的换成真实步骤。
    - **改已有场景用 `edit` 按步骤 `id` 改**：`insert`（`after` / `before` / `section`）、`set`（`fields`，值写 `null` 删字段）、`replace`、`remove`、`move`、`doc`（改 `objects`、`vars`、`params` 这些顶层字段）。改完自动校验，有错整份不写；不要为了改一两步把整份 JSON 重写一遍。
-   - 每一步写 `title`（很短的一句中文说做什么）和 `note`（为什么这样做、判断的依据）。写之前先查对应的 `recipe#`，按 `guide#写紧凑：一个意图一个节点` 写。
+   - 每一步写 `title`（很短的一句中文说做什么）和 `note`（为什么这样做、判断的依据，一两句）。写之前先查对应的 `recipe#`，按下面「写简洁」和 `guide#写紧凑：一个意图一个节点` 写。
 5. **打快照点**：跑之前在被测链路的关键函数上加 Lua 快照点或 C++ 日志断点（`guide#用日志和快照点分析代码`）。
 6. **校验**：`action=validate scenario=…`（或 `script=` 整份 JSON）。错误按步骤 `id` 和错误码返回。**能机械改的错**（旧路径写法、字段名或 `$变量` 拼错、`obj` 平铺在步骤上、没写 `title`）回包里有 `fix.edits`，直接交给 `edit` 套上，或 `validate fix=true` 一次改好（回 `fixed` 列出改了什么，带 `review` 的再看一眼）。`style_*` 警告是写法建议，照提示改；确实不该改的在交付时写明理由。`offline: true` 说明编辑器没开、只查了结构，开着编辑器再校验一次。
 7. **跑**：`action=run scenario=…`（可带 `params`），`job` 等进度（工具里等到有变化才返回，不用自己反复调），`report` 取报告。只跑一部分：`from` / `to`（`to=setup` 只跑预备）/ `through`。拿不准引用命中几个：`action=resolve refs=[{"ref": "shop"}]`。**交结果前自己再跑两遍**：`scenarios=[...]` 批量连着跑一次；再让上一份停在中途后紧接着跑下一份——两次都过才算过（`guide#收尾段，能连着重复跑`）。
 8. **分析和改**：先对照快照点记录和日志，写出代码实际走了哪条路（通过了也要写）。再读失败步骤的 `payload.evidence`、`payload.cond`、`payload.ref`，有 `fix` 候选先看它。判断是**功能 bug** 还是**脚本写错**（`guide#失败了怎么判断`）：功能 bug 告诉用户、按要求改代码；脚本问题改脚本再跑。`outcome: "blocked"` 是前置不满足、测试没开始：回去补前置再跑，不改开始段。
-9. **进回归**：通过后放进 `regression/<模块>/`，`tags` 写模块名、`regression` 和 `agent`。交付时说清：脚本路径、验证了什么、跑了几次、结果。
+9. **进回归**：通过后放进 `regression/<模块>/`，`tags` 写模块名、`regression` 和 `agent`，顶层写 `covers`（这份脚本覆盖的代码和配置，相对项目根的路径通配，如 `["**/Clink/**", "Source/Game/Clink*.cpp"]`）：以后改到这些文件，面板会提示跑这份脚本。交付时说清：脚本路径、验证了什么、跑了几次、结果。
 
 **不要**让用户去录制、去点界面；能从代码写就自己写。
+
+## 写简洁
+
+脚本是给人看、给下一个 Agent 接着用的，越短越好维护。`validate` 的 `style_*` 警告会指出下面这些：
+
+1. **等一个值用 `wait until=cond`**：`{"action": "wait", "until": "cond", "cond": {"obj": "cg", "prop": "@#State", "equals": 2}, "timeoutMs": 10000}`（`cg` 是 `objects` 里的 `{"lua": "@luaG.…"}`）。不写「`loop` + Lua 节点读值 + 存变量」的轮询（`style_loop_poll`）：loop 没写 `gapMs` 时每帧一轮，`max` 是轮数不是时间，180 轮可能只撑几秒。
+2. **Lua 节点不超过 10 行**（`style_lua_long`）：取对象写进 `objects`（`{"lua": "路径"}`），读值写进条件，调函数用 `obj.call`；剩下确实要写的放函数库（`luafn`），节点里只调它。不在 Lua 里存全局变量（`_G.xxx`）在步骤间传值，用 `saveAs` / `vars`。
+3. **准备状态先用 GM**：项目已有的 GM（`gm.run`）能做到的不写 Lua。
+4. **note 一两句**（`style_note_long`，超过 120 字报）：只写这一步为什么这样做；实测经过、版本差异、踩坑写进提交说明或场景根 README。
+5. **重复的准备提进公共库**（`common/`）或 `setup`，不在每份脚本里复制。
+6. **回归脚本写 `covers`**（`style_no_covers`）。
 
 ## 准备状态的顺序
 

@@ -123,12 +123,13 @@ test('和同目录脚本开头重复、长脚本不分段', async () => {
   const tail = Array.from({ length: 13 }, (_, i) => ({ id: `t${i}`, action: 'key', key: 'E' }))
   // id、title、note 不同也算同一步
   const mine = prep.map((s) => ({ ...s, id: `${s.id}x`, title: '准备' }))
-  const doc = { kind: 'gametest-scenario', schemaVersion: 5, steps: [...mine, ...tail] }
+  const doc = { kind: 'gametest-scenario', schemaVersion: 5, covers: ['**/cg/**'], steps: [...mine, ...tail] }
   assert.deepEqual(await warn(scen, doc, 'regression/cg/正常.json'), ['style_dup_prefix', 'style_flat_long'])
   // 准备段提成子脚本后两条都不报
   const tidy = {
     kind: 'gametest-scenario',
     schemaVersion: 5,
+    covers: ['**/cg/**'],
     steps: [{ id: 'c1', action: 'call', script: 'common/进玩法' }, ...tail],
   }
   assert.deepEqual(await warn(scen, tidy, 'regression/cg/正常.json'), [])
@@ -156,6 +157,7 @@ test('和公共库一样的一段提示改成 call', async () => {
   const doc = {
     kind: 'gametest-scenario',
     schemaVersion: 5,
+    covers: ['**/x/**'],
     steps: [
       { id: 'a', action: 'key', key: 'M' },
       ...enter.map((s, i) => ({ ...s, id: `w${i}` })),
@@ -234,4 +236,42 @@ test('开始段用代码调界面回调要提示，预备段里不报', async ()
   }
   const got = (await warn(scen, doc)).filter((x) => x.startsWith('style_bypass_ui'))
   assert.deepEqual(got, ['style_bypass_ui@f1', 'style_bypass_ui@l1'])
+})
+
+test('写简洁：循环轮询读值、长 Lua 节点、长说明、回归脚本没写 covers（碰杯复盘 2026-12-01）', async () => {
+  const scen = await root()
+  const lua = Array.from({ length: 12 }, (_, i) => `local a${i} = ${i}`)
+  const doc = {
+    kind: 'gametest-scenario',
+    schemaVersion: 5,
+    steps: [
+      {
+        id: 'p_obj',
+        action: 'loop',
+        until: { value: '$objId', gte: 1 },
+        max: 180,
+        do: [{ id: 'p_obj_a', action: 'lua', code: 'return 1', saveAs: 'objId' }],
+      },
+      { id: 'l1', action: 'lua', code: lua },
+      { id: 'n1', action: 'key', key: 'E', note: '长'.repeat(121) },
+    ],
+  }
+  assert.deepEqual(await warn(scen, doc, 'regression/cg/碰杯.json'), [
+    'style_loop_poll@p_obj',
+    'style_lua_long@l1',
+    'style_no_covers',
+    'style_note_long@n1',
+  ])
+  // 等值写成一步 wait、循环里有操作、短 Lua、写了 covers：都不报
+  const ok = {
+    kind: 'gametest-scenario',
+    schemaVersion: 5,
+    covers: ['**/SM_BW_ClinkGlasses/**'],
+    steps: [
+      { id: 'w', action: 'wait', until: 'cond', cond: { value: '$objId', gte: 1 }, timeoutMs: 30000 },
+      { id: 'k', action: 'loop', until: { value: '$x', gte: 1 }, max: 5, do: [{ action: 'key', key: 'E' }] },
+      { id: 'l2', action: 'lua', code: 'return 1' },
+    ],
+  }
+  assert.deepEqual(await warn(scen, ok, 'regression/cg/碰杯.json'), [])
 })

@@ -23,6 +23,8 @@ export interface ScaffoldInput {
   /** 结束段要 call 的；不给按名字挑「关界面 / 回主界面 / 退出」 */
   teardown?: string[]
   tags?: string[]
+  /** 这份脚本覆盖的代码 / 配置（相对项目根的路径通配）：改到它们时面板提示跑这份脚本 */
+  covers?: string[]
 }
 
 /** 按名字认库里的脚本：认不准就不接，骨架里留一个待填的 mark 说清楚缺什么 */
@@ -80,6 +82,7 @@ export function scaffoldScript(input: ScaffoldInput, lib: ScaffoldLib[]): GtScri
     name: goal,
     note: goal,
     tags: [...new Set([...(input.tags ?? []), 'agent'])],
+    ...(input.covers?.length ? { covers: input.covers } : {}),
     ...(Object.keys(params).length ? { params } : {}),
     setup: [
       {

@@ -4,6 +4,7 @@ import { customKey, type GmStore } from '../../shared/gm/schema.ts'
 import { runOp, type OpCtx } from '../ops.ts'
 import { readGm, readLocal } from '../store.ts'
 import { current } from './scan.ts'
+import { runtimeGms } from './runtime.ts'
 
 /** 模块 id → 名字（自动的模块名字就是 id） */
 const modName = (g: GmStore, id: string | undefined) => (id ? (findModule(g.modules, id)?.name ?? id) : undefined)
@@ -49,6 +50,17 @@ export async function listGm(ctx: OpCtx, source: string, filter: string) {
         desc: i.desc || undefined,
         params: i.params,
         at: `${i.file}:${i.line}`,
+      }))
+    // 运行时才挂到 GM 表上的（扫描的文件里没有）：编辑器开着时补上，脚本里照样 gm.run 用
+    const rt = scan.items.length ? await runtimeGms(ctx, scan.items).catch(() => []) : []
+    const rtHit = rt.filter((i) => hit(i.name))
+    if (rtHit.length)
+      res.luaRuntime = rtHit.map((i) => ({
+        source: 'lua',
+        name: i.name,
+        runtime: true,
+        params: i.params.map((p) => p.name),
+        call: i.call,
       }))
   }
   if (!source || source === 'custom') {
