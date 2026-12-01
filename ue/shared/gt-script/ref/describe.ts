@@ -1,6 +1,6 @@
 import { isIdentGroup, joinOf, kidsOf } from './ident-tree.ts'
 import { parsePropPath } from './path.ts'
-import { inObj, namedRef, refForm, shortClass } from './ref.ts'
+import { inObj, luaRefSource, namedRef, refForm, shortClass } from './ref.ts'
 import type { GtIdentItem, GtRef, GtRefLike } from './types.ts'
 
 /**
@@ -195,6 +195,8 @@ export function describeRef(ref: GtRefLike | unknown, o: DescribeOptions = {}): 
   const t = o.t ?? ((s: string) => s)
   const form = refForm(ref)
   if (form === 'var') return ref as string
+  // 按路径取的 Lua 对象：显示路径本身（去掉默认的 @luaG. 前缀），前面标 Lua
+  if (form === 'lua') return `Lua ${(luaRefSource(ref) ?? '').replace(/^@luaG\./, '')}`
   if (form === 'name') {
     const def = namedRef(o.objects, ref)
     return def ? `${ref as string} · ${shortClass(def.class)}` : (ref as string)

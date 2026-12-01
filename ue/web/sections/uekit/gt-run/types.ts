@@ -79,7 +79,7 @@ export interface GtPieInfo {
   map?: string
 }
 
-/** 跑的过程中的环境事件（GameTest 2.10.0）：kind = pieStarted / pieEnded / focusLost / focusBack / focusPulled / aborted / artifacts */
+/** 跑的过程中的环境事件（GameTest 2.10.0）：kind = pieStarted / pieEnded / focusLost / focusBack / focusPulled / aborted / artifacts / codeStale（2.15.0） */
 export interface GtEnvEvent {
   kind: string
   /** 运行开始后多少毫秒 */
@@ -87,6 +87,15 @@ export interface GtEnvEvent {
   /** 当时在跑的那一步 */
   step?: string
   note?: string
+}
+
+/** 一卷事件录像带的摘要（GameTest 2.15.0 报告的 events.<名字>）：整卷在 file（相对项目根的 .jsonl，一行一条） */
+export interface GtEventTape {
+  count?: number
+  /** 超过 keep 被挤掉的最早几条 */
+  dropped?: number
+  contract?: string
+  file?: string
 }
 
 /** 报告里除了每步记录，卡片和报告页还要的结论字段 */
@@ -108,6 +117,17 @@ export interface GtRunReport {
   timeScale?: number
   /** 运行配置 uiLint 打开时：每个界面出现时检查的汇总 */
   uiLint?: Record<string, unknown>
+  /** 开跑那一刻的脚本快照（GameTest 2.15.0）：从场景文件跑时才有 */
+  snapshot?: GtSnapshot
+  /** 事件录像带（GameTest 2.15.0）：录像带名 → 摘要 */
+  events?: Record<string, GtEventTape>
+}
+
+/** 报告的 snapshot：dir 是快照目录（相对项目根），每个文件的路径相对场景根 */
+export interface GtSnapshot {
+  dir: string
+  files: { path: string; sha1: string; bytes?: number }[]
+  skipped?: string[]
 }
 
 type ReportJson = Partial<GtRunReport> & { truncated?: boolean; file?: string }
@@ -123,6 +143,8 @@ const pick = (r: ReportJson, steps: GtStep[]): GtRunReport => ({
   ...(typeof r.seed === 'number' && { seed: r.seed, seedFixed: r.seedFixed === true }),
   ...(typeof r.timeScale === 'number' && r.timeScale !== 1 && { timeScale: r.timeScale }),
   ...(r.uiLint && typeof r.uiLint === 'object' && { uiLint: r.uiLint }),
+  ...(r.snapshot?.dir && Array.isArray(r.snapshot.files) && r.snapshot.files.length && { snapshot: r.snapshot }),
+  ...(r.events && typeof r.events === 'object' && Object.keys(r.events).length && { events: r.events }),
 })
 
 export async function loadRunReport(project: string, runId: string, disk: boolean): Promise<GtRunReport> {

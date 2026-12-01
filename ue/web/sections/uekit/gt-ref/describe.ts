@@ -89,13 +89,17 @@ export function sourceText(v: string): string {
 export function inText(inn: GtRef['in']): string {
   if (inn === undefined) return t('自动')
   const io = inObj(inn)
-  if (io) return `${typeof io.obj === 'string' ? io.obj : classShort(io.obj.class)}${io.part ? ` › ${io.part}` : ''}`
+  if (io) return `${objShort(io.obj)}${io.part ? ` › ${io.part}` : ''}`
   if (typeof inn === 'string' && inn.startsWith('@')) return sourceText(inn)
   return inWords(inn).map(inWordText).join(' · ')
 }
 
-/** 引用对象（不是名字、不是 $var） */
+/** 引用对象（不是名字、不是 $var、不是 {lua: 路径}） */
 export const isRefObj = (v: unknown): v is GtRef => refForm(v) === 'inline'
+
+/** 引用的短名：名字 / $var 原样，内联写类名，{lua: 路径} 写路径 */
+export const objShort = (v: GtRefLike): string =>
+  typeof v === 'string' ? v : isRefObj(v) ? classShort(v.class) : describeRef(v)
 
 /** 第 2 节的 target：`{obj, part?, slate?}`；也接受直接写引用（= {obj: 它}）。v3 的选择器字符串不算 */
 export function asTarget(v: unknown): GtTarget | undefined {
@@ -119,6 +123,7 @@ export function inlineRef(ref: GtRefLike, objects: Record<string, unknown> | und
     const def = inlineOf(ref, objects)
     return def ? inlineRef(def, objects, depth + 1) : ref
   }
+  if (!isRefObj(ref)) return ref
   const io = inObj(ref.in)
   if (io) return { ...ref, in: { ...io, obj: inlineRef(io.obj, objects, depth + 1) } }
   return ref
@@ -134,5 +139,5 @@ export function targetShort(v: unknown): string {
   const tg = asTarget(v)
   if (!tg) return typeof v === 'string' ? v : ''
   if (tg.part) return tg.part.split('.').pop() ?? tg.part
-  return typeof tg.obj === 'string' ? tg.obj : classShort(tg.obj.class)
+  return objShort(tg.obj)
 }

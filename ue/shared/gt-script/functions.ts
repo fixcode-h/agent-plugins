@@ -81,6 +81,10 @@ export const VALUE_SOURCES = [
   'luaMod',
   'luaG',
   'cvar',
+  // GameTest 2.13.0 性能记录、2.15.0 事件录像带：@perf.名字、@events.录像带名、@e（正在比的那条事件，只在 match 里有）
+  'perf',
+  'events',
+  'e',
 ] as const
 /** 对象上的属性路径 v5 的根（协议 3.1）：`@` 对象自己、`@item` 条目数据对象；后面每段一个符号（ref/path.ts） */
 export const FIELD_SOURCES = ['', 'item'] as const

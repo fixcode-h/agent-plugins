@@ -1,6 +1,7 @@
 import { stat } from 'node:fs/promises'
 import path from 'node:path'
 import { classIssues, fileWriteIssues, fnRefsIn, luaFnIssues } from '../../../../shared/gt-script/luafn/check.ts'
+import { luaCodeText } from '../../../../shared/gt-script/lua-code.ts'
 import { objDoRun } from '../../../../shared/gt-script/objdo/expand.ts'
 import type { LuaFnStore } from '../../../../shared/gt-script/luafn/schema.ts'
 import { issue, type Check, type Issue } from './types.ts'
@@ -39,8 +40,10 @@ export const luacode: Check = {
     for (const s of env.steps) {
       const st = s.step
       if (st.action === 'lua') {
-        const text = typeof st.code === 'string' ? st.code : ''
-        if (!text.trim()) out.push(issue(s, 'bad_type', 'Lua 代码节点没写代码'))
+        const text = luaCodeText(st.code) ?? ''
+        if (luaCodeText(st.code) === undefined && st.code !== undefined)
+          out.push(issue(s, 'bad_type', 'Lua 代码节点的 code 要写字符串，或字符串数组（一行一个元素）'))
+        else if (!text.trim()) out.push(issue(s, 'bad_type', 'Lua 代码节点没写代码'))
         code(s, text, '')
         for (const n of fnRefsIn(text)) if (!(await has(n))) out.push(issue(s, 'luafn_missing', `函数库里没有 ${n}`))
       }

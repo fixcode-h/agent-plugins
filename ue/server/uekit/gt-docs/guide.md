@@ -50,6 +50,9 @@
 - 脚本顶层 `pie` 改默认：`"pie": "manual"`（多人、独立窗口、先切关卡这类特殊启动，脚本自己写 `pie.start` / `level.load`；写了它们的脚本自动按 manual 算）；`"pie": "none"`（只测编辑器，只有 `editor.*` 的自动按 none 算）；对象写法 `{"map": "/Game/…", "fresh": "code|always|never", "readyWhen": 条件}`：`map` 指定地图，`fresh` 定什么时候重开（默认 `code`，代码更新过才重开），`readyWhen` 是项目自己的「游戏准备好了」条件，写了会多等一步。公共库（例如「进地图并等就绪」）把自己要的条件写在库脚本顶层 `"pie": {"readyWhen": 条件}`，被 `call` 时先等它成立再跑库的 setup，调用方不用再抄一遍。
 - 跑的时候 PIE 被停掉（人点了停止、编辑器崩了、你调了 `pie_stop`）：测试马上中止，结果是 `outcome: "aborted"`（游戏被停止），不算通过也不算失败。**不要改脚本**，直接重跑；要停 PIE 就等测试跑完，`ue_editor pie_stop` 会先停掉正在跑的测试。
 - 报告的 `pie` 写了这次是沿用、开了还是重开（`why` 写原因），`environment` 记了跑的过程中游戏开停、编辑器失焦这类环境事件，判断失败原因时先看一眼。
+- 项目的 Lua 编译要先产物再给游戏读（例如 `Content/ScriptBytecode`）时，在 `_settings.json` 写 `codeDirs`（产物目录）和 `sourceDirs`（源码目录，相对项目根）：产物比这次 PIE 新就重开；开跑时源码比产物新，报告 `environment` 记一条 `codeStale`、分诊判成环境问题。**看到 `codeStale` 先编译 Lua 再重跑，不要改脚本**。
+- 跑测试时编辑器别被切到后台：失焦时游戏降速、有的项目直接中断玩法，报告记 `focusLost`，同样是环境问题。
+- 每次 run 把场景、被 `call` 的子脚本和 `_settings.json` 拷进 run 目录的 `scenario/`，报告 `snapshot` 记每个文件的 sha1：脚本不在版本管理里时，对比「这次跑的是哪一版」看它。
 
 ## 收尾段，能连着重复跑
 
@@ -85,11 +88,24 @@
 
 ```json
 [
-  { "id": "s1", "action": "obj.call", "obj": "@sub.ClinkSubsystem", "function": "GetStateName", "expect": { "equals": "AwaitGuide" } },
+  {
+    "id": "s1",
+    "action": "obj.call",
+    "obj": "@sub.ClinkSubsystem",
+    "function": "GetStateName",
+    "expect": { "equals": "AwaitGuide" }
+  },
   { "id": "s2", "action": "assert", "cond": { "value": "@events.clink.counts.GuideRequired", "equals": 1 } },
   { "id": "s3", "action": "assert", "cond": { "value": "@events.clink.counts.RoundStarted", "equals": 0 } },
   { "id": "s4", "action": "wait", "until": "seconds", "seconds": 3 },
-  { "id": "s5", "action": "obj.call", "obj": "@sub.ClinkSubsystem", "function": "GetRoundResult", "args": { "Round": 2 }, "saveAs": "r2" },
+  {
+    "id": "s5",
+    "action": "obj.call",
+    "obj": "@sub.ClinkSubsystem",
+    "function": "GetRoundResult",
+    "args": { "Round": 2 },
+    "saveAs": "r2"
+  },
   { "id": "s6", "action": "assert", "expr": "$r2 == 'Win'" }
 ]
 ```
@@ -98,18 +114,37 @@
 
 ```json
 [
-  { "id": "s1", "action": "assert", "title": "进入等待引导",
+  {
+    "id": "s1",
+    "action": "assert",
+    "title": "进入等待引导",
     "note": "开始玩法后应先停在等引导：引导请求恰好一次、状态是 AwaitGuide、还没开第一回合",
-    "cond": { "all": [
-      { "value": "@events.clink.counts.GuideRequired", "equals": 1 },
-      { "expr": "@sub.ClinkSubsystem.GetStateName() == 'AwaitGuide'" },
-      { "value": "@events.clink.counts.RoundStarted", "equals": 0 } ] } },
-  { "id": "s2", "action": "wait", "until": "cond", "title": "等第 2 回合结算",
+    "cond": {
+      "all": [
+        { "value": "@events.clink.counts.GuideRequired", "equals": 1 },
+        { "expr": "@sub.ClinkSubsystem.GetStateName() == 'AwaitGuide'" },
+        { "value": "@events.clink.counts.RoundStarted", "equals": 0 }
+      ]
+    }
+  },
+  {
+    "id": "s2",
+    "action": "wait",
+    "until": "cond",
+    "title": "等第 2 回合结算",
     "note": "按回合号等，不按累计事件数，免得第 1 回合的结算被算进来",
-    "cond": { "expr": "@sub.ClinkSubsystem.GetRoundResult(2) != ''" } },
-  { "id": "s3", "action": "obj.call", "obj": "@sub.ClinkSubsystem", "function": "GetRoundResult",
-    "args": { "Round": 2 }, "expect": { "equals": "Win" }, "title": "第 2 回合判赢",
-    "note": "第 2 回合出了相同的手势，应判 Win" }
+    "cond": { "expr": "@sub.ClinkSubsystem.GetRoundResult(2) != ''" }
+  },
+  {
+    "id": "s3",
+    "action": "obj.call",
+    "obj": "@sub.ClinkSubsystem",
+    "function": "GetRoundResult",
+    "args": { "Round": 2 },
+    "expect": { "equals": "Win" },
+    "title": "第 2 回合判赢",
+    "note": "第 2 回合出了相同的手势，应判 Win"
+  }
 ]
 ```
 
@@ -133,6 +168,7 @@
 - 参数写常量、`$变量`、`= 表达式`；对象参数写 `{"$obj": "对象名"}`。`call` 的 `expect` 照 `obj.call` 写。
 - 面板存盘、运行前把 `ops` 展开成 `run`（`obj.call` / `set` / `obj.set`），**`run` 不要手写**。整份传 `validate script=` 时面板先展开再查。
 - 一个对象上要连着调几个函数时用它；只调一个也可以直接写 `obj.call`。
+- **Lua 框架自己 new 的对象**（子模块、门面，按 `lua:模块` 类找不到实例的）：照游戏里取它的那条链写成 `{"lua": "@luaG._SP.ModuleManager.CurrentModule:GetSubModule('ClinkGlasses')"}`，放进脚本 `objects` 或直接写在 `obj` 上，每次现取；要反复用就先 `{"action": "obj.find", "obj": {"lua": …}, "saveAs": "sub"}` 存进 `$sub`。链上的函数一律按 `:` 调（把前面的表当 self），链式取对象要 UELink 2.26.0。不要为了拿对象往游戏全局表里塞辅助函数。
 
 ## 自己写 Lua（`lua` / `luafn`）
 
@@ -144,9 +180,10 @@ GM 和对象调用都做不到时才写。代码存在脚本 JSON 或函数库 J
 { "id": "q2", "action": "luafn", "fn": "任务.完成到", "args": { "questId": "$questId", "step": 3 } }
 ```
 
-- **Lua 代码节点**（`lua`）：`code` 写一段 Lua，可以是表达式或语句（最后 `return`）；`args` 每项在外层求值后成为代码里的同名局部变量；可以 `require` 项目已有模块。返回值转成 JSON 存 `saveAs`，`expect` 对它判断；`gt.log(...)` 写输出、`gt.fail(消息)` 让这一步失败；默认 2 秒超时（`timeoutMs` 最多 10 秒）。
+- **Lua 代码节点**（`lua`）：`code` 写一段 Lua，可以是表达式或语句（最后 `return`）；多行代码可以写成字符串数组，一行一个元素（`["local Bag = require(\"Game.Bag\")", "return Bag.Count()"]`），免得在一个 JSON 字符串里写一堆 `\n` 和转义；`args` 每项在外层求值后成为代码里的同名局部变量；可以 `require` 项目已有模块。返回值转成 JSON 存 `saveAs`，`expect` 对它判断；`gt.log(...)` 写输出、`gt.fail(消息)` 让这一步失败；默认 2 秒超时（`timeoutMs` 最多 10 秒）。
 - **函数库**（`luafn`）：面板的 Lua 函数库存在文档根的 `AgentPanel/UE/gametest-lua.json`（`look what=api` 的 `luaFns` 给出路径和已有函数）：`{"kind": "gametest-lua", "version": 1, "fns": [{"name": "库.名字", "params": ["a", "b"], "body": "return …", "note": "做什么、返回什么"}]}`。一组普通函数，**不许有类结构**（`setmetatable`、`__index`、`class(…)`、`function A:b()`），不许写文件。几份脚本都要用的 Lua 才放函数库，只用一次的写在节点里。直接改这个 JSON 加函数，改完 `validate`。
 - `luafn` 的 `args` 按参数名给；Lua 代码节点里调函数库写 `fn["库.名字"](…)`。存盘、运行前面板把用到的函数写进步骤的 `lib`，**`lib` 不要手写**。
+- **别改游戏的全局表**：代码节点里给已有全局表的字段赋值（`_SP.X = …`、`function _SP.Helper()`）会改到游戏本身，`validate` 报 `lua_global_write` 警告，运行时报告里 `globalsTouched` 列出改了哪些键。临时值用 `local`，要跨步骤传就 `return` 存进 `saveAs`。
 - 用户的 UnLua 是二次开发版：Lua 里取游戏对象、调 C++ 的写法照项目里已有代码抄，不要套官方 UnLua 的 API。
 
 ## 用项目的 GM
@@ -178,28 +215,48 @@ GM 和对象调用都做不到时才写。代码存在脚本 JSON 或函数库 J
 ## 断言实际状态，不靠日志猜
 
 - **位置**：摆位、传送、走到某处后用条件 `{"at": {"obj": 引用, "point": [x, y, z], "tol": 10}}` 断言对象实际在哪（默认按胶囊底部比，`base: "center"` 按原点，`axes: "xy"` 不比高度）。引用命中多个时报告列出每个的位置和距离，照着确认是哪个。失败证据里 `players` 是玩家角色当时的坐标，`object.location` 是用到的对象的坐标。
-- **事件发生过**：`{"action": "events.watch", "obj": 引用或 "@sub.X", "events": ["OnQuestFinished"], "as": "quest"}` 从这一步开始记委托触发；Lua 里的事件用 `"log": ["日志里的一段文字"]` 按日志记（日志行里**包含**这段文字就记一次，不分大小写、不是正则；`obj` + `events` 和 `log` 可以一起写，记到同一个 `as`）；`@events.<as>` 是 `{count, seq, counts: {事件名: 次数}, last}`，`seq` 是按发生顺序的事件名（日志记的名字是那段文字），断言顺序写 `"Ready" in @events.evs.seq`。之后 `{"value": "@events.quest.count", "gte": 1}` 断言「这段逻辑真的跑了」，不去日志里翻。
+- **事件发生过**：`{"action": "events.watch", "obj": 引用或 "@sub.X", "events": ["OnQuestFinished"], "as": "quest"}` 从这一步开始记委托触发；Lua 里的事件用 `"log": ["日志里的一段文字"]` 按日志记（日志行里**包含**这段文字就记一次，不分大小写、不是正则；`obj` + `events` 和 `log` 可以一起写，记到同一个 `as`）；`@events.<as>` 是 `{count, seq, counts: {事件名: 次数}, last}`，`seq` 是按发生顺序的事件名（日志记的名字是那段文字），断言顺序写 `"Ready" in @events.evs.seq`。之后 `{"value": "@events.quest.count", "gte": 1}` 断言「这段逻辑真的跑了」，不去日志里翻。顺序、没发生过、次数用 `events.expect`（`guide#一闪而过的状态：先录再触发`）。
 - **Lua 表上的方法**：表达式里 `@luaMod.Game.Cheers.CheersMgr.Inst:GetState()` 用冒号，把前面的表当 self 传（只读的函数才写进条件）。
 - **只是查一下此刻的状态**（不进脚本）：用 `ue_lua action=eval`，不要为了看一个值跑 `step`。
 - `wait until=cond` 等的模块、函数、变量根本不存在时，游戏跑了 10 秒还这样就直接失败（`等不到：…多半是名字写错或没注册`）：先 `ue_lua eval` 看实际叫什么再改；确实要等更久写 `failFast: 秒数`。
 
+## 一闪而过的状态：先录再触发
+
+轮询的 `wait` / `obj.wait` / `assert` 只看**此刻**：两秒的开杯动画、只停一两帧的中间状态，常在步间隔和稳住的那几百毫秒里过去，报告只说「超时」。这时**不要加大 `timeoutMs`**（越等越错过），改成录像带：
+
+1. **触发之前** `events.watch` 挂上（一直录到运行结束）。来源按能拿到的选：
+   - 状态在 Lua 变量里：`"track": [{"name": "phase", "value": "@luaMod.Game.Clink.ClinkMgr.Phase"}]`，每帧读、变了记 `{from, to}`，一帧的状态也记得到。
+   - 状态切换在 Lua 函数里：`"luaFn": ["Game.Clink.ClinkMgr:OnRaise"]`，每调一次记一条（不改游戏的 Lua 文件）。
+   - 蓝图事件分发器、动态多播委托：`"obj": 引用, "events": ["OnQuestFinished"]`。
+   - 只在日志里有：`"log": [{"has": "ClinkState", "name": "State", "fields": "kv"}]`，把行里的 `键=值` 拆进 `data`。
+2. **触发**（点按钮、调接口）。
+3. **`events.wait`** 从录像带里找：`{"action": "events.wait", "watch": "clink", "name": "phase", "match": "@e.data.to == 'Opening'"}`。等待开始前已经记下的也算，马上成功；回包 `earlyMs` 说明它比这一步开始早了多少（不录就错过了）。几件事按顺序写 `seq`。
+4. **断言**发生过什么用 `events.expect`：`seq`（按顺序发生过）、`none`（一条都没发生过）、`count`（次数）。
+5. **要在它出现时马上操作**（开杯时碰杯）：守护写 `on` 代替 `when`：`{"on": {"event": "clink", "name": "phase", "match": "@e.data.to == 'Opening'"}, "do": [...]}`，每条事件触发一次，守护生效前记下的也算。
+
+- 默认每次 `events.wait` 等到后把游标移到那条，下一次从它之后找；同一条要给后面再用写 `consume: false`，要从某一步开始找写 `from: "step:<id>"`，整卷找写 `from: "start"`。
+- 报告的「录像带」一行能展开看每条事件的时间、名字、所在步骤和数据；整卷在 `events/<as>.jsonl`。等不到时先看这里：要的那条来没来、什么时候来的。
+- 失败类别 `missed_transient`：轮询等待没等到、但录像带里出现过要的值，或要等的事件在这次不看的那段里。照 `triage.next` 改成 `events.wait` / 调 `from`，不改超时。
+
 ## 失败了怎么判断
 
-| 现象                                               | 多半是                                                 | 怎么改                                                                                                     |
-| -------------------------------------------------- | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
-| `ref_not_found` / 等对象超时，截图里界面根本没打开 | 前一步没触发（按钮绑定、条件不满足）                   | 看前一步的 `payload` 和日志；是功能问题就报给用户                                                          |
-| 截图里界面开着，但 `ref_not_found`                 | 类名或标识写错、条目的 `in` 不对                       | `props` 看实际的值，`payload.ref.candidates` 看候选；标识值不对就改值，类不对就照 `widgets` / `inspect` 改 |
-| `part_missing`                                     | 部件名写错、部件在嵌套 WBP 里                          | `widgets` 重读，嵌套用 `Header.BtnClose`                                                                   |
-| `ref_ambiguous`                                    | 标识不唯一                                             | 照报错里的建议多加一个属性，或加 `near`                                                                    |
-| `op_type`                                          | `op` 和属性类型对不上                                  | 按 `props` 的 `kind` / `opsByKind` 换 `op`                                                                 |
-| 条件时成时不成                                     | 界面刚打开数据还没刷                                   | 加大 `settleMs`；反面判断只在所在界面已在屏上时才算                                                        |
-| 被引导、公告挡住                                   | 缺守护                                                 | 加守护，不要加 `wait seconds`                                                                              |
-| `close_failed`                                     | `how` 里的方式都没关掉                                 | 看 `payload.close` 每种方式的结果，换一种或在 `closeRules` 定好                                            |
-| 断言实际值不对、日志里有 Error / Lua 报错          | 功能 bug                                               | 给用户看证据（步骤、实际值、快照点记录、日志行、截图），说明判断                                           |
-| 交互没反应、对话没出现、选项点了不进玩法           | 前置配置缺失或不对                                     | 回头查前置清单那几项（表格行、剧情、状态蓝图），补齐、导表后直接重跑（预备段自动重开游戏）                 |
-| 摆位、断言对的不是你以为的那个对象                 | 一个东西在游戏里可能对应不止一个 Actor（看业务怎么拆） | 先 `ue_find` / `resolve` 把候选全列出来，按类和属性确认是哪个再写引用，不按第一个命中下结论                |
-| `wait` 报「等不到：…不存在」                       | 模块没 require、函数 / 字段名写错                      | `ue_lua eval` 看实际有什么，改名字；要等异步加载的写 `failFast: 秒数`                                      |
-| `outcome: "aborted"`（游戏被停止）                 | 跑的过程中 PIE 被停了                                  | 不是脚本的问题，不改脚本，直接重跑                                                                         |
+| 现象                                               | 多半是                                                       | 怎么改                                                                                                                                                                                                                  |
+| -------------------------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ref_not_found` / 等对象超时，截图里界面根本没打开 | 前一步没触发（按钮绑定、条件不满足）                         | 看前一步的 `payload` 和日志；是功能问题就报给用户                                                                                                                                                                       |
+| 截图里界面开着，但 `ref_not_found`                 | 类名或标识写错、条目的 `in` 不对                             | `props` 看实际的值，`payload.ref.candidates` 看候选；标识值不对就改值，类不对就照 `widgets` / `inspect` 改                                                                                                              |
+| `part_missing`                                     | 部件名写错、部件在嵌套 WBP 里                                | `widgets` 重读，嵌套用 `Header.BtnClose`                                                                                                                                                                                |
+| `ref_ambiguous`                                    | 标识不唯一                                                   | 照报错里的建议多加一个属性，或加 `near`                                                                                                                                                                                 |
+| `op_type`                                          | `op` 和属性类型对不上                                        | 按 `props` 的 `kind` / `opsByKind` 换 `op`                                                                                                                                                                              |
+| 条件时成时不成                                     | 界面刚打开数据还没刷                                         | 加大 `settleMs`；反面判断只在所在界面已在屏上时才算                                                                                                                                                                     |
+| 很短的状态（几百毫秒）等不到、看到了下一步已经变了 | 节奏慢：步骤间在等步间隔、条件在稳住                         | 看报告每步的 `timing`（`delayMs` 步间隔、`settleMs` 稳住）找时间花在哪；读代码值的条件不用写 `settleMs`（默认 0）；还不够就在那一段的块上写 `"timeScale": 0.5` 放慢，**不要用 `console slomo`**（常常没执行、也不还原） |
+| 被引导、公告挡住                                   | 缺守护                                                       | 加守护，不要加 `wait seconds`                                                                                                                                                                                           |
+| `close_failed`                                     | `how` 里的方式都没关掉                                       | 看 `payload.close` 每种方式的结果，换一种或在 `closeRules` 定好                                                                                                                                                         |
+| 断言实际值不对、日志里有 Error / Lua 报错          | 功能 bug                                                     | 给用户看证据（步骤、实际值、快照点记录、日志行、截图），说明判断                                                                                                                                                        |
+| 交互没反应、对话没出现、选项点了不进玩法           | 前置配置缺失或不对                                           | 回头查前置清单那几项（表格行、剧情、状态蓝图），补齐、导表后直接重跑（预备段自动重开游戏）                                                                                                                              |
+| 摆位、断言对的不是你以为的那个对象                 | 一个东西在游戏里可能对应不止一个 Actor（看业务怎么拆）       | 先 `ue_find` / `resolve` 把候选全列出来，按类和属性确认是哪个再写引用，不按第一个命中下结论                                                                                                                             |
+| `wait` 报「等不到：…不存在」                       | 模块没 require、函数 / 字段名写错                            | `ue_lua eval` 看实际有什么，改名字；要等异步加载的写 `failFast: 秒数`                                                                                                                                                   |
+| `outcome: "aborted"`（游戏被停止）                 | 跑的过程中 PIE 被停了                                        | 不是脚本的问题，不改脚本，直接重跑                                                                                                                                                                                      |
+| 等状态超时，但手动看那个状态确实出现过             | 状态只停了一小会，在等待没看着时过去了（`missed_transient`） | 触发前 `events.watch`，改成 `events.wait`；要马上操作用守护 `on`，不加大 `timeoutMs`                                                                                                                                    |
 
 报告里每一条结论都要有证据：哪一步、实际值、日志行或截图路径。不确定是 bug 还是脚本问题时说清楚还要确认什么。
 

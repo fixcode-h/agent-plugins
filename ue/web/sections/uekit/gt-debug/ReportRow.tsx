@@ -8,6 +8,7 @@ import { TREE_TEXT, treePad, TreeRules } from '../gt-rows/TreeLine.tsx'
 import { autoNote, durText } from '../gt-rows/tree-view.ts'
 import { titleOfKey } from './lookup.ts'
 import { ReportValues } from './ReportValues.tsx'
+import { StepWaitBar } from './StepTiming.tsx'
 import { payloadViewsOf } from './views.ts'
 
 /** 循环、整块重做里同一步跑了几次：合成一行后在名字后面标「执行 N 次」（用户 2026-11-30） */
@@ -133,6 +134,7 @@ export function ReportRow({
             (s?.durationMs ?? 0) >= 1000 ? 'ue:text-fg' : 'ue:text-subtle',
           )}
         >
+          <StepWaitBar timing={s?.timing} durationMs={s?.durationMs} />
           {durText(s?.durationMs)}
           {!!s?.pausedMs && (
             <span

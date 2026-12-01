@@ -228,11 +228,11 @@ const EVIDENCE_MAX_BYTES = 256 * 1024
 
 /**
  * GameTest 失败证据里的文字文件（log.txt、widgets.json，在 Saved/GameTest/…/failures/ 下）：步骤详情里展开日志用。
- * 只认 Saved/ 下的 .txt / .log / .json，大文件只读开头一段
+ * 只认 Saved/ 下的 .txt / .log / .json / .jsonl（事件录像带），大文件只读开头一段
  */
 export async function readEvidenceText(projectRoot: string, rel: string) {
   const abs = insideProject(projectRoot, rel)
-  if (!/\.(txt|log|json)$/i.test(abs) || !within(path.join(projectRoot, 'Saved'), abs))
+  if (!/\.(txt|log|json|jsonl)$/i.test(abs) || !within(path.join(projectRoot, 'Saved'), abs))
     throw new BridgeError(t('只能读 Saved 里的 GameTest 证据文件：{p}', { p: rel }))
   const fh = await open(abs, 'r').catch(() => {
     throw new BridgeError(t('文件不存在：{p}', { p: rel }))

@@ -70,6 +70,9 @@ const text = (s: GtStep) =>
 /** 开始段末尾有几步是在收拾现场（退出玩法、关界面、恢复状态） */
 export function cleanupRun(doc: GtScript): number {
   const list = steps(doc)
+  // 末尾是 return 的是给别人 call 的公共库（把结果交回调用方）：return 必须是开始段最后一步，
+  // 它前面的步骤挪去结束段会排到 return 之后、改了返回值，所以整段不提示（碰杯复盘 O15：公共库末尾被误报「收拾现场」）
+  if (list.at(-1)?.action === 'return') return 0
   let n = 0
   while (
     n < list.length - 1 &&

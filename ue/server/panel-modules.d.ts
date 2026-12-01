@@ -688,3 +688,8 @@ declare module '@panel/server/custom-tools/host' {
     fn: (e: { projectId: string; id: string; ok: boolean; ms: number }) => void,
   ): () => void
 }
+
+/** 逐行差异（unified 的样子，没变时为空；面板 shared/review/semantic.ts，GameTest 脚本快照对比用） */
+declare module '@panel/shared/review/semantic' {
+  export function lineDiffText(a: string, b: string, context?: number): string
+}

@@ -45,6 +45,8 @@ export interface GtFlowEvent {
   iter?: number
   guard?: string
   ms?: number
+  /** 叶子结束时（GameTest 2.15.0）：起步前因为步间隔、UI 操作间隔等了多久 */
+  waitMs?: number
   vars?: Record<string, unknown>
   /** 子脚本里的步骤（GameTest 2.8.0）：外层到内层每个 call 步骤的 key，这一步的 id / path 是子脚本里的 */
   calls?: string[]

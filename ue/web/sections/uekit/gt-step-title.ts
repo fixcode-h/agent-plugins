@@ -4,6 +4,7 @@ import { wholeScreenOf } from './gt-selector-tree.ts'
 import { hintOf, type GtHint } from './gt-steps.ts'
 import { moveTitle } from './gt-move.ts'
 import { editorStepTitle, isEditorStep } from './gt-editor-steps.ts'
+import { eventSummary } from './gt-checks/events-summary.ts'
 
 /**
  * GameTest 步骤列表每一行的一句中文：只说「这一步在干什么」，选择器、hint、参数原文都留给右边的详情。
@@ -141,6 +142,15 @@ function titleOf(def?: Record<string, unknown>, fallbackAction?: string, fallbac
       const lim = def.limits && typeof def.limits === 'object' ? Object.keys(def.limits as object).length : 0
       return t('性能「{n}」不超过 {k} 项上限', { n: s('as') || 'main', k: lim })
     }
+    // GameTest 2.15.0 的事件录像带
+    case 'events.watch':
+      return t('开始录事件「{n}」', { n: s('as') || '?' })
+    case 'events.wait':
+      return def.seq !== undefined
+        ? t('等「{w}」里按顺序 {k} 件事', { w: s('watch'), k: Array.isArray(def.seq) ? def.seq.length : 1 })
+        : t('等「{w}」里的 {e}', { w: s('watch'), e: eventSummary(def) })
+    case 'events.expect':
+      return t('「{w}」里发生过的事件对得上', { w: s('watch') })
     case 'ui.lint':
       return def.target ? t('检查{w}的界面规范', { w }) : t('检查画面上的界面规范')
     default:

@@ -20,6 +20,7 @@ import { deleteShots, ocrScenario, shotsSize } from './gt-shots.ts'
 import { insideProject, readEvidenceText, readReportFile, readScenario, scenarioAction } from './gt-files.ts'
 import { expandScriptText } from './gt-expand/index.ts'
 import { scenarioOutline } from './gt-outline.ts'
+import { snapshotAction } from './gt-snapshot.ts'
 import { configBaseline } from './forge-baseline.ts'
 import { forgeAssetExists, forgeReadConfig, forgeSaveConfig, forgeTemplates } from './forge-config-io.ts'
 import { forgeCreateConfig, forgeEnsureRoot, forgeFileAction } from './forge-files.ts'
@@ -96,6 +97,9 @@ export async function extRoute(ctx: OpCtx, route: string, b: Body, url: URL): Pr
     case 'POST ext/gt/report':
       // gt.report 太长时 UE 写成文件只回路径：页面要每一步的结果，从这份文件取
       return readReportFile(p.root, String(b.file ?? ''))
+    case 'POST ext/gt/snapshot':
+      // 报告里的脚本快照（GameTest 2.15.0）：这次跑的那一版和现在比，list 看哪些改过、diff 看一个文件的改动（gt-snapshot.ts）
+      return snapshotAction(p.root, b)
     case 'POST ext/gt/text':
       // 步骤详情里展开失败证据的日志（log.txt）、控件快照（widgets.json）
       return readEvidenceText(p.root, String(b.file ?? ''))

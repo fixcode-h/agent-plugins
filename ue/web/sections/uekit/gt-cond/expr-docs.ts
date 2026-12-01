@@ -50,6 +50,12 @@ export function sourceDoc(s: string): string {
       return t('Lua 全局变量')
     case 'cvar':
       return t('控制台变量')
+    case 'perf':
+      return t('性能记录：@perf.名字.frame.p95')
+    case 'events':
+      return t('事件录像带：@events.名字.count / counts / last')
+    case 'e':
+      return t('正在比的那条事件（只在事件的 match 里）：@e.data.字段')
     default:
       return ''
   }

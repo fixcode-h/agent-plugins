@@ -8,7 +8,7 @@ import { PANE_FILL, PANE_FIXED, SplitHandle, usePane } from '@panel/web/src/comp
 import { ErrorText, Note } from '../../ui.tsx'
 import { type KeyAnswer, type KeyAsk } from './gt-key.ts'
 import { defaultIdent } from './gt-ref/compare-table.ts'
-import { asTarget, classShort, describeRef, targetText } from './gt-ref/describe.ts'
+import { asTarget, classShort, describeRef, isRefObj, targetText } from './gt-ref/describe.ts'
 import { IdentList } from './gt-ref/IdentList.tsx'
 import { itemsOf } from './gt-ref/pick/data.ts'
 import { useProps, useRefHits, type PropsArgs } from './gt-ref/live.ts'
@@ -41,7 +41,7 @@ export function GtKeyAsk({
   const { ui, cn, toast } = h()
   const { busy, run } = useAction()
   const tg = asTarget(ask.target)
-  const ref = ask.ref ?? (tg && typeof tg.obj === 'object' ? tg.obj : undefined)
+  const ref = ask.ref ?? (tg && isRefObj(tg.obj) ? tg.obj : undefined)
   const args: PropsArgs | undefined = ask.node
     ? { node: ask.node }
     : tg

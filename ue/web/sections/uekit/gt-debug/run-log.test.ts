@@ -5,7 +5,11 @@ import { applyLog, clock, emptyLog, LOG_MAX } from './run-log.ts'
 test('进出补结果、循环换轮、守护里的步骤缩进', () => {
   let l = emptyLog()
   l = applyLog(l, { runId: 'r1', phase: 'enter', id: 'a', path: 'steps.0' }, 1000)
-  l = applyLog(l, { runId: 'r1', phase: 'leave', id: 'a', path: 'steps.0', status: 'passed', ms: 20 }, 1020)
+  l = applyLog(
+    l,
+    { runId: 'r1', phase: 'leave', id: 'a', path: 'steps.0', status: 'passed', ms: 20, waitMs: 1000 },
+    1020,
+  )
   l = applyLog(l, { runId: 'r1', phase: 'enter', id: 'loop', path: 'steps.1' }, 1100)
   l = applyLog(l, { runId: 'r1', phase: 'iter', id: 'loop', path: 'steps.1', iter: 2 }, 1200)
   l = applyLog(l, { runId: 'r1', phase: 'guard', guard: 'g1' }, 1300)
@@ -24,6 +28,8 @@ test('进出补结果、循环换轮、守护里的步骤缩进', () => {
     ],
   )
   assert.equal(l.entries[0].ms, 20)
+  // GameTest 2.15.0：起步前等了多久跟着叶子的结束事件来，运行记录画等待条
+  assert.equal(l.entries[0].waitMs, 1000)
   assert.equal(l.entries[5].at, 1000)
 })
 
