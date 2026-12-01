@@ -133,6 +133,7 @@
 - 参数写常量、`$变量`、`= 表达式`；对象参数写 `{"$obj": "对象名"}`。`call` 的 `expect` 照 `obj.call` 写。
 - 面板存盘、运行前把 `ops` 展开成 `run`（`obj.call` / `set` / `obj.set`），**`run` 不要手写**。整份传 `validate script=` 时面板先展开再查。
 - 一个对象上要连着调几个函数时用它；只调一个也可以直接写 `obj.call`。
+- **Lua 框架自己 new 的对象**（子模块、门面，按 `lua:模块` 类找不到实例的）：照游戏里取它的那条链写成 `{"lua": "@luaG._SP.ModuleManager.CurrentModule:GetSubModule('ClinkGlasses')"}`，放进脚本 `objects` 或直接写在 `obj` 上，每次现取；要反复用就先 `{"action": "obj.find", "obj": {"lua": …}, "saveAs": "sub"}` 存进 `$sub`。链上的函数一律按 `:` 调（把前面的表当 self），链式取对象要 UELink 2.26.0。不要为了拿对象往游戏全局表里塞辅助函数。
 
 ## 自己写 Lua（`lua` / `luafn`）
 
@@ -147,6 +148,7 @@ GM 和对象调用都做不到时才写。代码存在脚本 JSON 或函数库 J
 - **Lua 代码节点**（`lua`）：`code` 写一段 Lua，可以是表达式或语句（最后 `return`）；`args` 每项在外层求值后成为代码里的同名局部变量；可以 `require` 项目已有模块。返回值转成 JSON 存 `saveAs`，`expect` 对它判断；`gt.log(...)` 写输出、`gt.fail(消息)` 让这一步失败；默认 2 秒超时（`timeoutMs` 最多 10 秒）。
 - **函数库**（`luafn`）：面板的 Lua 函数库存在文档根的 `AgentPanel/UE/gametest-lua.json`（`look what=api` 的 `luaFns` 给出路径和已有函数）：`{"kind": "gametest-lua", "version": 1, "fns": [{"name": "库.名字", "params": ["a", "b"], "body": "return …", "note": "做什么、返回什么"}]}`。一组普通函数，**不许有类结构**（`setmetatable`、`__index`、`class(…)`、`function A:b()`），不许写文件。几份脚本都要用的 Lua 才放函数库，只用一次的写在节点里。直接改这个 JSON 加函数，改完 `validate`。
 - `luafn` 的 `args` 按参数名给；Lua 代码节点里调函数库写 `fn["库.名字"](…)`。存盘、运行前面板把用到的函数写进步骤的 `lib`，**`lib` 不要手写**。
+- **别改游戏的全局表**：代码节点里给已有全局表的字段赋值（`_SP.X = …`、`function _SP.Helper()`）会改到游戏本身，`validate` 报 `lua_global_write` 警告，运行时报告里 `globalsTouched` 列出改了哪些键。临时值用 `local`，要跨步骤传就 `return` 存进 `saveAs`。
 - 用户的 UnLua 是二次开发版：Lua 里取游戏对象、调 C++ 的写法照项目里已有代码抄，不要套官方 UnLua 的 API。
 
 ## 用项目的 GM

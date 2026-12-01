@@ -5693,5 +5693,11 @@
   "运行窗是游戏视口外的悬浮小窗：场景名、第几步、说明，带暂停 / 继续、单步、停止按钮，可以拖到屏幕任何地方，不抢游戏焦点、不进截图。控件框和点击标记仍画在视口里。": "The run window floats outside the game viewport: scenario name, current step and notes, with Pause / Resume, Step and Stop buttons. Drag it anywhere on screen; it never takes focus from the game and stays out of screenshots. Control boxes and click marks are still drawn in the viewport.",
   "要 GameTest 2.14.0 才有：到「UE 插件」更新 GameTest 后重新编译。旧版画在视口中上方。": "Requires GameTest 2.14.0: update GameTest under \"UE plugins\" and rebuild. Older versions draw it at the top of the viewport.",
   "视口外的运行窗（默认）": "Run window outside the viewport (default)",
-  "视口中上方": "Top of the viewport"
+  "视口中上方": "Top of the viewport",
+  "重新核对": "Check again",
+  "标黄了": "Flagged",
+  "保存时游戏里一个都没找到：模块还没加载、类名写错，或者这时候还没有实例": "Nothing found in the game when saved: the module isn't loaded yet, the class name is wrong, or no instance exists yet",
+  "「{n}」此刻找不到：{w}": "\"{n}\" can't be found right now: {w}",
+  "游戏没开：Lua 对象只在游戏里有，开游戏后再核对": "The game isn't running: Lua objects only exist in the game. Start the game, then check again",
+  "「{n}」找到了": "\"{n}\" found"
 }

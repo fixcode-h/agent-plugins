@@ -1,20 +1,28 @@
-import type { GtRef, GtRefIn, GtRefLike, GtTarget } from './types.ts'
+import type { GtLuaRef, GtRef, GtRefIn, GtRefLike, GtTarget } from './types.ts'
 
 /**
- * 引用的三种写法（协议第 1 节）：`"shop"`（场景顶层 objects 里的命名引用）、`{class, …}`（内联）、`"$var"`（这次运行里
- * obj.find / saveAs 拿到的对象）。部件写法 target（第 2 节）：`{obj, part?, slate?}`，也接受直接写一个引用。
+ * 引用的四种写法（协议第 1 节）：`"shop"`（场景顶层 objects 里的命名引用）、`{class, …}`（内联）、`"$var"`（这次运行里
+ * obj.find / saveAs 拿到的对象）、`{lua: 路径}`（按 Lua 路径现取，GameTest 2.15.0）。部件写法 target（第 2 节）：`{obj, part?, slate?}`，也接受直接写一个引用。
  * 这里只认形状、取名字、规整 target；校验在 validate.ts，人话描述在 describe.ts。
  */
 type Obj = Record<string, unknown>
 const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v)
 
-export type RefForm = 'name' | 'var' | 'inline'
+export type RefForm = 'name' | 'var' | 'inline' | 'lua'
 
-/** 哪种写法；都不是（数字、数组、没有 class 的对象）返回 undefined */
+/** 哪种写法；都不是（数字、数组、没有 class 也没有 lua 的对象）返回 undefined */
 export function refForm(v: unknown): RefForm | undefined {
   if (typeof v === 'string') return v.startsWith('$') ? 'var' : v ? 'name' : undefined
   if (isObj(v) && typeof v.class === 'string') return 'inline'
+  if (isObj(v) && typeof v.lua === 'string') return 'lua'
   return undefined
+}
+
+/** `{lua: 路径}` 的取值来源文本：不写 @ 开头时按 `@luaG.` 补（和 C++ GameTestRefLua::SourceText 一致）；不是返回 undefined */
+export function luaRefSource(v: unknown): string | undefined {
+  if (refForm(v) !== 'lua') return undefined
+  const p = (v as GtLuaRef).lua.trim()
+  return !p || p.startsWith('@') ? p : `@luaG.${p}`
 }
 
 export const isRefLike = (v: unknown): v is GtRefLike => refForm(v) !== undefined
