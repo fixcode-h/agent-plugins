@@ -5,6 +5,7 @@ import {
   CircleAlert,
   CircleCheck,
   CircleDashed,
+  CirclePause,
   CirclePlay,
   CircleX,
   ClipboardList,
@@ -67,8 +68,11 @@ export function PhaseTile({ phase, size = 20 }: { phase: PhaseKey; size?: number
 }
 
 /** 段跑得怎样的图标 */
-export function PhaseStateIcon({ state }: { state: PhaseState }) {
+export function PhaseStateIcon({ state, failed }: { state: PhaseState; failed?: number }) {
   const c = 'ue:h-3.5 ue:w-3.5 ue:shrink-0'
+  // 停住时按段里的步骤汇总：有失败标红叉，否则暂停图标
+  if (state === 'paused')
+    return failed ? <CircleX className={`${c} ue:text-danger`} /> : <CirclePause className={`${c} ue:text-warning`} />
   if (state === 'running') return <Loader2 className={`${c} ue:animate-spin ue:text-run`} />
   if (state === 'passed') return <CircleCheck className={`${c} ue:text-success`} />
   if (state === 'failed') return <CircleX className={`${c} ue:text-danger`} />
@@ -78,15 +82,17 @@ export function PhaseStateIcon({ state }: { state: PhaseState }) {
 }
 
 /** 一段跑完后折起来时那一行的摘要 */
-export function phaseSummary(state: PhaseState, done: number, total?: number) {
+export function phaseSummary(state: PhaseState, done: number, total?: number, failed?: number) {
   // 跑着的段说「正在第几步」（和卡片标题的「执行 第 n/m 步」一致），其余说做了几步
-  const at = state === 'running' ? done + 1 : done
+  const at = state === 'running' || state === 'paused' ? done + 1 : done
   const of = total !== undefined ? `${Math.min(at, total)}/${total}` : String(at)
   switch (state) {
     case 'empty':
       return t('没有步骤，跳过')
     case 'running':
       return t('第 {n} 步', { n: of })
+    case 'paused':
+      return failed ? t('停在第 {n} 步 · 失败 {f} 步', { n: of, f: failed }) : t('停在第 {n} 步', { n: of })
     case 'pending':
       return total ? t('{n} 步 · 等待', { n: total }) : t('等待')
     case 'skipped':
@@ -110,9 +116,12 @@ export function PhaseRow({
   open,
   onToggle,
   right,
+  failed,
 }: {
   phase: PhaseKey
   state: PhaseState
+  /** 停住时这段失败了几步：图标按它汇总 */
+  failed?: number
   summary: string
   open?: boolean
   onToggle?: () => void
@@ -134,7 +143,7 @@ export function PhaseRow({
       )}
     >
       <Chev className={cn('ue:h-3.5 ue:w-3.5 ue:shrink-0 ue:text-subtle', !onToggle && 'ue:invisible')} />
-      <PhaseStateIcon state={state} />
+      <PhaseStateIcon state={state} failed={failed} />
       <span
         className={cn(
           'ue:shrink-0 ue:font-medium',
