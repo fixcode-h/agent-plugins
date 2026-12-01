@@ -1,7 +1,5 @@
-import { Activity, Cpu, FileText, ListChecks, Save } from 'lucide-react'
-import { useRef, useState } from 'react'
-import type { HistoryItem } from '../../../server/types.ts'
-import { op, pget, ppost, useAction, useLoad } from '../../api.ts'
+import { ListChecks } from 'lucide-react'
+import { useRef } from 'react'
 import { useToChat } from '../../chat.tsx'
 import { useUe } from '../../ctx.tsx'
 import { h, t } from '../../host.ts'
@@ -13,15 +11,14 @@ import {
   usePane,
   usePaneHeight,
 } from '@panel/web/src/components/ui/split-pane'
-import { Card, Confirm, PageHead, fmtTime, kindLabel } from '../../ui.tsx'
+import { Card, PageHead } from '../../ui.tsx'
 import { RunBar } from '../RunBar.tsx'
-import type { GtRunSummary } from '../uekit/gt-run/types.ts'
-import { attentionItems } from './attention.ts'
-import { upgradesOf, useExtStatus } from './ext-data.ts'
 import { Extensions, SelectionSlot } from './Extensions.tsx'
 import { Favorites } from './Favorites.tsx'
 import { Instances } from './Instances.tsx'
-import { AttentionRow, Readout } from './parts.tsx'
+import { AttentionRow } from './parts.tsx'
+import { Readouts, UndoAllConfirm } from './Readouts.tsx'
+import { useOverviewData } from './use-overview-data.ts'
 import { Timeline } from './Timeline.tsx'
 import { Skeleton } from '../perf/parts.tsx'
 import { VsDebugCard } from '../../vs-debug/VsDebugCard.tsx'
@@ -35,72 +32,16 @@ import { TargetChips } from '../../nav/TargetChips.tsx'
  */
 export function Overview() {
   const { project, state, go, badges, reloadBadges, switcher } = useUe()
-  const { toast, ui, cn } = h()
+  const { ui, cn } = h()
   // 两栏的尺寸记在本机：右栏宽度、左栏「需要你处理」的高度
   const sidePane = usePane('overview-side', '36%', 320)
   const attPane = usePaneHeight('overview-attention', '15rem', 96)
   const sideRef = useRef<HTMLDivElement>(null)
   const attRef = useRef<HTMLElement>(null)
   const instRef = useRef<HTMLDivElement>(null)
-  const { busy, run } = useAction()
   const chat = useToChat()
-  const hist = useLoad(() => pget<{ items: HistoryItem[] }>(project.id, 'history'), [project.id], 5000)
-  const ext = useExtStatus(project.id)
-  const live = (state?.instances ?? []).filter((i) => i.kind !== 'background')
-  const gtLoaded = live.some((i) => i.online && i.extensions?.some((x) => x.name === 'GameTest'))
-  const gtInstalled = !!state?.extensions?.some((x) => x.name === 'GameTest')
-  // 最近一次测试：编辑器没加载 GameTest（没开、正忙）时由面板读产物目录里的报告，UE 没运行也看得到
-  const runs = useLoad(
-    () =>
-      gtInstalled || gtLoaded
-        ? op<{ runs: GtRunSummary[] }>(project.id, 'gt.runs', gtLoaded ? {} : { disk: true }).then((r) => r.runs ?? [])
-        : Promise.resolve([] as GtRunSummary[]),
-    [project.id, gtLoaded, gtInstalled],
-  )
-  const [confirmAll, setConfirmAll] = useState(false)
-  const reloadAll = () => {
-    void hist.reload()
-    reloadBadges()
-  }
-  const undoAll = () =>
-    run('undo-all', async () => {
-      setConfirmAll(false)
-      const r = await ppost<{ done: number; failed: { summary: string; error: string }[] }>(project.id, 'undo/all')
-      if (r.failed.length)
-        toast.error(
-          t('撤回了 {n} 处，{m} 处没撤回：{why}', {
-            n: r.done,
-            m: r.failed.length,
-            why: r.failed.map((f) => `${f.summary}（${f.error}）`).join('；'),
-          }),
-        )
-      else toast.success(t('撤回了 {n} 处修改', { n: r.done }))
-      reloadAll()
-    })
-  const undoOne = (it: HistoryItem) => void run(it.id, () => ppost(project.id, 'undo', { id: it.id }).then(reloadAll))
-
-  const upgrades = upgradesOf(state, ext.data?.items)
-  // 最近一次测试：gt.runs 新的在前还是在后不确定，按开始时间挑
-  const lastRun = [...(runs.data ?? [])].sort((a, b) =>
-    String(b.startedAtUtc ?? '').localeCompare(String(a.startedAtUtc ?? '')),
-  )[0]
-  const items = attentionItems({
-    state,
-    badges,
-    extra: badges?.overview,
-    lastRun,
-    upgrades,
-    go,
-    toChat: chat.available ? chat.send : undefined,
-    undoAll: () => setConfirmAll(true),
-    fmt: fmtTime,
-  })
-
-  const errors = badges?.errors
-  const frame = badges?.overview?.frame
-  const pie = live.flatMap((i) => i.worlds).filter((w) => w.type === 'PIE').length
-  const kinds = [...new Set(live.map((i) => kindLabel(i.kind)))]
-
+  const d = useOverviewData({ project, state, badges, go, reloadBadges }, chat.available ? chat.send : undefined)
+  const { busy, hist, ext, upgrades, items, live, lastRun } = d
   return (
     <div className="ue:flex ue:min-h-0 ue:flex-1 ue:flex-col">
       <PageHead title={t('概览')} desc={project.uproject}>
@@ -114,42 +55,7 @@ export function Overview() {
         </div>
       )}
       <div className={STACK}>
-        <div className="ue:grid ue:gap-px ue:bg-line ue:sm:grid-cols-2 ue:xl:grid-cols-4">
-          <Readout
-            icon={Cpu}
-            title={t('运行中的进程')}
-            value={live.length}
-            unit={live.length ? kinds.join(' · ') : t('UE 没在运行')}
-            desc={pie ? t('PIE 世界 {n} 个', { n: pie }) : undefined}
-          />
-          <Readout
-            icon={Save}
-            title={t('改了没保存')}
-            value={badges?.dirty ?? 0}
-            unit={t('个资源')}
-            tone={badges?.dirty ? 'warn' : 'muted'}
-            onClick={() => go('assets')}
-          />
-          <Readout
-            icon={FileText}
-            title={t('本次日志')}
-            value={errors ?? '—'}
-            unit={errors !== undefined ? t('个错误 · {w} 个警告', { w: badges?.warnings ?? 0 }) : undefined}
-            desc={live.length ? undefined : t('UE 没在运行，点这里看上次的日志')}
-            tone={errors ? 'danger' : 'muted'}
-            onClick={() => go('logs', errors ? 'error' : '')}
-          />
-          <Readout
-            icon={Activity}
-            title={t('帧时间')}
-            value={frame ? frame.frame.toFixed(1) : '—'}
-            unit={frame ? `ms · Game ${frame.game.toFixed(1)} · GPU ${frame.gpu.toFixed(1)}` : undefined}
-            desc={frame ? undefined : live.length ? t('取样中…') : t('UE 没在运行')}
-            tone={frame && frame.frame > 33.4 ? 'warn' : 'muted'}
-            onClick={() => go('perf')}
-          />
-        </div>
-
+        <Readouts show={['procs', 'dirty', 'logs', 'frame']} live={live} badges={badges} lastRun={lastRun} go={go} />
         {/*
           用户 2026-11-21：整页分成左右两栏。左栏「需要你处理」「最近发生的」「实例」，右栏 VS 调试、编辑器选中、扩展、常用；
           宽屏时两栏占满剩下的高度、各自在里面滚，数据隔几秒刷一次条数变了也不让整页跳（用户 2026-11-18）。
@@ -193,7 +99,7 @@ export function Overview() {
               className="ue:lg:min-h-40 ue:lg:flex-1"
               history={hist.data?.items}
               busy={!!busy}
-              onUndo={undoOne}
+              onUndo={d.undoOne}
             />
             <div ref={instRef} className="ue:shrink-0 ue:border-t ue:border-line">
               <Instances />
@@ -218,21 +124,12 @@ export function Overview() {
         </div>
       </div>
       {chat.dialog}
-      <Confirm
-        open={confirmAll}
-        title={t('全部撤回')}
-        okText={t('全部撤回')}
-        danger
-        onOk={() => void undoAll()}
-        onCancel={() => setConfirmAll(false)}
-      >
-        {t(
-          '把还在生效的 {n} 处运行时修改按从新到旧撤回到改之前的值。资源的修改不在这里，用「资源」页的「放弃改动」。',
-          {
-            n: badges?.undoable ?? 0,
-          },
-        )}
-      </Confirm>
+      <UndoAllConfirm
+        open={d.confirmAll}
+        count={badges?.undoable ?? 0}
+        onOk={() => void d.undoAll()}
+        onCancel={() => d.setConfirmAll(false)}
+      />
     </div>
   )
 }

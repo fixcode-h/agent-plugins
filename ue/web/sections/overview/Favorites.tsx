@@ -9,8 +9,27 @@ import { FIXED_BODY } from './Instances.tsx'
 
 /** 常用（从原来的概览搬过来）：宏、收藏的 GM 和控制台命令一键执行，外加截视口 */
 export function Favorites() {
-  const { project, target, openShot } = useUe()
-  const { toast } = h()
+  const { openShot } = useUe()
+  return (
+    <Card
+      title={
+        <>
+          <Star className="ue:h-4 ue:w-4" /> {t('常用')}
+        </>
+      }
+      aside={t('GM 页「常用」里的，在控制台点星标也会加进来')}
+    >
+      <div className={FIXED_BODY}>
+        <FavList onShot={openShot} />
+      </div>
+    </Card>
+  )
+}
+
+/** 常用的按钮一排（概览的卡片、对话右栏的折叠块共用）；给了 onShot 时最后加一个「截视口」 */
+export function FavList({ onShot, className }: { onShot?: () => void; className?: string }) {
+  const { project, target } = useUe()
+  const { toast, cn } = h()
   const { busy, run } = useAction()
   const gm = useLoad(() => pget<GmStore>(project.id, 'gm'), [project.id])
   const g = gm.data
@@ -58,37 +77,31 @@ export function Favorites() {
   const chip =
     'ue:flex ue:h-8 ue:cursor-pointer ue:items-center ue:gap-1.5 ue:rounded-lg ue:border ue:border-line ue:px-2.5 ue:text-body ue:text-fg ue:hover:bg-hover'
   return (
-    <Card
-      title={
-        <>
-          <Star className="ue:h-4 ue:w-4" /> {t('常用')}
-        </>
-      }
-      aside={t('GM 页「常用」里的，在控制台点星标也会加进来')}
-    >
-      <div className={FIXED_BODY}>
-        <div className="ue:flex ue:flex-wrap ue:gap-2 ue:p-4">
-          {favs.map((f) => (
-            <button
-              key={f.key}
-              type="button"
-              disabled={!!busy}
-              onClick={() =>
-                void run(f.key, async () => {
-                  await f.run()
-                  toast.success(t('已执行：{what}', { what: f.label }))
-                })
-              }
-              className={chip}
-            >
-              <f.icon className="ue:h-3.5 ue:w-3.5 ue:text-subtle" /> {f.label}
-            </button>
-          ))}
-          <button type="button" onClick={openShot} className={chip}>
-            <Camera className="ue:h-3.5 ue:w-3.5 ue:text-subtle" /> {t('截视口')}
-          </button>
-        </div>
-      </div>
-    </Card>
+    <div className={cn('ue:flex ue:flex-wrap ue:gap-2 ue:p-4', className)}>
+      {!favs.length && !onShot && (
+        <p className="ue:text-footnote ue:text-subtle">{t('还没有常用的 GM：在 GM 页给 GM 或宏点星标')}</p>
+      )}
+      {favs.map((f) => (
+        <button
+          key={f.key}
+          type="button"
+          disabled={!!busy}
+          onClick={() =>
+            void run(f.key, async () => {
+              await f.run()
+              toast.success(t('已执行：{what}', { what: f.label }))
+            })
+          }
+          className={chip}
+        >
+          <f.icon className="ue:h-3.5 ue:w-3.5 ue:text-subtle" /> {f.label}
+        </button>
+      ))}
+      {onShot && (
+        <button type="button" onClick={onShot} className={chip}>
+          <Camera className="ue:h-3.5 ue:w-3.5 ue:text-subtle" /> {t('截视口')}
+        </button>
+      )}
+    </div>
   )
 }

@@ -32,6 +32,7 @@ export function Readout({
   desc,
   tone = 'muted',
   onClick,
+  compact,
 }: {
   icon: LucideIcon
   title: string
@@ -40,6 +41,8 @@ export function Readout({
   desc?: ReactNode
   tone?: AttnTone
   onClick?: () => void
+  /** 窄栏（对话右栏）：数字小一号、内边距小、不留说明行 */
+  compact?: boolean
 }) {
   const { cn } = h()
   const body = (
@@ -48,14 +51,25 @@ export function Readout({
         <Icon className="ue:h-3.5 ue:w-3.5" /> {title}
       </div>
       <div className="ue:flex ue:min-w-0 ue:items-baseline ue:gap-2">
-        <span className={cn('ue:text-title ue:font-medium ue:tabular-nums', NUM_TONES[tone])}>{value}</span>
+        <span
+          className={cn(
+            compact ? 'ue:text-subtitle' : 'ue:text-title',
+            'ue:font-medium ue:tabular-nums',
+            NUM_TONES[tone],
+          )}
+        >
+          {value}
+        </span>
         {unit && <span className="ue:min-w-0 ue:truncate ue:text-footnote ue:text-muted">{unit}</span>}
       </div>
-      {/* 说明行总占位：取样中、UE 开关这类说明时有时无，不占位的话四个读数一起变高变矮，整页跟着跳 */}
-      <div className="ue:truncate ue:text-caption ue:text-subtle">{desc || '\u00a0'}</div>
+      {/* 说明行总占位：取样中、UE 开关这类说明时有时无，不占位的话四个读数一起变高变矮，整页跟着跳；窄栏里不要这一行 */}
+      {!compact && <div className="ue:truncate ue:text-caption ue:text-subtle">{desc || '\u00a0'}</div>}
     </>
   )
-  const cls = 'ue:flex ue:min-w-0 ue:flex-col ue:gap-1.5 ue:bg-card ue:p-4 ue:text-left'
+  const cls = cn(
+    'ue:flex ue:min-w-0 ue:flex-col ue:bg-card ue:text-left',
+    compact ? 'ue:gap-0.5 ue:px-3 ue:py-2' : 'ue:gap-1.5 ue:p-4',
+  )
   return onClick ? (
     <button
       type="button"
