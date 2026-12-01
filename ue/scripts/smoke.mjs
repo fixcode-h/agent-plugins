@@ -149,6 +149,8 @@ globalThis.__agentPanelServer = {
     // 纯函数的开放模块（文本匹配、镜像注册表）：直接用 .panel 里面板的源码（Node 22 能直接跑 .ts）
     'shared/text-match/index': await import(pathToFileURL(path.join(PANEL, 'shared/text-match/index.ts')).href),
     'shared/mirrors/registry': await import(pathToFileURL(path.join(PANEL, 'shared/mirrors/registry.ts')).href),
+    // 逐行差异（GameTest 脚本快照对比用，包 D）
+    'shared/review/semantic': await import(pathToFileURL(path.join(PANEL, 'shared/review/semantic.ts')).href),
     // 出网请求（面板 server/net）：冒烟测试不走代理，直接 fetch
     'server/net': { netFetch: (url, init) => fetch(url, init) },
     'server/download': {
