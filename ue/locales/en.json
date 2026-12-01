@@ -5824,5 +5824,13 @@
   "进这一块时把游戏时间设成这个倍数，出块恢复：0.5 = 慢一半（看清很短的状态），2 = 快一倍（等冷却）。不填 = 不改": "Sets game time to this multiple while inside this block and restores it on exit: 0.5 = half speed (to catch very short states), 2 = double speed (waiting for cooldowns). Empty = unchanged",
   "倍（0.1–20）": "× (0.1–20)",
   "要在 0.1 到 20 之间": "Must be between 0.1 and 20",
-  "GameTest {v} 起才认时间缩放，现在是 {cur}：先在「UE 插件」里升级": "Time scale needs GameTest {v} or later (installed: {cur}); upgrade it on the \"UE Plugins\" page first"
+  "GameTest {v} 起才认时间缩放，现在是 {cur}：先在「UE 插件」里升级": "Time scale needs GameTest {v} or later (installed: {cur}); upgrade it on the \"UE Plugins\" page first",
+  "正在跑": "Running",
+  "条件检查间隔要填 0 到 60000 之间的毫秒数，0 或空着是每帧": "Condition check interval must be 0–60000 ms; 0 or empty means every frame",
+  "条件检查间隔（毫秒）": "Condition check interval (ms)",
+  "等待、如果、循环的条件多久检查一次": "How often wait / if / loop conditions are checked",
+  "空着或 0 是每帧检查。条件里有很重的 Lua 调用、大范围找对象，或者一个循环要等好几分钟时可以调大省开销；间隔越大越容易漏掉一闪而过的状态，等「某件事发生过」用事件录像带。单个条件上写的「检查间隔」以条件为准。需要 GameTest 2.16.0。": "Empty or 0 checks every frame. Raise it to save cost when a condition makes heavy Lua calls, searches many objects, or a loop waits for minutes; the larger the interval, the easier it is to miss a brief state — to wait for \"something happened\", use an event tape. A check interval written on a single condition wins. Requires GameTest 2.16.0.",
+  "每帧（默认）": "Every frame (default)",
+  "每隔": "Every",
+  "毫秒检查一次（空着按运行设置，默认每帧；越大越容易漏掉一闪而过的状态）": "ms (empty follows run settings, every frame by default; larger values can miss brief states)"
 }

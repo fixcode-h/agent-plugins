@@ -307,7 +307,7 @@ export function CondEditor({
     )
   }
 
-  const settle = (key: 'settleMs' | 'elseSettleMs', def: number) => (
+  const settle = (key: 'settleMs' | 'elseSettleMs' | 'everyMs', def: number | string) => (
     <ui.Input
       size="sm"
       type="number"
@@ -340,6 +340,12 @@ export function CondEditor({
               <span className="ue:text-subtle">{t('毫秒内一直不成立才走「否」')}</span>
             </>
           )}
+          {/* 检查间隔（GameTest 2.16.0）：只为省开销，空着按运行设置（默认每帧） */}
+          <span className="ue:text-subtle">{t('每隔')}</span>
+          {settle('everyMs', t('每帧'))}
+          <span className="ue:text-subtle">
+            {t('毫秒检查一次（空着按运行设置，默认每帧；越大越容易漏掉一闪而过的状态）')}
+          </span>
         </div>
       )}
       {!compact && (

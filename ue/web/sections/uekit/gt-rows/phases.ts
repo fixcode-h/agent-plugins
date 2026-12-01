@@ -239,7 +239,12 @@ export function groupPhases<S extends PhaseRecord>(records: S[], o: PhaseCounts 
     const rows = callTree(mine)
     // 顶层跑完了几步：按记录自己数（第 0 层、有记录的；附带 GM 外面那层 <路径>#hooks 和主步骤算一步）。
     // GameTest 2.9.5 前 gt.job 的 phases 不数 group 这类块，取两者大的；报告只回最后几步时它的更准
-    const top = new Set(rows.filter((x) => x.depth === 0 && x.step).map((x) => (x.step?.path ?? x.key).split('#')[0]))
+    // 卡片补的「正在跑」那一条（status running，GameTest 2.16.0 的 current）还没做完，不算
+    const top = new Set(
+      rows
+        .filter((x) => x.depth === 0 && x.step && x.step.status !== 'running')
+        .map((x) => (x.step?.path ?? x.key).split('#')[0]),
+    )
     const total = count?.total ?? o.totals?.[phase]
     const done = Math.min(Math.max(count?.done ?? 0, top.size), total ?? Infinity)
     let state: PhaseState

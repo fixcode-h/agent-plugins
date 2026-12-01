@@ -32,6 +32,21 @@ export interface GtJob {
   batch?: GtBatch
   /** 此刻的游戏（GameTest 2.10.0，gt.job 和它的推送现取） */
   game?: GtGameNow
+  /** 正在跑的那一步（GameTest 2.16.0，跑着时才有）：卡片标出「正在跑」的那一行 */
+  current?: GtCurrentStep
+}
+
+/** gt.job 的 current：这一步的字段（不含数组）和外面开着的块、调用（外到内） */
+export interface GtCurrentStep {
+  key: string
+  id?: string
+  path?: string
+  block?: boolean
+  calls?: string[]
+  setup?: boolean
+  teardown?: boolean
+  step?: Record<string, unknown>
+  stack?: { key: string; path?: string; step?: Record<string, unknown> }[]
 }
 
 /** 此刻的游戏：在不在跑、哪张图、什么时候开的、编译 / 导表是不是比它新（stale 时下次「确保游戏在跑」会重开） */
