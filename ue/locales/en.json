@@ -5699,5 +5699,19 @@
   "保存时游戏里一个都没找到：模块还没加载、类名写错，或者这时候还没有实例": "Nothing found in the game when saved: the module isn't loaded yet, the class name is wrong, or no instance exists yet",
   "「{n}」此刻找不到：{w}": "\"{n}\" can't be found right now: {w}",
   "游戏没开：Lua 对象只在游戏里有，开游戏后再核对": "The game isn't running: Lua objects only exist in the game. Start the game, then check again",
-  "「{n}」找到了": "\"{n}\" found"
+  "「{n}」找到了": "\"{n}\" found",
+  "步间隔 {d}": "step delay {d}",
+  "UI 操作间隔 {d}": "UI gap {d}",
+  "稳住条件 {d}": "settling {d}",
+  "真正执行 {d}": "running {d}",
+  "时间花在：{parts}": "Time spent on: {parts}",
+  "、": ", ",
+  "起步前等了 {d}。{more}": "Waited {d} before starting. {more}",
+  "等 {d}": "wait {d}",
+  "这一块放慢到 ×{n} 跑": "This block ran slowed down to ×{n}",
+  "这一块加快到 ×{n} 跑": "This block ran sped up to ×{n}",
+  "进这一块时把游戏时间设成这个倍数，出块恢复：0.5 = 慢一半（看清很短的状态），2 = 快一倍（等冷却）。不填 = 不改": "Sets game time to this multiple while inside this block and restores it on exit: 0.5 = half speed (to catch very short states), 2 = double speed (waiting for cooldowns). Empty = unchanged",
+  "倍（0.1–20）": "× (0.1–20)",
+  "要在 0.1 到 20 之间": "Must be between 0.1 and 20",
+  "GameTest {v} 起才认时间缩放，现在是 {cur}：先在「UE 插件」里升级": "Time scale needs GameTest {v} or later (installed: {cur}); upgrade it on the \"UE Plugins\" page first"
 }

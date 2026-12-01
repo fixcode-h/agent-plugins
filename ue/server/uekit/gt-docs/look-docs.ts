@@ -50,6 +50,8 @@ const actionLine = (a: GtDocAction) => ({
   params: a.params,
   ...(a.target ? { target: true } : {}),
   ...(a.editorOnly ? { editorOnly: true } : {}),
+  // 步间隔只停在看得见的动作后面（GameTest 2.15.0）：Agent 据此知道哪些步骤之后会停
+  ...(a.visible ? { visible: true } : {}),
   ...(a.module !== 'GameTest' ? { module: a.module } : {}),
   summary: a.summary,
 })
