@@ -2,7 +2,7 @@ import { PauseCircle, Repeat, ShieldCheck } from 'lucide-react'
 import type { GtPath, GtScript } from '../../../../shared/gt-script/index.ts'
 import { h, t } from '../../../host.ts'
 import { ms, StepIcon } from '../gt-run/step-parts.tsx'
-import { guardTitle, titleOfKey } from './lookup.ts'
+import { guardTitle, stepName } from './lookup.ts'
 import { clock, type LogEntry } from './run-log.ts'
 import { StepWaitBar } from './StepTiming.tsx'
 
@@ -43,7 +43,9 @@ export function RunLogList({
       }}
     >
       {entries.map((e) => {
-        const info = e.kind === 'guard' ? undefined : titleOfKey(doc, e.key)
+        // iter / pause 推送不带 step：用同一步进入时记下的
+        const face = e.step ?? entries.find((x) => x.kind === 'step' && x.key === e.key && x.step)?.step
+        const info = e.kind === 'guard' ? undefined : stepName(doc, { key: e.key, calls: e.calls, step: face })
         const title =
           e.kind === 'guard'
             ? t('守护「{g}」触发', { g: guardTitle(doc, e.key) })
@@ -71,6 +73,8 @@ export function RunLogList({
               disabled={!info?.path}
               onClick={() => info?.path && onSelect(info.path)}
               style={{ paddingLeft: 16 + Math.min(e.depth, 6) * 14 }}
+              // 内部 id 只在悬停时看
+              title={e.kind === 'guard' ? undefined : e.key}
               className={cn(
                 'ue:flex ue:w-full ue:items-start ue:gap-2 ue:py-1.5 ue:pr-4 ue:text-left',
                 info?.path && 'ue:cursor-pointer ue:hover:bg-hover',

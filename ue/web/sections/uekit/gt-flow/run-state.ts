@@ -50,6 +50,8 @@ export interface GtFlowEvent {
   vars?: Record<string, unknown>
   /** 子脚本里的步骤（GameTest 2.8.0）：外层到内层每个 call 步骤的 key，这一步的 id / path 是子脚本里的 */
   calls?: string[]
+  /** 子脚本里的、自动插的步骤进入时带上这一步的字段（GameTest 2.15.2）：打开的脚本里查不到它，名字照它生成 */
+  step?: Record<string, unknown>
 }
 
 export const emptyRun = (): FlowRunState => ({ active: false, paused: false, steps: {}, guards: {} })

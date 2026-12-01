@@ -20,6 +20,7 @@ import { groupPhases, listedSteps, outcomeOf, PHASE_TITLE, type PhaseGroup, type
 import { ancestorsOf, failedLeaves } from '../gt-rows/tree-view.ts'
 import { FailList, type FailItem } from './FailList.tsx'
 import { ReportPhase } from './ReportPhase.tsx'
+import { recordName } from './lookup.ts'
 import { reportRowName } from './ReportRow.tsx'
 import { ReportVerdict, verdictOf } from './ReportVerdict.tsx'
 import { fixOf } from '../../../../shared/gt-run/fix.ts'
@@ -183,7 +184,7 @@ export function RunReport({
   }
   const stepName = (p: string) => {
     const s = list.find((x) => x.path === p)
-    return s ? s.title || s.note || s.action : p
+    return s ? recordName(doc, s) : p
   }
   return (
     <div ref={box} data-gt-report={outcome} className="ue:flex ue:flex-col">

@@ -22,6 +22,10 @@ export interface LogEntry {
   waitMs?: number
   /** 开跑后第几毫秒 */
   at: number
+  /** 子脚本的调用链：名字不按打开的脚本查，缩进多几层 */
+  calls?: string[]
+  /** 这一步的字段（GameTest 2.15.2 起子脚本、自动插的步骤进入时带）：显示名字用 */
+  step?: Record<string, unknown>
 }
 
 export interface RunLog {
@@ -49,7 +53,24 @@ export function applyLog(log: RunLog, e: GtFlowEvent, now: number): RunLog {
   if (key.endsWith('#hooks')) return base
   const at = now - t0
   const n = (base.entries[base.entries.length - 1]?.n ?? -1) + 1
-  const depth = depthOf(e.path) + (base.inGuard ? 1 : 0)
+  const calls = e.calls?.filter((c) => typeof c === 'string' && c)
+  // 子脚本里的步骤挂在 call 那一步下面：按最近一次进那个 call 的记录的缩进再往里一层（call 可能在块里，层数不等于调用链长度）
+  const callRow = calls?.length
+    ? [...base.entries]
+        .reverse()
+        .find(
+          (x) =>
+            x.kind === 'step' &&
+            x.key === calls[calls.length - 1] &&
+            (x.calls ?? []).join('/') === calls.slice(0, -1).join('/'),
+        )
+    : undefined
+  const depth =
+    depthOf(e.path) +
+    (calls?.length ? (callRow ? callRow.depth + 1 : calls.length) : 0) +
+    (base.inGuard && !callRow ? 1 : 0)
+  const scope = calls?.length ? { calls } : {}
+  const sameScope = (x: LogEntry) => (x.calls ?? []).join('/') === (calls ?? []).join('/')
   const push = (x: Omit<LogEntry, 'n' | 'at'>, inGuard = base.inGuard): RunLog => ({
     ...base,
     t0,
@@ -58,13 +79,13 @@ export function applyLog(log: RunLog, e: GtFlowEvent, now: number): RunLog {
   })
   switch (e.phase) {
     case 'enter':
-      return push({ kind: 'step', key, depth, status: 'running' })
+      return push({ kind: 'step', key, depth, status: 'running', ...scope, ...(e.step ? { step: e.step } : {}) })
     case 'leave': {
       // 补到最近一条还在跑的同一步上（循环里同一步进出多次，补最后那次）
       const entries = [...base.entries]
       for (let i = entries.length - 1; i >= 0; i--) {
         const x = entries[i]
-        if (x.kind === 'step' && x.key === key && x.status === 'running') {
+        if (x.kind === 'step' && x.key === key && x.status === 'running' && sameScope(x)) {
           entries[i] = { ...x, status: (e.status as LogEntry['status']) ?? 'passed', ms: e.ms, waitMs: e.waitMs }
           return { ...base, t0, entries }
         }
@@ -73,13 +94,14 @@ export function applyLog(log: RunLog, e: GtFlowEvent, now: number): RunLog {
         kind: 'step',
         key,
         depth,
+        ...scope,
         status: (e.status as LogEntry['status']) ?? 'passed',
         ms: e.ms,
         waitMs: e.waitMs,
       })
     }
     case 'iter':
-      return push({ kind: 'iter', key, depth, iter: e.iter })
+      return push({ kind: 'iter', key, depth, iter: e.iter, ...scope })
     case 'guard':
       return push(
         { kind: 'guard', key: e.guard ?? key, depth: base.inGuard ? depth - 1 : depth, status: 'running' },
@@ -95,7 +117,7 @@ export function applyLog(log: RunLog, e: GtFlowEvent, now: number): RunLog {
       return { ...base, t0, entries, inGuard: false }
     }
     case 'pause':
-      return push({ kind: 'pause', key, depth })
+      return push({ kind: 'pause', key, depth, ...scope })
     default:
       return base
   }
