@@ -200,7 +200,16 @@ export function listedSteps<S extends PhaseRecord>(records: S[]): S[] {
     .filter((s): s is S => !!s && !s.block)
 }
 
-export type PhaseState = 'pending' | 'running' | 'passed' | 'failed' | 'blocked' | 'warned' | 'empty' | 'skipped'
+export type PhaseState =
+  | 'pending'
+  | 'running'
+  | 'paused'
+  | 'passed'
+  | 'failed'
+  | 'blocked'
+  | 'warned'
+  | 'empty'
+  | 'skipped'
 
 export interface PhaseGroup<S> {
   phase: PhaseKey
@@ -209,6 +218,8 @@ export interface PhaseGroup<S> {
   done: number
   total?: number
   state: PhaseState
+  /** 这段失败了几步（不算警告、被现场重试取代的） */
+  failed: number
 }
 
 export interface PhaseCounts {
@@ -216,6 +227,8 @@ export interface PhaseCounts {
   phases?: Partial<Record<PhaseKey, { done: number; total: number }>>
   /** 没有 phases 时（看报告）每段共几步：按脚本各段的步数，没跑的段也能写出几步没跑 */
   totals?: Partial<Record<PhaseKey, number>>
+  /** 整次运行停住了（断点、to / through、失败后现场停住）：正在跑的那段是 paused，不再转圈 */
+  paused?: boolean
 }
 
 const bad = (r: PhaseRecord) => r.status === 'failed' && !r.warn && !r.superseded
@@ -249,7 +262,7 @@ export function groupPhases<S extends PhaseRecord>(records: S[], o: PhaseCounts 
     const done = Math.min(Math.max(count?.done ?? 0, top.size), total ?? Infinity)
     let state: PhaseState
     if (total === 0) state = 'empty'
-    else if (current === phase) state = 'running'
+    else if (current === phase) state = o.paused ? 'paused' : 'running'
     else if (current && PHASE_ORDER.indexOf(current) < i) state = 'pending'
     else if (mine.some(bad)) state = phase === 'setup' ? 'blocked' : 'failed'
     else if (!mine.length)
@@ -257,7 +270,7 @@ export function groupPhases<S extends PhaseRecord>(records: S[], o: PhaseCounts 
     else if (mine.every((r) => r.status === 'skipped')) state = 'skipped'
     else if (mine.some((r) => r.warn)) state = 'warned'
     else state = 'passed'
-    return { phase, rows, done, total, state }
+    return { phase, rows, done, total, state, failed: mine.filter(bad).length }
   })
 }
 

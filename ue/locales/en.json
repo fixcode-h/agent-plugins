@@ -5878,5 +5878,8 @@
   "错误 / 警告 / 全部，高度可以拖": "Errors / warnings / all, drag to resize",
   "GM 页「常用」里的宏和 GM，一键执行": "Macros and GMs from the GM page's favorites, one click to run",
   "截一张当前目标的视口": "Capture the current target's viewport",
-  "这个项目最近的 GameTest 运行（不限这个对话）": "This project's recent GameTest runs (not only this chat)"
+  "这个项目最近的 GameTest 运行（不限这个对话）": "This project's recent GameTest runs (not only this chat)",
+  "停在这里": "Stopped here",
+  "停在第 {n} 步 · 失败 {f} 步": "Stopped at step {n} · {f} failed",
+  "停在第 {n} 步": "Stopped at step {n}"
 }
