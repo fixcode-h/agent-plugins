@@ -9,10 +9,9 @@ import { useEditCtx } from '../gt-edit/ctx.ts'
 import { evidenceOf } from '../GtEvidence.tsx'
 import type { RunOutcome } from '../gt-run/outcome.tsx'
 import type { GtStep as ReportStep } from '../gt-run/step-parts.tsx'
+import { recordName } from './lookup.ts'
 import { debugSession } from './session.ts'
 import { VerdictBar, type Verdict } from './VerdictBar.tsx'
-
-const stepName = (s: ReportStep) => s.title || s.note || s.action
 
 /** 报告的结论一句话（全面审视 U6）：失败写第一个失败的步骤和原因，被停 / 前置不满足写原因和该怎么办 */
 export function verdictOf(x: {
@@ -44,7 +43,9 @@ export function verdictOf(x: {
   if (x.outcome === 'blocked')
     return {
       outcome: 'blocked',
-      title: x.firstBad ? t('前置不满足：「{s}」没通过', { s: stepName(x.firstBad) }) : t('前置不满足：测试没开始'),
+      title: x.firstBad
+        ? t('前置不满足：「{s}」没通过', { s: recordName(x.doc, x.firstBad) })
+        : t('前置不满足：测试没开始'),
       detail: [x.firstBad?.message, t('先补上前置（配置、资源、环境）再跑，不要改测试脚本')]
         .filter(Boolean)
         .join(' · '),
@@ -55,8 +56,8 @@ export function verdictOf(x: {
       outcome: 'failed',
       title:
         x.failed > 1
-          ? t('「{s}」等 {n} 步失败', { s: stepName(x.firstBad), n: x.failed })
-          : t('「{s}」失败', { s: stepName(x.firstBad) }),
+          ? t('「{s}」等 {n} 步失败', { s: recordName(x.doc, x.firstBad), n: x.failed })
+          : t('「{s}」失败', { s: recordName(x.doc, x.firstBad) }),
       detail: x.firstBad.message,
       meta,
     }

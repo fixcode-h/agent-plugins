@@ -25,7 +25,7 @@ const baseName = (p: string) => p.slice(p.lastIndexOf('/') + 1)
 /**
  * 表格页顶上打开的文件页签：像编辑器一样能同时开几个表来回切。
  * 有没保存改动的页签名字后面一个点，悬停时点换成关闭按钮；只读的带锁。
- * 中键关闭，右键「关闭其它 / 关闭右侧 / 复制路径 / 在文件树中定位」，拖动排序；多了右边有「全部页签」下拉
+ * 中键关闭，右键「关闭其它 / 关闭右侧 / 复制完整或相对路径 / 在文件树中定位 / 在文件管理器中显示」，拖动排序；多了右边有「全部页签」下拉
  */
 export function TableTabs({
   paths,
@@ -37,8 +37,14 @@ export function TableTabs({
   onCloseMany,
   onReorder,
   onLocate,
+  onReveal,
+  fullPath = (p) => p,
   children,
 }: {
+  /** 在系统的文件管理器里显示 */
+  onReveal?: (p: string) => void
+  /** 表格路径对应的本机完整路径：右键「复制完整路径」用 */
+  fullPath?: (p: string) => string
   paths: string[]
   active: string
   dirty?: Set<string>
@@ -148,10 +154,16 @@ export function TableTabs({
                   <ContextMenuItem onSelect={() => onCloseMany(paths.slice(i + 1))}>{t('关闭右侧')}</ContextMenuItem>
                 )}
                 <ContextMenuSeparator />
+                <ContextMenuItem onSelect={() => void copyText(fullPath(p), { done: t('已复制路径') })}>
+                  {t('复制完整路径')}
+                </ContextMenuItem>
                 <ContextMenuItem onSelect={() => void copyText(p, { done: t('已复制路径') })}>
-                  {t('复制路径')}
+                  {t('复制相对路径')}
                 </ContextMenuItem>
                 {onLocate && <ContextMenuItem onSelect={() => onLocate(p)}>{t('在文件树中定位')}</ContextMenuItem>}
+                {onReveal && (
+                  <ContextMenuItem onSelect={() => onReveal(p)}>{t('在文件管理器中显示')}</ContextMenuItem>
+                )}
               </ContextMenuContent>
             </ContextMenu>
           )

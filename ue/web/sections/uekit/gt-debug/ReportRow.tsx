@@ -6,7 +6,7 @@ import { StepIcon, type GtStep as ReportStep } from '../gt-run/step-parts.tsx'
 import type { TreeRow } from '../gt-rows/phases.ts'
 import { TREE_TEXT, treePad, TreeRules } from '../gt-rows/TreeLine.tsx'
 import { autoNote, durText } from '../gt-rows/tree-view.ts'
-import { titleOfKey } from './lookup.ts'
+import { recordName, stepName, titleOfKey } from './lookup.ts'
 import { ReportValues } from './ReportValues.tsx'
 import { StepWaitBar } from './StepTiming.tsx'
 import { payloadViewsOf } from './views.ts'
@@ -31,10 +31,9 @@ export function reportRowName(row: TreeRow<ReportStep>, doc?: GtScript) {
   if (!s)
     return row.kind === 'block'
       ? titleOfKey(doc, row.key).title || t('步骤 {name}', { name: row.key })
-      : t('调用 {name}', { name: row.key })
-  // 子脚本里的步骤路径相对子脚本：不对到这份脚本的节点上
-  const info = s.calls?.length ? undefined : titleOfKey(doc, String(s.id ?? s.path ?? ''))
-  return (info?.path && info.title) || s.title || s.note || s.action
+      : t('调用 {name}', { name: stepName(doc, { key: row.key }).title })
+  // 和运行记录同一份命名（lookup.ts 的 stepName）：子脚本里的不对到这份脚本上，对不上的按记录里的字段生成「点击 …」
+  return recordName(doc, s)
 }
 
 /**
@@ -114,7 +113,10 @@ export function ReportRow({
           <span className="ue:shrink-0">
             <StepIcon s={!s ? undefined : soft ? 'warned' : s.status} />
           </span>
-          <span className={cn('ue:min-w-0 ue:truncate ue:text-footnote', s ? 'ue:text-fg' : 'ue:text-muted')}>
+          <span
+            className={cn('ue:min-w-0 ue:truncate ue:text-footnote', s ? 'ue:text-fg' : 'ue:text-muted')}
+            title={String(s?.id ?? s?.path ?? row.key)}
+          >
             {reportRowName(row, doc)}
           </span>
           {kids > 0 && <span className="ue:shrink-0 ue:text-caption ue:text-subtle">{t('{n} 步', { n: kids })}</span>}

@@ -60,3 +60,23 @@ test('附带 GM：外面包的那层不记，每条附带 GM 缩在步骤下面�
     ],
   )
 })
+
+test('子脚本里的步骤：挂在 call 下面多缩一层、带上步骤字段，同名 id 不和这个脚本的混在一起', () => {
+  let l = emptyLog()
+  l = applyLog(l, { runId: 'r1', phase: 'enter', id: 'prep', path: 'setup.0.do.0' }, 0)
+  l = applyLog(l, { runId: 'r1', phase: 'enter', id: 'l0', path: 'steps.0' }, 0)
+  l = applyLog(
+    l,
+    { runId: 'r1', phase: 'enter', id: 'l0', path: 'steps.0', calls: ['prep'], step: { action: 'wait', ms: 1000 } },
+    10,
+  )
+  l = applyLog(l, { runId: 'r1', phase: 'leave', id: 'l0', path: 'steps.0', calls: ['prep'], status: 'passed' }, 20)
+  assert.deepEqual(
+    l.entries.map((e) => [e.key, e.status, e.depth, e.calls?.join('/') ?? '', e.step?.action ?? '']),
+    [
+      ['prep', 'running', 1, '', ''],
+      ['l0', 'running', 0, '', ''],
+      ['l0', 'passed', 2, 'prep', 'wait'],
+    ],
+  )
+})
