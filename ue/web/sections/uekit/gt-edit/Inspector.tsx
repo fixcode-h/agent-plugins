@@ -143,7 +143,7 @@ export function Inspector({
           </Section>
         )}
         <Section title={t('出错和跳过')}>
-          <CommonFields step={step} onChange={set} />
+          <CommonFields step={step} onChange={set} gtVersion={gtVersion} />
         </Section>
         <Section title={t('附带 GM')}>
           <HooksEditor step={step} onChange={set} />

@@ -18,6 +18,8 @@ export interface LogEntry {
   status?: 'running' | 'passed' | 'failed' | 'skipped' | 'already' | 'warned'
   iter?: number
   ms?: number
+  /** 起步前等了多久（GameTest 2.15.0 的 gt.flow waitMs）：记录里画成一条浅色条 */
+  waitMs?: number
   /** 开跑后第几毫秒 */
   at: number
 }
@@ -63,11 +65,18 @@ export function applyLog(log: RunLog, e: GtFlowEvent, now: number): RunLog {
       for (let i = entries.length - 1; i >= 0; i--) {
         const x = entries[i]
         if (x.kind === 'step' && x.key === key && x.status === 'running') {
-          entries[i] = { ...x, status: (e.status as LogEntry['status']) ?? 'passed', ms: e.ms }
+          entries[i] = { ...x, status: (e.status as LogEntry['status']) ?? 'passed', ms: e.ms, waitMs: e.waitMs }
           return { ...base, t0, entries }
         }
       }
-      return push({ kind: 'step', key, depth, status: (e.status as LogEntry['status']) ?? 'passed', ms: e.ms })
+      return push({
+        kind: 'step',
+        key,
+        depth,
+        status: (e.status as LogEntry['status']) ?? 'passed',
+        ms: e.ms,
+        waitMs: e.waitMs,
+      })
     }
     case 'iter':
       return push({ kind: 'iter', key, depth, iter: e.iter })

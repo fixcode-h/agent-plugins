@@ -5693,5 +5693,19 @@
   "运行窗是游戏视口外的悬浮小窗：场景名、第几步、说明，带暂停 / 继续、单步、停止按钮，可以拖到屏幕任何地方，不抢游戏焦点、不进截图。控件框和点击标记仍画在视口里。": "The run window floats outside the game viewport: scenario name, current step and notes, with Pause / Resume, Step and Stop buttons. Drag it anywhere on screen; it never takes focus from the game and stays out of screenshots. Control boxes and click marks are still drawn in the viewport.",
   "要 GameTest 2.14.0 才有：到「UE 插件」更新 GameTest 后重新编译。旧版画在视口中上方。": "Requires GameTest 2.14.0: update GameTest under \"UE plugins\" and rebuild. Older versions draw it at the top of the viewport.",
   "视口外的运行窗（默认）": "Run window outside the viewport (default)",
-  "视口中上方": "Top of the viewport"
+  "视口中上方": "Top of the viewport",
+  "步间隔 {d}": "step delay {d}",
+  "UI 操作间隔 {d}": "UI gap {d}",
+  "稳住条件 {d}": "settling {d}",
+  "真正执行 {d}": "running {d}",
+  "时间花在：{parts}": "Time spent on: {parts}",
+  "、": ", ",
+  "起步前等了 {d}。{more}": "Waited {d} before starting. {more}",
+  "等 {d}": "wait {d}",
+  "这一块放慢到 ×{n} 跑": "This block ran slowed down to ×{n}",
+  "这一块加快到 ×{n} 跑": "This block ran sped up to ×{n}",
+  "进这一块时把游戏时间设成这个倍数，出块恢复：0.5 = 慢一半（看清很短的状态），2 = 快一倍（等冷却）。不填 = 不改": "Sets game time to this multiple while inside this block and restores it on exit: 0.5 = half speed (to catch very short states), 2 = double speed (waiting for cooldowns). Empty = unchanged",
+  "倍（0.1–20）": "× (0.1–20)",
+  "要在 0.1 到 20 之间": "Must be between 0.1 and 20",
+  "GameTest {v} 起才认时间缩放，现在是 {cur}：先在「UE 插件」里升级": "Time scale needs GameTest {v} or later (installed: {cur}); upgrade it on the \"UE Plugins\" page first"
 }

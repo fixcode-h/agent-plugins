@@ -85,11 +85,24 @@
 
 ```json
 [
-  { "id": "s1", "action": "obj.call", "obj": "@sub.ClinkSubsystem", "function": "GetStateName", "expect": { "equals": "AwaitGuide" } },
+  {
+    "id": "s1",
+    "action": "obj.call",
+    "obj": "@sub.ClinkSubsystem",
+    "function": "GetStateName",
+    "expect": { "equals": "AwaitGuide" }
+  },
   { "id": "s2", "action": "assert", "cond": { "value": "@events.clink.counts.GuideRequired", "equals": 1 } },
   { "id": "s3", "action": "assert", "cond": { "value": "@events.clink.counts.RoundStarted", "equals": 0 } },
   { "id": "s4", "action": "wait", "until": "seconds", "seconds": 3 },
-  { "id": "s5", "action": "obj.call", "obj": "@sub.ClinkSubsystem", "function": "GetRoundResult", "args": { "Round": 2 }, "saveAs": "r2" },
+  {
+    "id": "s5",
+    "action": "obj.call",
+    "obj": "@sub.ClinkSubsystem",
+    "function": "GetRoundResult",
+    "args": { "Round": 2 },
+    "saveAs": "r2"
+  },
   { "id": "s6", "action": "assert", "expr": "$r2 == 'Win'" }
 ]
 ```
@@ -98,18 +111,37 @@
 
 ```json
 [
-  { "id": "s1", "action": "assert", "title": "进入等待引导",
+  {
+    "id": "s1",
+    "action": "assert",
+    "title": "进入等待引导",
     "note": "开始玩法后应先停在等引导：引导请求恰好一次、状态是 AwaitGuide、还没开第一回合",
-    "cond": { "all": [
-      { "value": "@events.clink.counts.GuideRequired", "equals": 1 },
-      { "expr": "@sub.ClinkSubsystem.GetStateName() == 'AwaitGuide'" },
-      { "value": "@events.clink.counts.RoundStarted", "equals": 0 } ] } },
-  { "id": "s2", "action": "wait", "until": "cond", "title": "等第 2 回合结算",
+    "cond": {
+      "all": [
+        { "value": "@events.clink.counts.GuideRequired", "equals": 1 },
+        { "expr": "@sub.ClinkSubsystem.GetStateName() == 'AwaitGuide'" },
+        { "value": "@events.clink.counts.RoundStarted", "equals": 0 }
+      ]
+    }
+  },
+  {
+    "id": "s2",
+    "action": "wait",
+    "until": "cond",
+    "title": "等第 2 回合结算",
     "note": "按回合号等，不按累计事件数，免得第 1 回合的结算被算进来",
-    "cond": { "expr": "@sub.ClinkSubsystem.GetRoundResult(2) != ''" } },
-  { "id": "s3", "action": "obj.call", "obj": "@sub.ClinkSubsystem", "function": "GetRoundResult",
-    "args": { "Round": 2 }, "expect": { "equals": "Win" }, "title": "第 2 回合判赢",
-    "note": "第 2 回合出了相同的手势，应判 Win" }
+    "cond": { "expr": "@sub.ClinkSubsystem.GetRoundResult(2) != ''" }
+  },
+  {
+    "id": "s3",
+    "action": "obj.call",
+    "obj": "@sub.ClinkSubsystem",
+    "function": "GetRoundResult",
+    "args": { "Round": 2 },
+    "expect": { "equals": "Win" },
+    "title": "第 2 回合判赢",
+    "note": "第 2 回合出了相同的手势，应判 Win"
+  }
 ]
 ```
 
@@ -185,21 +217,22 @@ GM 和对象调用都做不到时才写。代码存在脚本 JSON 或函数库 J
 
 ## 失败了怎么判断
 
-| 现象                                               | 多半是                                                 | 怎么改                                                                                                     |
-| -------------------------------------------------- | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
-| `ref_not_found` / 等对象超时，截图里界面根本没打开 | 前一步没触发（按钮绑定、条件不满足）                   | 看前一步的 `payload` 和日志；是功能问题就报给用户                                                          |
-| 截图里界面开着，但 `ref_not_found`                 | 类名或标识写错、条目的 `in` 不对                       | `props` 看实际的值，`payload.ref.candidates` 看候选；标识值不对就改值，类不对就照 `widgets` / `inspect` 改 |
-| `part_missing`                                     | 部件名写错、部件在嵌套 WBP 里                          | `widgets` 重读，嵌套用 `Header.BtnClose`                                                                   |
-| `ref_ambiguous`                                    | 标识不唯一                                             | 照报错里的建议多加一个属性，或加 `near`                                                                    |
-| `op_type`                                          | `op` 和属性类型对不上                                  | 按 `props` 的 `kind` / `opsByKind` 换 `op`                                                                 |
-| 条件时成时不成                                     | 界面刚打开数据还没刷                                   | 加大 `settleMs`；反面判断只在所在界面已在屏上时才算                                                        |
-| 被引导、公告挡住                                   | 缺守护                                                 | 加守护，不要加 `wait seconds`                                                                              |
-| `close_failed`                                     | `how` 里的方式都没关掉                                 | 看 `payload.close` 每种方式的结果，换一种或在 `closeRules` 定好                                            |
-| 断言实际值不对、日志里有 Error / Lua 报错          | 功能 bug                                               | 给用户看证据（步骤、实际值、快照点记录、日志行、截图），说明判断                                           |
-| 交互没反应、对话没出现、选项点了不进玩法           | 前置配置缺失或不对                                     | 回头查前置清单那几项（表格行、剧情、状态蓝图），补齐、导表后直接重跑（预备段自动重开游戏）                 |
-| 摆位、断言对的不是你以为的那个对象                 | 一个东西在游戏里可能对应不止一个 Actor（看业务怎么拆） | 先 `ue_find` / `resolve` 把候选全列出来，按类和属性确认是哪个再写引用，不按第一个命中下结论                |
-| `wait` 报「等不到：…不存在」                       | 模块没 require、函数 / 字段名写错                      | `ue_lua eval` 看实际有什么，改名字；要等异步加载的写 `failFast: 秒数`                                      |
-| `outcome: "aborted"`（游戏被停止）                 | 跑的过程中 PIE 被停了                                  | 不是脚本的问题，不改脚本，直接重跑                                                                         |
+| 现象                                               | 多半是                                                 | 怎么改                                                                                                                                                                                                                  |
+| -------------------------------------------------- | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ref_not_found` / 等对象超时，截图里界面根本没打开 | 前一步没触发（按钮绑定、条件不满足）                   | 看前一步的 `payload` 和日志；是功能问题就报给用户                                                                                                                                                                       |
+| 截图里界面开着，但 `ref_not_found`                 | 类名或标识写错、条目的 `in` 不对                       | `props` 看实际的值，`payload.ref.candidates` 看候选；标识值不对就改值，类不对就照 `widgets` / `inspect` 改                                                                                                              |
+| `part_missing`                                     | 部件名写错、部件在嵌套 WBP 里                          | `widgets` 重读，嵌套用 `Header.BtnClose`                                                                                                                                                                                |
+| `ref_ambiguous`                                    | 标识不唯一                                             | 照报错里的建议多加一个属性，或加 `near`                                                                                                                                                                                 |
+| `op_type`                                          | `op` 和属性类型对不上                                  | 按 `props` 的 `kind` / `opsByKind` 换 `op`                                                                                                                                                                              |
+| 条件时成时不成                                     | 界面刚打开数据还没刷                                   | 加大 `settleMs`；反面判断只在所在界面已在屏上时才算                                                                                                                                                                     |
+| 很短的状态（几百毫秒）等不到、看到了下一步已经变了 | 节奏慢：步骤间在等步间隔、条件在稳住                   | 看报告每步的 `timing`（`delayMs` 步间隔、`settleMs` 稳住）找时间花在哪；读代码值的条件不用写 `settleMs`（默认 0）；还不够就在那一段的块上写 `"timeScale": 0.5` 放慢，**不要用 `console slomo`**（常常没执行、也不还原） |
+| 被引导、公告挡住                                   | 缺守护                                                 | 加守护，不要加 `wait seconds`                                                                                                                                                                                           |
+| `close_failed`                                     | `how` 里的方式都没关掉                                 | 看 `payload.close` 每种方式的结果，换一种或在 `closeRules` 定好                                                                                                                                                         |
+| 断言实际值不对、日志里有 Error / Lua 报错          | 功能 bug                                               | 给用户看证据（步骤、实际值、快照点记录、日志行、截图），说明判断                                                                                                                                                        |
+| 交互没反应、对话没出现、选项点了不进玩法           | 前置配置缺失或不对                                     | 回头查前置清单那几项（表格行、剧情、状态蓝图），补齐、导表后直接重跑（预备段自动重开游戏）                                                                                                                              |
+| 摆位、断言对的不是你以为的那个对象                 | 一个东西在游戏里可能对应不止一个 Actor（看业务怎么拆） | 先 `ue_find` / `resolve` 把候选全列出来，按类和属性确认是哪个再写引用，不按第一个命中下结论                                                                                                                             |
+| `wait` 报「等不到：…不存在」                       | 模块没 require、函数 / 字段名写错                      | `ue_lua eval` 看实际有什么，改名字；要等异步加载的写 `failFast: 秒数`                                                                                                                                                   |
+| `outcome: "aborted"`（游戏被停止）                 | 跑的过程中 PIE 被停了                                  | 不是脚本的问题，不改脚本，直接重跑                                                                                                                                                                                      |
 
 报告里每一条结论都要有证据：哪一步、实际值、日志行或截图路径。不确定是 bug 还是脚本问题时说清楚还要确认什么。
 
