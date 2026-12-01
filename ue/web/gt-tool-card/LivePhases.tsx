@@ -1,3 +1,4 @@
+import { CirclePause } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { h, t } from '../host.ts'
 import { StepIcon } from '../sections/uekit/gt-run/step-parts.tsx'
@@ -6,6 +7,7 @@ import { groupPhases, pendingRows, type PhaseKey, type TreeRow } from '../sectio
 import { PhaseRow, phaseSummary } from '../sections/uekit/gt-rows/PhaseHead.tsx'
 import { stepTitle } from '../sections/uekit/gt-step-title.ts'
 import { liveStepLine } from './state.ts'
+import { blockFailed, hasRecord } from './live-rows.ts'
 import { Times } from '../sections/uekit/gt-debug/ReportRow.tsx'
 import { TREE_TEXT, treePad, TreeRules } from '../sections/uekit/gt-rows/TreeLine.tsx'
 import { durText } from '../sections/uekit/gt-rows/tree-view.ts'
@@ -26,10 +28,13 @@ export type GtOutline = Partial<Record<PhaseKey, Record<string, unknown>[]>>
 export function LivePhases({ job, outline }: { job?: GtJob; outline?: GtOutline }) {
   // 附带 GM 外面包的那层（<路径>#hooks）不列：主步骤和每条附带 GM 各有一条记录（和报告一致）
   const done = (job?.steps ?? []).filter((s) => !String(s.path ?? '').endsWith('#hooks'))
-  // 正在跑的那一步（GameTest 2.16.0 的 current）：没有记录前先补一条「正在跑」的，挂在它所在的块 / 调用下面
-  const live = job?.busy ? liveRecord(job.current) : undefined
+  // 停住了（断点、to / through、失败后现场停住 pauseOnFail）：不再转圈，停住的那一步标暂停，失败的照常标红叉（用户 2026-12-01）
+  const paused = job?.status === 'paused'
+  // 正在跑的那一步（GameTest 2.16.0 的 current）：没有记录前先补一条「正在跑」的，挂在它所在的块 / 调用下面。
+  // 停住时 current 还指着停住的那一步：它已经有记录（失败停住、through 停在跑完后）就不补，补了会把失败那条合并盖掉
+  const live = job?.busy && !(paused && hasRecord(done, job.current)) ? liveRecord(job.current, paused) : undefined
   const steps = live ? [...done, live] : done
-  const groups = groupPhases(steps, { live: true, phase: job?.phase, phases: job?.phases })
+  const groups = groupPhases(steps, { live: true, phase: job?.phase, phases: job?.phases, paused })
   // 人点过的按人点的，没点过的跟着跑到哪段走
   const [manual, setManual] = useState<Partial<Record<PhaseKey, boolean>>>({})
   return (
@@ -37,11 +42,12 @@ export function LivePhases({ job, outline }: { job?: GtJob; outline?: GtOutline 
       {groups.map((g) => {
         const def = outline?.[g.phase]
         const waiting = g.state === 'running' || g.state === 'pending'
-        const later = waiting ? pendingRows(g.phase, steps, g.rows, def, g.state === 'running') : []
+        const later =
+          waiting || g.state === 'paused' ? pendingRows(g.phase, steps, g.rows, def, g.state === 'running') : []
         // 跑完的块只留块那一行，块里的步骤看报告：列出来的行和「第 n/m 步」对得上
         const visible = g.rows.filter((r) => !r.inDone)
         const all = [...visible, ...later]
-        const open = manual[g.phase] ?? g.state === 'running'
+        const open = manual[g.phase] ?? (g.state === 'running' || g.state === 'paused')
         const canOpen = all.length > 0
         // 列不下时：已跑完的留最近几步，接着是下一步和后面的
         const start = Math.max(0, Math.min(visible.length - DONE_KEEP, all.length - LIVE_ROWS))
@@ -52,22 +58,25 @@ export function LivePhases({ job, outline }: { job?: GtJob; outline?: GtOutline 
         const after = tops(all.slice(start + shown.length))
         // 正在跑的那一行（整行高亮）：下一个要跑的步骤；块、子脚本跑到一半时是最里层还在跑的那个块
         const nextAt = shown.findIndex((r) => r.next)
-        const liveAt = shown.findIndex((r) => r.step?.status === LIVE)
+        const liveAt = shown.findIndex((r) => r.step?.status === LIVE || r.step?.status === PAUSED)
         const runningAt =
-          g.state !== 'running'
-            ? -1
-            : liveAt >= 0
-              ? liveAt
-              : nextAt >= 0
-                ? nextAt
-                : shown.findLastIndex((r) => !r.step && !r.pending)
+          g.state === 'paused'
+            ? liveAt
+            : g.state !== 'running'
+              ? -1
+              : liveAt >= 0
+                ? liveAt
+                : nextAt >= 0
+                  ? nextAt
+                  : shown.findLastIndex((r) => !r.step && !r.pending)
         return (
           <div key={g.phase} className="ue:py-0.5">
             <div className="ue:px-3">
               <PhaseRow
                 phase={g.phase}
                 state={g.state}
-                summary={phaseSummary(g.state, g.done, g.total)}
+                failed={g.failed}
+                summary={phaseSummary(g.state, g.done, g.total, g.failed)}
                 open={open && canOpen}
                 onToggle={canOpen ? () => setManual((m) => ({ ...m, [g.phase]: !open })) : undefined}
               />
@@ -84,6 +93,8 @@ export function LivePhases({ job, outline }: { job?: GtJob; outline?: GtOutline 
                     rule={i > 0 || start > 0}
                     running={i === runningAt}
                     current={job?.current}
+                    failed={blockFailed(shown, i)}
+                    paused={paused}
                   />
                 ))}
                 {after > 0 && <More text={t('后面还有 {n} 步', { n: after })} />}
@@ -107,9 +118,11 @@ function More({ text }: { text: string }) {
 
 /** 正在跑、还没有记录的那一步的状态（只在卡片里用，不进报告） */
 const LIVE = 'running'
+/** 停在这一步、还没跑（断点、to）：暂停图标 */
+const PAUSED = 'paused'
 
 /** gt.job 的 current 变成一条记录：叶子才补（块自己的记录是「块跑完」的意思，补了会把块提前收口） */
-function liveRecord(c?: GtCurrentStep): Step | undefined {
+function liveRecord(c: GtCurrentStep | undefined, paused: boolean): Step | undefined {
   if (!c || c.block || !c.step) return undefined
   const s = c.step
   const str = (k: string) => (typeof s[k] === 'string' ? (s[k] as string) : undefined)
@@ -124,8 +137,8 @@ function liveRecord(c?: GtCurrentStep): Step | undefined {
     title: str('title'),
     note: str('note'),
     target: str('target'),
-    status: LIVE,
-    message: t('正在跑'),
+    status: paused ? PAUSED : LIVE,
+    message: paused ? t('停在这里') : t('正在跑'),
   } as Step
 }
 
@@ -160,6 +173,7 @@ function Line({
   children: ReactNode
   title?: string
   'data-gt-pending'?: string
+  'data-gt-block'?: string
 }) {
   return (
     <li className="ue:relative" style={running ? RUN_STYLE : undefined} {...rest}>
@@ -174,6 +188,10 @@ function Line({
   )
 }
 
+function PausedIcon() {
+  return <CirclePause className="ue:h-3.5 ue:w-3.5 ue:shrink-0 ue:text-warning" />
+}
+
 function LiveRow({
   row,
   phase,
@@ -181,6 +199,8 @@ function LiveRow({
   rule,
   running,
   current,
+  failed,
+  paused,
 }: {
   row: TreeRow<Step>
   phase: PhaseKey
@@ -189,13 +209,17 @@ function LiveRow({
   /** 正在跑的那一行：整行高亮 */
   running?: boolean
   current?: GtCurrentStep
+  /** 占位行（块、调用）里有失败的步骤 */
+  failed?: boolean
+  /** 整次运行停住了：占位行、下一步都不再转圈 */
+  paused?: boolean
 }) {
   const { cn } = h()
   if (row.pending)
     // 还没跑到：空心圈、淡色；下一个要跑的转圈、整行高亮
     return (
       <Line depth={row.depth} rule={rule} running={running} data-gt-pending={row.next ? 'next' : 'later'}>
-        <StepIcon live={row.next} />
+        <StepIcon live={row.next && !paused} />
         <span className={cn('ue:min-w-0 ue:truncate', row.next ? 'ue:text-fg' : 'ue:text-subtle')}>
           {stepTitle(row.pending)}
         </span>
@@ -204,12 +228,30 @@ function LiveRow({
   if (!row.step)
     // 子脚本、块还在跑：调用 / 块那一步的记录要等它跑完才有，先列一行占位，里面的步骤挂在下面
     return (
-      <Line depth={row.depth} rule={rule} running={running}>
-        <StepIcon live />
-        <span className="ue:truncate ue:text-fg">{nameOf(row, phase, outline, current)}</span>
+      <Line
+        depth={row.depth}
+        rule={rule}
+        running={running}
+        data-gt-block={failed ? 'failed' : paused ? 'paused' : 'running'}
+      >
+        {failed ? <StepIcon s="failed" /> : paused ? <PausedIcon /> : <StepIcon live />}
+        <span className={cn('ue:truncate', failed ? 'ue:text-danger' : 'ue:text-fg')}>
+          {nameOf(row, phase, outline, current)}
+        </span>
       </Line>
     )
   const s = row.step
+  if (s.status === PAUSED)
+    // 停在这一步、还没跑（断点、to）
+    return (
+      <Line depth={row.depth} rule={rule} running={running} data-gt-pending="paused">
+        <PausedIcon />
+        <span className="ue:min-w-0 ue:truncate ue:font-medium ue:text-fg">
+          {stepTitle(current?.step, s.action, s.target)}
+        </span>
+        <span className="ue:shrink-0 ue:text-caption ue:text-warning">{t('停在这里')}</span>
+      </Line>
+    )
   if (s.status === LIVE)
     // 正在跑的这一步：转圈、整行高亮，名字按这一步的字段生成（子脚本里的也有名字）
     return (
