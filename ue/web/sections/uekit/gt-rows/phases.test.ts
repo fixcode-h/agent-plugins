@@ -238,3 +238,22 @@ test('循环还在跑：合并后的行照样挂在块的占位行下面', () =>
     ],
   )
 })
+
+test('正在跑的那一条（GameTest 2.16.0 current）挂在调用下面、不算做完', () => {
+  const recs = [
+    { index: 0, status: 'succeeded', path: 'setup.0', setup: true, action: 'wait' },
+    { index: 0, status: 'succeeded', path: 'steps.0', calls: ['prep'], setup: true, action: 'click' },
+    { index: -1, status: 'running', path: 'steps.1', calls: ['prep'], setup: true, action: 'wait' },
+  ]
+  const g = groupPhases(recs, { live: true, phase: 'setup', phases: { setup: { done: 1, total: 3 } } })[0]
+  assert.equal(g.done, 1)
+  assert.deepEqual(
+    g.rows.map((r) => [r.key, r.depth, r.step?.status ?? '']),
+    [
+      ['setup.0', 0, 'succeeded'],
+      ['prep', 0, ''],
+      ['steps.0', 1, 'succeeded'],
+      ['steps.1', 1, 'running'],
+    ],
+  )
+})

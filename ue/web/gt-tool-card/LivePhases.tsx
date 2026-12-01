@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { h, t } from '../host.ts'
 import { StepIcon } from '../sections/uekit/gt-run/step-parts.tsx'
-import type { GtJob } from '../sections/uekit/gt-run/types.ts'
+import type { GtCurrentStep, GtJob } from '../sections/uekit/gt-run/types.ts'
 import { groupPhases, pendingRows, type PhaseKey, type TreeRow } from '../sections/uekit/gt-rows/phases.ts'
 import { PhaseRow, phaseSummary } from '../sections/uekit/gt-rows/PhaseHead.tsx'
 import { stepTitle } from '../sections/uekit/gt-step-title.ts'
@@ -25,7 +25,10 @@ export type GtOutline = Partial<Record<PhaseKey, Record<string, unknown>[]>>
  */
 export function LivePhases({ job, outline }: { job?: GtJob; outline?: GtOutline }) {
   // 附带 GM 外面包的那层（<路径>#hooks）不列：主步骤和每条附带 GM 各有一条记录（和报告一致）
-  const steps = (job?.steps ?? []).filter((s) => !String(s.path ?? '').endsWith('#hooks'))
+  const done = (job?.steps ?? []).filter((s) => !String(s.path ?? '').endsWith('#hooks'))
+  // 正在跑的那一步（GameTest 2.16.0 的 current）：没有记录前先补一条「正在跑」的，挂在它所在的块 / 调用下面
+  const live = job?.busy ? liveRecord(job.current) : undefined
+  const steps = live ? [...done, live] : done
   const groups = groupPhases(steps, { live: true, phase: job?.phase, phases: job?.phases })
   // 人点过的按人点的，没点过的跟着跑到哪段走
   const [manual, setManual] = useState<Partial<Record<PhaseKey, boolean>>>({})
@@ -49,8 +52,15 @@ export function LivePhases({ job, outline }: { job?: GtJob; outline?: GtOutline 
         const after = tops(all.slice(start + shown.length))
         // 正在跑的那一行（整行高亮）：下一个要跑的步骤；块、子脚本跑到一半时是最里层还在跑的那个块
         const nextAt = shown.findIndex((r) => r.next)
+        const liveAt = shown.findIndex((r) => r.step?.status === LIVE)
         const runningAt =
-          g.state !== 'running' ? -1 : nextAt >= 0 ? nextAt : shown.findLastIndex((r) => !r.step && !r.pending)
+          g.state !== 'running'
+            ? -1
+            : liveAt >= 0
+              ? liveAt
+              : nextAt >= 0
+                ? nextAt
+                : shown.findLastIndex((r) => !r.step && !r.pending)
         return (
           <div key={g.phase} className="ue:py-0.5">
             <div className="ue:px-3">
@@ -73,6 +83,7 @@ export function LivePhases({ job, outline }: { job?: GtJob; outline?: GtOutline 
                     outline={def}
                     rule={i > 0 || start > 0}
                     running={i === runningAt}
+                    current={job?.current}
                   />
                 ))}
                 {after > 0 && <More text={t('后面还有 {n} 步', { n: after })} />}
@@ -94,8 +105,35 @@ function More({ text }: { text: string }) {
   )
 }
 
+/** 正在跑、还没有记录的那一步的状态（只在卡片里用，不进报告） */
+const LIVE = 'running'
+
+/** gt.job 的 current 变成一条记录：叶子才补（块自己的记录是「块跑完」的意思，补了会把块提前收口） */
+function liveRecord(c?: GtCurrentStep): Step | undefined {
+  if (!c || c.block || !c.step) return undefined
+  const s = c.step
+  const str = (k: string) => (typeof s[k] === 'string' ? (s[k] as string) : undefined)
+  return {
+    index: -1,
+    id: c.id,
+    path: c.path,
+    calls: c.calls,
+    setup: c.setup,
+    teardown: c.teardown,
+    action: str('action') ?? '',
+    title: str('title'),
+    note: str('note'),
+    target: str('target'),
+    status: LIVE,
+    message: t('正在跑'),
+  } as Step
+}
+
 /** 调用 / 块占位行显示的名称：脚本里写的名称 / 按动作拼的一句；顶层的块按序号对到脚本，块里的块只有路径 */
-const nameOf = (row: TreeRow<Step>, phase: PhaseKey, outline?: Record<string, unknown>[]) => {
+const nameOf = (row: TreeRow<Step>, phase: PhaseKey, outline?: Record<string, unknown>[], current?: GtCurrentStep) => {
+  // 外面开着的块和调用（GameTest 2.16.0 current.stack）：子脚本里的块在打开的脚本里对不上，按它显示名字
+  const open = current?.stack?.find((x) => x.key === row.key || x.path === row.key)
+  if (open?.step) return stepTitle(open.step)
   const at = new RegExp(`^${phase}\\.(\\d+)$`).exec(row.key)
   const def = outline?.find((d) => d.id === row.key) ?? (at ? outline?.[Number(at[1])] : undefined)
   if (def) return stepTitle(def)
@@ -142,6 +180,7 @@ function LiveRow({
   outline,
   rule,
   running,
+  current,
 }: {
   row: TreeRow<Step>
   phase: PhaseKey
@@ -149,6 +188,7 @@ function LiveRow({
   rule: boolean
   /** 正在跑的那一行：整行高亮 */
   running?: boolean
+  current?: GtCurrentStep
 }) {
   const { cn } = h()
   if (row.pending)
@@ -166,10 +206,21 @@ function LiveRow({
     return (
       <Line depth={row.depth} rule={rule} running={running}>
         <StepIcon live />
-        <span className="ue:truncate ue:text-fg">{nameOf(row, phase, outline)}</span>
+        <span className="ue:truncate ue:text-fg">{nameOf(row, phase, outline, current)}</span>
       </Line>
     )
   const s = row.step
+  if (s.status === LIVE)
+    // 正在跑的这一步：转圈、整行高亮，名字按这一步的字段生成（子脚本里的也有名字）
+    return (
+      <Line depth={row.depth} rule={rule} running={running} data-gt-pending="current">
+        <StepIcon live />
+        <span className="ue:min-w-0 ue:truncate ue:font-medium ue:text-fg">
+          {stepTitle(current?.step, s.action, s.target)}
+        </span>
+        <span className="ue:shrink-0 ue:text-caption ue:text-run">{t('正在跑')}</span>
+      </Line>
+    )
   const line = liveStepLine(s)
   const bad = s.status === 'failed' && !s.warn
   return (

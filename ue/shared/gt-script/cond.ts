@@ -11,7 +11,7 @@ export type CondNode = Record<string, unknown>
 export type GroupKind = 'all' | 'any' | 'not'
 
 /** 写在条件根上、不算判断的字段 */
-export const ROOT_KEYS = ['settleMs', 'elseSettleMs'] as const
+export const ROOT_KEYS = ['settleMs', 'elseSettleMs', 'everyMs'] as const
 
 export const groupKind = (n: unknown): GroupKind | undefined => {
   if (!n || typeof n !== 'object' || Array.isArray(n)) return undefined

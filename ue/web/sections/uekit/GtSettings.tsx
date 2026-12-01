@@ -63,6 +63,8 @@ interface GtRunConfig {
   allowLuaInvoke?: boolean
   /** 条件、表达式能调 Lua 函数（GameTest 1.9，默认 false） */
   allowLuaInCond?: boolean
+  /** 条件多久检查一次（GameTest 2.16.0，毫秒，0 / 不写 = 每帧）：条件根上的 everyMs 盖过它 */
+  condEveryMs?: number
 }
 
 interface ConfigReply {
@@ -98,6 +100,7 @@ const FORM_KEYS = new Set([
   'itemKeys',
   'allowLuaInvoke',
   'allowLuaInCond',
+  'condEveryMs',
   ...CHECK_KEYS,
   ...REF_KEYS,
 ])
@@ -119,6 +122,7 @@ export function GtSettings({ onClose, onOpenRules }: { onClose?: () => void; onO
   const [reply, setReply] = useState<ConfigReply>()
   const [wait, setWait] = useState('')
   const [gap, setGap] = useState('')
+  const [every, setEvery] = useState('')
   const [clickVia, setClickVia] = useState<'code' | 'pointer'>('code')
   const [pieWindow, setPieWindow] = useState<'viewport' | 'new'>('viewport')
   const [overlay, setOverlay] = useState(true)
@@ -153,6 +157,7 @@ export function GtSettings({ onClose, onOpenRules }: { onClose?: () => void; onO
         setReply(r)
         setWait(r.config.uiWaitTimeoutMs === undefined ? '' : String(r.config.uiWaitTimeoutMs / 1000))
         setGap(r.config.uiStepGapMs === undefined ? '' : String(r.config.uiStepGapMs / 1000))
+        setEvery(r.config.condEveryMs ? String(r.config.condEveryMs) : '')
         setRules(r.config.blockers ?? [])
         const old = !r.config.guards && !!r.config.blockers?.length
         setGuards(r.config.guards ?? blockersToGuards(r.config.blockers ?? []))
@@ -194,6 +199,11 @@ export function GtSettings({ onClose, onOpenRules }: { onClose?: () => void; onO
       setError(t('UI 操作间隔要填 0 到 60 之间的秒数，0 是不隔'))
       return
     }
+    const everyMs = every.trim() === '' ? 0 : Number(every)
+    if (!Number.isInteger(everyMs) || everyMs < 0 || everyMs > 60000) {
+      setError(t('条件检查间隔要填 0 到 60000 之间的毫秒数，0 或空着是每帧'))
+      return
+    }
     const setupParsed = parseSetup(setup)
     const seedParsed = parseSeed(seed)
     const checksParsed = tidyChecks(checks)
@@ -208,6 +218,8 @@ export function GtSettings({ onClose, onOpenRules }: { onClose?: () => void; onO
       const config: GtRunConfig = {
         ...(seconds === undefined ? {} : { uiWaitTimeoutMs: Math.round(seconds * 1000) }),
         ...(gapSeconds === undefined ? {} : { uiStepGapMs: Math.round(gapSeconds * 1000) }),
+        // 默认每帧（0）不写，旧版 GameTest 不认这个字段
+        ...(everyMs > 0 ? { condEveryMs: everyMs } : {}),
         // 默认就是 code：只在改成真实鼠标时写进文件，文件里不留没意义的默认值
         ...(clickVia === 'pointer' ? { clickVia } : {}),
         ...(pieWindow === 'new' ? { pieWindow } : {}),
@@ -312,6 +324,22 @@ export function GtSettings({ onClose, onOpenRules }: { onClose?: () => void; onO
             placeholder={t('1（默认）')}
             value={gap}
             onChange={(e: { target: { value: string } }) => setGap(e.target.value)}
+          />
+        </SettingRow>
+        <SettingRow
+          title={t('条件检查间隔（毫秒）')}
+          desc={t('等待、如果、循环的条件多久检查一次')}
+          hint={t(
+            '空着或 0 是每帧检查。条件里有很重的 Lua 调用、大范围找对象，或者一个循环要等好几分钟时可以调大省开销；间隔越大越容易漏掉一闪而过的状态，等「某件事发生过」用事件录像带。单个条件上写的「检查间隔」以条件为准。需要 GameTest 2.16.0。',
+          )}
+        >
+          <ui.Input
+            size="sm"
+            className="ue:w-full"
+            inputMode="numeric"
+            placeholder={t('每帧（默认）')}
+            value={every}
+            onChange={(e: { target: { value: string } }) => setEvery(e.target.value)}
           />
         </SettingRow>
         <SettingRow
