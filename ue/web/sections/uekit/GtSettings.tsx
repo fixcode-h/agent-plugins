@@ -18,6 +18,7 @@ import {
   overlayScaleSupported,
   overlaySupported,
   pieWindowSupported,
+  stepWindowSupported,
   refSupported,
   REF_MIN_VERSION,
 } from './gt-ref/gate.tsx'
@@ -42,6 +43,7 @@ interface GtRunConfig {
   /** 跑测试时在游戏画面上标出点击位置和操作的控件（GameTest 2.12.0，默认 true） */
   overlay?: boolean
   overlayScale?: number
+  stepWindow?: boolean
   /** GameTest 1.9.0 以前：阻挡界面 */
   blockers?: GtBlockerRule[]
   /** GameTest 1.9.0 起：全局守护（取代 blockers） */
@@ -83,6 +85,7 @@ const FORM_KEYS = new Set([
   'pieWindow',
   'overlay',
   'overlayScale',
+  'stepWindow',
   'blockers',
   'guards',
   'setup',
@@ -117,6 +120,7 @@ export function GtSettings({ onClose, onOpenRules }: { onClose?: () => void; onO
   const [pieWindow, setPieWindow] = useState<'viewport' | 'new'>('viewport')
   const [overlay, setOverlay] = useState(true)
   const [overlayScale, setOverlayScale] = useState('1')
+  const [stepWindow, setStepWindow] = useState(true)
   const [rules, setRules] = useState<GtBlockerRule[]>([])
   const [setup, setSetup] = useState('')
   const [seed, setSeed] = useState('')
@@ -152,6 +156,7 @@ export function GtSettings({ onClose, onOpenRules }: { onClose?: () => void; onO
         setPieWindow(r.config.pieWindow === 'new' ? 'new' : 'viewport')
         setOverlay(r.config.overlay !== false)
         setOverlayScale(String(r.config.overlayScale ?? 1))
+        setStepWindow(r.config.stepWindow !== false)
         setSetup(setupText(r.config.setup))
         setSeed(r.config.randomSeed === undefined ? '' : String(r.config.randomSeed))
         setMove(r.config.move ?? {})
@@ -202,6 +207,8 @@ export function GtSettings({ onClose, onOpenRules }: { onClose?: () => void; onO
         ...(overlay ? {} : { overlay: false }),
         // 默认 1 倍不写，旧版 GameTest 不认这个字段
         ...(Number(overlayScale) === 1 ? {} : { overlayScale: Number(overlayScale) }),
+        // 默认开，文件里只留关掉的
+        ...(stepWindow ? {} : { stepWindow: false }),
         // 空行不存：点了「添加」没填的不该让整份配置保存失败
         // 新版存守护、不再写 blockers（GameTest 1.9.0 起再读到 blockers 会报错）；旧版照旧存阻挡界面
         ...(guardsOn
@@ -359,6 +366,29 @@ export function GtSettings({ onClose, onOpenRules }: { onClose?: () => void; onO
             options={[
               { value: 'on', label: t('标出（默认）') },
               { value: 'off', label: t('不标') },
+            ]}
+          />
+        </SettingRow>
+        <SettingRow
+          title={t('当前步骤显示在')}
+          desc={t('跑测试时正在执行哪一步显示在哪里')}
+          hint={
+            stepWindowSupported(gtVersion)
+              ? t(
+                  '运行窗是游戏视口外的悬浮小窗：场景名、第几步、说明，带暂停 / 继续、单步、停止按钮，可以拖到屏幕任何地方，不抢游戏焦点、不进截图。控件框和点击标记仍画在视口里。',
+                )
+              : t('要 GameTest 2.14.0 才有：到「UE 插件」更新 GameTest 后重新编译。旧版画在视口中上方。')
+          }
+        >
+          <ui.Select
+            size="sm"
+            className="ue:w-full"
+            value={stepWindow ? 'window' : 'viewport'}
+            disabled={!overlay || !stepWindowSupported(gtVersion)}
+            onChange={(e: { target: { value: string } }) => setStepWindow(e.target.value === 'window')}
+            options={[
+              { value: 'window', label: t('视口外的运行窗（默认）') },
+              { value: 'viewport', label: t('视口中上方') },
             ]}
           />
         </SettingRow>

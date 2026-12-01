@@ -5687,5 +5687,11 @@
   "小": "Small",
   "标准（默认）": "Standard (default)",
   "大": "Large",
-  "特大": "Extra large"
+  "特大": "Extra large",
+  "当前步骤显示在": "Show current step in",
+  "跑测试时正在执行哪一步显示在哪里": "Where the step being run is shown during a test",
+  "运行窗是游戏视口外的悬浮小窗：场景名、第几步、说明，带暂停 / 继续、单步、停止按钮，可以拖到屏幕任何地方，不抢游戏焦点、不进截图。控件框和点击标记仍画在视口里。": "The run window floats outside the game viewport: scenario name, current step and notes, with Pause / Resume, Step and Stop buttons. Drag it anywhere on screen; it never takes focus from the game and stays out of screenshots. Control boxes and click marks are still drawn in the viewport.",
+  "要 GameTest 2.14.0 才有：到「UE 插件」更新 GameTest 后重新编译。旧版画在视口中上方。": "Requires GameTest 2.14.0: update GameTest under \"UE plugins\" and rebuild. Older versions draw it at the top of the viewport.",
+  "视口外的运行窗（默认）": "Run window outside the viewport (default)",
+  "视口中上方": "Top of the viewport"
 }
