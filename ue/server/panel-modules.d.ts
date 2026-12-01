@@ -652,6 +652,30 @@ declare module '@panel/web/src/lib/prefs/index' {
     keys(): string[]
   }
   export function registerPrefs(list: PrefFamily[]): () => void
+  /** 存着的东西变了（别处改了、设置里重置了）就重画 */
+  export function usePrefsVersion(): number
+}
+
+/**
+ * 网页：折叠条（一整行能点，左箭头、中间内容、右边按钮、最右「展开 / 收起」；面板 web/src/components/ui/fold-bar.tsx）
+ * 和展开收起的高度过渡（web/src/components/ui/collapse.tsx）。对话右栏「UE」页签的折叠块用
+ */
+declare module '@panel/web/src/components/ui/fold-bar' {
+  import type { ReactElement, ReactNode } from 'react'
+  export function FoldBar(p: {
+    open: boolean
+    onToggle: () => void
+    children: ReactNode
+    actions?: ReactNode
+    hint?: ReactNode | false
+    bare?: boolean
+    title?: string
+    className?: string
+  }): ReactElement
+}
+declare module '@panel/web/src/components/ui/collapse' {
+  import type { ReactElement, ReactNode } from 'react'
+  export function Collapse(p: { open: boolean; className?: string; children: ReactNode }): ReactElement | null
 }
 
 /**

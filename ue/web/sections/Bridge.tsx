@@ -8,6 +8,7 @@ import { Card, Confirm, PageHead } from '../ui.tsx'
 import { LuaBuildSettings } from './lua/BuildSettings.tsx'
 import { LuaSettings } from './lua/LuaSettings.tsx'
 import { LayoutSettings } from '../inspect/layouts/settings/LayoutSettings.tsx'
+import { TaskPanelSettings } from '../task-panel/Settings.tsx'
 
 /**
  * 权限与设置：Agent 权限；GM 预设、资源页收藏存哪；引擎目录和编译命令；从 UE 页移除项目；资源查看布局。
@@ -181,6 +182,8 @@ export function Bridge() {
         <LuaBuildSettings />
         {/* 资源页按资源类型用的布局、各区域的尺寸（本机记的，所有项目共用） */}
         <LayoutSettings />
+        {/* 对话右栏「UE」页签显示哪些块、顺序、默认展开（本机记的，所有项目共用） */}
+        <TaskPanelSettings />
       </div>
       <Confirm
         open={removing}

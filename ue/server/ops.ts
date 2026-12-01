@@ -682,6 +682,7 @@ export async function runOp(
       prev: res.prev,
       value: res.value ?? args.value,
       ok: true,
+      ...(op === 'gt.run' && typeof res.runId === 'string' && { runId: res.runId }),
       ...(res.batch ? await batchUndo(op, res) : undoOf(op, args, res, String(res.world ?? world))),
     })
     return { ...res, instance, history: item.id }

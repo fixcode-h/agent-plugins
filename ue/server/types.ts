@@ -219,6 +219,8 @@ export interface HistoryItem {
   /** 不能撤回的原因（清日志、调函数…） */
   noUndo?: string
   undone?: string
+  /** gt.run：这次运行的编号，对话右栏「这个对话」按它到 gt.runs 里找结果 */
+  runId?: string
 }
 
 /** gm.json（v2）的形状：契约在 shared/gm/schema.ts，网页和服务端共用 */
