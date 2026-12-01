@@ -148,6 +148,51 @@
 ]
 ```
 
+## 写简洁
+
+脚本是给人看、给下一个 Agent 接着用的。碰杯那份脚本 38 KB，大半是「循环 + Lua 节点 + 存变量」的轮询、十几行的 Lua 节点和几百字的调试日记式 `note`，跑挂了谁都看不懂。写完对照这几条（`validate` 的 `style_*` 警告会指出来）：
+
+- **等一个值用 `wait until=cond`**（`style_loop_poll`）：不写 `loop` 里放一个 Lua 节点读值、`saveAs`、`until $x`。`loop` 没写 `gapMs` 时每帧跑一轮，`max` 是轮数不是时间，`max: 180` 可能只撑几秒，异步加载慢一点就「循环跑满」，看上去像缺前置。
+- **Lua 节点不超过 10 行**（`style_lua_long`）：取对象写进顶层 `objects`（`{"lua": "@luaG.路径"}`），读值写进条件（`prop: "@#字段"`），调函数用 `obj.call`；确实要写的放函数库（`luafn`），节点里只调它。不在 Lua 里用全局变量（`_SP.__X`、`_G.x`）在步骤之间传值，用 `saveAs` / `vars`。
+- **准备状态先用 GM**：项目已有的 GM 用 `gm.run`（`ue_gm action=list` 看有哪些），比在 Lua 节点里拼同样的逻辑短，也和用户在 GM 页点的是同一个入口。
+- **`note` 一两句**（`style_note_long`，超过 120 字报）：只写这一步为什么这样做、判断依据。实测经过、版本差异、踩过的坑写进提交说明或场景根 README，写进 `note` 版本一变就过时。
+- **回归脚本写 `covers`**（`style_no_covers`）：顶层 `"covers": ["**/ClinkGlasses/**", "Source/Game/Clink*.cpp"]`，相对项目根的路径通配，写这份脚本覆盖哪些代码和配置。改到这些文件时面板提示 Agent 跑这份脚本（`look what=covers changed=[…]` 也能查）。
+
+改前（轮询，5 个节点，没写 `gapMs`）：
+
+```json
+{
+  "id": "p_obj",
+  "action": "loop",
+  "max": 180,
+  "until": { "expr": "$ready == true" },
+  "do": [
+    {
+      "id": "p_read",
+      "action": "lua",
+      "code": "local m = _SP.ModuleManager.CurrentModule\nlocal cg = m and m:GetSubModule('ClinkGlasses')\n_SP.__CGT = cg\nreturn cg ~= nil and cg.State == 2",
+      "saveAs": "ready"
+    }
+  ]
+}
+```
+
+改后（1 步，按时间收口）：
+
+```json
+{
+  "id": "p_obj",
+  "action": "wait",
+  "until": "cond",
+  "title": "等碰杯模块就绪",
+  "note": "进图后碰杯子模块异步创建，State=2 才能开始",
+  "cond": { "obj": "cg", "prop": "@#State", "equals": 2 },
+  "timeoutMs": 15000
+}
+```
+
+`cg` 写在顶层 `objects`：`{"cg": {"lua": "@luaG._SP.ModuleManager.CurrentModule:GetSubModule('ClinkGlasses')"}}`，每次用到时现取。
+
 ## 对象调用（`obj.do`）
 
 ```json

@@ -2,6 +2,7 @@ import type { UeProject } from '../../types.ts'
 import { expandScript, type GmLib } from '../../../shared/gt-script/gm/expand.ts'
 import { luaCall } from '../../lua-gm/call.ts'
 import { current } from '../../lua-gm/scan.ts'
+import { runtimeGms } from '../../lua-gm/runtime.ts'
 import { readGm } from '../../store.ts'
 import { t } from '../../util.ts'
 import { registerScriptExpander } from './registry.ts'
@@ -21,10 +22,14 @@ export async function gmLib(p: UeProject): Promise<GmLib> {
   } catch (e) {
     scanError = (e as Error).message
   }
+  // 运行时挂在 GM 表上的（lua-gm/runtime.ts）：编辑器开着才拿得到，拿不到就只用扫描结果
+  const runtime = scan?.items.length
+    ? await runtimeGms({ project: p, actor: { kind: 'user' } }, scan.items).catch(() => [])
+    : []
   return {
     gm,
     luaCode: (name, args) => {
-      const it = scan?.items.find((x) => x.name === name)
+      const it = scan?.items.find((x) => x.name === name) ?? runtime.find((x) => x.name === name)
       if (!it)
         return {
           error: scanError || scan?.error || t('没有这个 Lua GM：{name}（GM 页「Lua」来源里能看到全部）', { name }),

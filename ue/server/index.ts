@@ -24,6 +24,7 @@ import { ueToolDefs, ueTools } from './tools.ts'
 import { UE_SUMMARY } from './tool-guides.ts'
 import { c, setCtx, t } from './util.ts'
 import { TEST_LUA_HOOKS, testLuaDeny } from './uekit/gt-luafn/guard.ts'
+import { COVERS_HOOKS, coversHook } from './uekit/gt-covers/wire.ts'
 import { detectUe, enableRegisteredOnce, ueReady } from './capability.ts'
 import { engineFacts } from './engine-facts.ts'
 import { ueIndexRoots } from './file-index-roots.ts'
@@ -49,7 +50,7 @@ const HINT = `## UE 工具
 - 改资源（DataTable、DataAsset）先在运行时验证；资源改动只是暂存，要 ue_save 才写回（会请用户确认）。
 - 看资源：ue_asset describe / export / refs；新建、复制、改名、删除也在 ue_asset（先 dryRun；要不要请用户确认看结构性操作权限），不认识的类型用 ue_asset help。
 - 蓝图：ue_blueprint outline 看大纲 → graph 读一张图的伪代码 → edit 按操作列表改（先 dryRun 演练，改完看返回的编译结果，有错按节点 id 接着修），保存前用 ue_compile 编译确认通过；ue_find kind=node 跨蓝图搜节点。蓝图资源路径在 ue_get / ue_set 里是类默认值，在 ue_blueprint / ue_asset 里是蓝图本身。
-- 验证到编译为止，不跑引擎的 Automation RunTests（面板会拦）；要看功能在游戏里是否正常，先用提问工具问用户要不要写 GameTest 测试脚本，同意了再按 ue-gametest-authoring 写、用 ue_gametest 跑。
+- 验证到编译为止，不跑引擎的 Automation RunTests（面板会拦）；要看功能在游戏里是否正常，先 ue_gametest look what=covers changed=[改过的文件] 找覆盖它的回归脚本，有就跑它（第一次 run 会弹授权卡，不用自己先问；按 ue-gametest-verify），没有再问用户要不要写 GameTest 测试脚本，同意了按 ue-gametest-authoring 写；不用 ue_lua 调业务接口手搓验证。
 - 工具报错原样告诉用户，不要绕过权限或换别的办法偷偷重试；运行时修改和没保存的资源修改可以 ue_undo 撤回。`
 
 /**
@@ -93,8 +94,10 @@ const activate: ActivateServer = async (ctx) => {
   await watchArtifacts().catch((e: Error) => ctx.log.warn('UE：订阅项目工具跑完失败', { error: e.message }))
   return {
     fetch: handle,
-    // 清单 hooks 里没写 script 的钩子：拦新建测试 Lua 文件（uekit/gt-luafn/guard.ts）
-    hook: (id, input) => (TEST_LUA_HOOKS.includes(id) ? testLuaDeny(input) : undefined),
+    // 清单 hooks 里没写 script 的钩子：拦新建测试 Lua 文件（uekit/gt-luafn/guard.ts）；
+    // 改到回归脚本覆盖的代码时提示跑脚本、ue_lua 手搓前提醒、没跑就结束拦一次（uekit/gt-covers/）
+    hook: (id, input) =>
+      TEST_LUA_HOOKS.includes(id) ? testLuaDeny(input) : COVERS_HOOKS.includes(id) ? coversHook(id, input) : undefined,
 
     async tools(run) {
       // 设计文档 3.6：只认 Agent 模式（项目里执行）的对话，聊天和设计模式不挂。

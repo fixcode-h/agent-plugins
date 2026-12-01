@@ -5,9 +5,11 @@ import { gtApi, gtValidate, gtVars, gtWidgets, STRUCT_MAX } from './gt-author/to
 import { gtLibrary } from './gt-author/library.ts'
 import { gtEdit } from './gt-author/edit.ts'
 import { scenarioRoot } from './gt-disk.ts'
+import { gtCovers, notePassOf } from './gt-covers/look.ts'
 import { gtProps } from './gt-ref/tool.ts'
 import { gtScreen } from './gt-ref/screen.ts'
 import { gtVerdict, withBlockedHint } from './gt-verdict.ts'
+import { compactRun } from './gt-run-compact.ts'
 import { JOB_WAIT_DEFAULT_MS, jobProgress, waitIdle, waitJob } from './gt-job-wait.ts'
 import { readLocal } from '../store.ts'
 import { refOfRun } from '../../shared/gt-script/gm/ref-of-run.ts'
@@ -118,6 +120,7 @@ const LOOK = [
   'history',
   'docs',
   'screen',
+  'covers',
 ] as const
 
 /** 用户刚在 GM 页调过的 GM → 能直接放进脚本的 gm.run 步骤（测试页梳理 F5）；对象调用那种记录不是 GM，跳过 */
@@ -168,6 +171,8 @@ async function look(op: Op, a: Record<string, unknown>, ctx: Parameters<typeof g
       return out(await gmRecent(ctx.project.id, a))
     case 'history':
       return out(await gtHistory(op, a))
+    case 'covers':
+      return out(await gtCovers(ctx.project.root, a))
     case 'docs':
       // 打包的 GameTest 文档：查写法先用它，不读插件源码（2026-11-30 用户反馈 Agent 去翻 GameTestEventWatch.cpp）
       return out(lookDocs(str(a.query) || undefined), STRUCT_MAX)
@@ -179,7 +184,7 @@ async function look(op: Op, a: Record<string, unknown>, ctx: Parameters<typeof g
 export const GT_TOOL = tool(
   'ue_gametest',
   'GameTest：在 PIE / 游戏进程里跑 UI 和玩法测试脚本（场景根下的 JSON，schemaVersion 5；对象引用 {class, in?, ident}、部件 {obj, part}，属性路径 @/子控件.属性、@.属性、@#Lua字段、@:状态；写法按技能 ue-gametest-authoring）。' +
-    'look what=…：status 连接；props 属性树和推荐标识；widgets WBP 控件树；screen 此刻屏上控件（含列表条目），带 node 出它的引用；vars 字段和函数；api 接口库；actions 动作字段；docs 查写法（先查它，别读插件源码）；scenarios 场景；library 公共库（写前先查）；gmRecent 刚执行的 GM；history 最近结果。' +
+    'look what=…：status 连接；props 属性树和推荐标识；widgets WBP 控件树；screen 此刻屏上控件（含列表条目），带 node 出它的引用；vars 字段和函数；api 接口库；actions 动作字段；docs 查写法（先查它，别读插件源码）；covers 带 changed（改过的文件）找覆盖它们的回归脚本——验证改动先跑它，不用 ue_lua 手搓；scenarios 场景；library 公共库（写前先查）；gmRecent 刚执行的 GM；history 最近结果。' +
     '写测试：look→写文件→validate（能机械改的错回 fix.edits，fix=true 直接改）；新场景先 edit op=scaffold 出三段骨架；改已有场景用 edit 按步骤 id 增删改（改完自动校验），不整份重写。' +
     'run：scenario（可带 params、from / to / through 步骤 id，停住后 resume；失败默认停住，改好文件后 resume 在现场重做这一步）、steps + name、批量 tag / scenarios，或 scenario + rows 按参数表多行跑，马上返回编号；job 等进度（最多 45 秒）；report 报告（截图、日志、坐标）；step 执行一步（只查状态用 ue_lua eval）；resolve 核对引用；inspect 看视口某点；stop 停。' +
     '预备段自动开游戏，不写 pie.start；aborted 就重跑。编辑器没开时 look、report 读磁盘。跑场景文件通过的 report / job 算完成依据。',
@@ -222,7 +227,7 @@ export const GT_TOOL = tool(
       type: 'array',
       items: { type: 'object' },
       description:
-        'edit：[{op: insert|replace|set|remove|move|doc, id, after|before|section, step(s), fields}]；新场景第一条 {op: scaffold, goal, setup?, teardown?} 生成三段骨架（接公共库）',
+        'edit：[{op: insert|replace|set|remove|move|doc, id, after|before|section, step(s), fields}]；新场景第一条 {op: scaffold, goal, setup?, teardown?, covers?} 生成三段骨架（接公共库；covers 写这份脚本覆盖的代码路径通配）',
     },
     stepDelayMs: { type: 'number' },
     scope: { type: 'string', description: 'look vars：widget / class / subsystem / player / object / lua' },
@@ -236,6 +241,11 @@ export const GT_TOOL = tool(
     values: { type: 'boolean' },
     filter: { type: 'string' },
     query: { type: 'string', description: 'docs：词或节 id' },
+    changed: {
+      type: 'array',
+      items: { type: 'string' },
+      description: 'look covers：改过的文件（相对项目根或绝对路径），回覆盖它们的回归脚本',
+    },
     src: { type: 'string', description: 'look api：builtin / cpp / lua' },
     readOnly: { type: 'boolean' },
     rescan: { type: 'boolean' },
@@ -291,15 +301,17 @@ export const GT_TOOL = tool(
           },
         })
         recordVerdict(ctx.project.id, job as Record<string, unknown>)
+        notePassOf(ctx.project.id, job as Record<string, unknown>)
         // 停在失败上：提示换成「改好这一步 resume 在现场重做」
         const fail = job.paused === true ? await pendingFailure(op) : undefined
         const shown = fail ? { ...job, pausedOnFail: fail.at, hint: pausedOnFailHint(fail.at, fail.message) } : job
-        return withVerdict(out(withBlockedHint(await withFailInfo(op, shown))), gtVerdict(job))
+        return withVerdict(out(compactRun(withBlockedHint(await withFailInfo(op, shown)))), gtVerdict(job))
       }
       case 'report': {
         const report = await op('gt.report', { runId: a.runId })
         recordVerdict(ctx.project.id, report as Record<string, unknown>)
-        return withVerdict(out(withBlockedHint(await withFailInfo(op, report))), gtVerdict(report))
+        notePassOf(ctx.project.id, report as Record<string, unknown>)
+        return withVerdict(out(compactRun(withBlockedHint(await withFailInfo(op, report)))), gtVerdict(report))
       }
       case 'edit':
         return out(await gtEdit(op, a, ctx))

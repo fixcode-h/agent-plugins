@@ -38,7 +38,14 @@ export function withBlockedHint(r: Record<string, unknown>): Record<string, unkn
   }
   if (r.outcome !== 'blocked') return r
   const step = typeof r.blockedStep === 'string' ? r.blockedStep : '预备的一步'
-  const why = typeof r.blockedReason === 'string' && r.blockedReason ? `（${r.blockedReason}）` : ''
+  const reason = typeof r.blockedReason === 'string' ? r.blockedReason : ''
+  const why = reason ? `（${reason}）` : ''
+  // 等待没等到（循环跑满、超时）多半是脚本等得不够，不是缺前置（碰杯 p_obj：loop 没写 gapMs，180 轮几秒就跑满）
+  if (/循环跑满|跑满|超时|timeout|timed out/i.test(reason))
+    return {
+      ...r,
+      next: `预备的${step}没等到${why}：多半是等得不够，不一定缺前置。先看这一步：loop 没写 gapMs 时每帧一轮、max 是轮数不是时间，改成 wait until=条件 + timeoutMs（按时间收口）或加 gapMs；条件写得对、等够了还不成立，再按缺前置去补（表格配置、资源、剧情、环境）`,
+    }
   return {
     ...r,
     next: `前置不满足：${step}没通过${why}，测试本身没开始。先补前置（表格配置、资源、剧情、环境）再重跑；不要改测试脚本的开始段，也不要在运行时改配置或跳过入口`,

@@ -2,6 +2,7 @@ import type { Check, Issue } from '../types.ts'
 import { assertRun } from './assert-run.ts'
 import { bypassUi } from './bypass-ui.ts'
 import { makeStyleCtx, type StyleRule } from './ctx.ts'
+import { loopPoll, luaLong, noCovers, noteLong } from './compact.ts'
 import { dupPrefix } from './dup-prefix.ts'
 import { fixedWait } from './fixed-wait.ts'
 import { flatLong } from './flat-long.ts'
@@ -25,6 +26,10 @@ const rules: StyleRule[] = [
   loopNoMax,
   phaseSplit,
   bypassUi,
+  loopPoll,
+  luaLong,
+  noteLong,
+  noCovers,
 ]
 
 export function registerStyleRule(rule: StyleRule) {
@@ -34,7 +39,7 @@ export function registerStyleRule(rule: StyleRule) {
 export const style: Check = {
   name: 'style',
   summary:
-    '写法建议：固定等待、存了变量只为断言、连着几步检查、和同目录脚本重复的开头、和公共库一样的一段、长脚本不分段、塞 Lua 代码、循环没上限、准备和收尾写进了执行段、开始段用代码调界面回调',
+    '写法建议：固定等待、存了变量只为断言、连着几步检查、和同目录脚本重复的开头、和公共库一样的一段、长脚本不分段、塞 Lua 代码、循环没上限、准备和收尾写进了执行段、开始段用代码调界面回调、循环轮询读值、长 Lua 节点、长说明、回归脚本没写 covers',
   async run(env) {
     const c = makeStyleCtx(env)
     const out: Issue[] = []
