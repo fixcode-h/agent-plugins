@@ -41,3 +41,15 @@ test('removeGuard 删掉第 i 条守护，删空了不留 guards 字段', () => 
   assert.deepEqual(removeGuard(doc, 0).guards, [b])
   assert.equal('guards' in removeGuard({ name: 't', guards: [a] }, 0), false)
 })
+
+test('事件守护（on）按自己的默认值收：max 0、cooldownMs 0 不写，写了 20 次、1000 毫秒照留', () => {
+  const on = { event: 'clink', name: 'phase' }
+  const out = tidyGuards([
+    { id: 'g1', on, do: [], max: 0, cooldownMs: 0, unlessStepTargets: false },
+    { id: 'g2', on, do: [], max: 20, cooldownMs: 1000 },
+  ])
+  assert.deepEqual(out, [
+    { id: 'g1', on, do: [] },
+    { id: 'g2', on, do: [], max: 20, cooldownMs: 1000 },
+  ])
+})

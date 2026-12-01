@@ -12,6 +12,7 @@ import {
   findRefCycle,
   inObj,
   luaClassOf,
+  luaRefSource,
   looksLikeComponent,
   looksLikeSelector,
   looksLikeSubsystem,
@@ -243,7 +244,37 @@ function firstDef(name: string) {
   return undefined
 }
 
-/** 一个引用（三种写法）。inObjects：objects 里的定义，只能是内联写法 */
+/** `{lua: 路径}`（GameTest 2.15.0）：只写 lua 一个字段，路径从 @luaG / @luaMod 开始；表达式语法交给 UE 的 gt.validate */
+function checkLuaRef(c: Ctx, r: Obj, at: GtPath, owner: GtPath | undefined) {
+  for (const k of Object.keys(r))
+    if (k !== 'lua')
+      add(
+        c,
+        [...at, k],
+        owner,
+        'unknown_field',
+        `按路径取 Lua 对象只写 lua 一个字段，${k} 不认（要按类找就写 {class: "lua:模块", ident: […]}）`,
+      )
+  const src = luaRefSource(r) ?? ''
+  if (!src)
+    add(
+      c,
+      [...at, 'lua'],
+      owner,
+      'bad_type',
+      `lua 要写 Lua 路径，例："@luaG._SP.ModuleManager.CurrentModule:GetSubModule('X')"`,
+    )
+  else if (!src.startsWith('@luaG.') && !src.startsWith('@luaMod.'))
+    add(
+      c,
+      [...at, 'lua'],
+      owner,
+      'bad_type',
+      `lua 的路径 ${src.slice(0, 80)} 要从 @luaG（全局变量）或 @luaMod（已加载模块）开始`,
+    )
+}
+
+/** 一个引用（四种写法）。inObjects：objects 里的定义，只能是内联写法 */
 export function checkRef(c: Ctx, ref: unknown, at: GtPath, owner: GtPath | undefined, inObjects = false) {
   const form = refForm(ref)
   if (!form) {
@@ -255,10 +286,25 @@ export function checkRef(c: Ctx, ref: unknown, at: GtPath, owner: GtPath | undef
         'selector_removed',
         `${ref} 是 v3 的选择器，不再支持：写成 {obj: {class: "WBP_X", ident: […]}, part: "控件名"}`,
       )
-    return add(c, at, owner, 'bad_type', '引用要写成 objects 里的名字、"$变量" 或 {class, in?, ident?}')
+    return add(
+      c,
+      at,
+      owner,
+      'bad_type',
+      '引用要写成 objects 里的名字、"$变量"、{class, in?, ident?} 或 {lua: "@luaG.路径"}',
+    )
   }
-  if (inObjects && form !== 'inline')
-    return add(c, at, owner, 'bad_type', 'objects 里的值要写成对象形式 {class, …}，不能再引用别的名字')
+  // objects 里也收取值来源字符串（"@pawn"、"@luaMod.X"），每次现取（C++ FGameTestScriptScope::ObjectSources）
+  if (inObjects && form === 'name' && (ref as string).startsWith('@')) return
+  if (inObjects && form !== 'inline' && form !== 'lua')
+    return add(
+      c,
+      at,
+      owner,
+      'bad_type',
+      'objects 里的值要写成 {class, …}、{lua: 路径} 或来源字符串 "@pawn"，不能再引用别的名字',
+    )
+  if (form === 'lua') return checkLuaRef(c, ref as Obj, at, owner)
   if (form === 'name') {
     const name = ref as string
     if (looksLikeSelector(name))

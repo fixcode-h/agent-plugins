@@ -2,9 +2,10 @@ import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, ShieldCheck, Trash2 } fr
 import { useState } from 'react'
 import type { GtGuard, GtStep } from '../../../../shared/gt-script/index.ts'
 import { h, t } from '../../../host.ts'
-import { CondEditor } from '../gt-cond/CondEditor.tsx'
 import { condSummary } from '../gt-cond/summary.ts'
 import { StepsMini } from '../gt-edit/StepsMini.tsx'
+import { GuardTrigger, triggerSummary } from './GuardTrigger.tsx'
+import { guardDefaults } from './model.ts'
 
 /**
  * 守护列表（定稿 9.6、效果图 7）：全局设置页和脚本设置共用。每条一张卡片：收起时一行「当 … 就 …」，
@@ -56,6 +57,8 @@ function GuardCard({
 }) {
   const { ui, cn } = h()
   const steps = (g.do ?? []) as GtStep[]
+  // 事件守护（on）的默认值不一样：不限次数、不等间隔、正在点的界面里也触发
+  const def = guardDefaults(g)
   const setField = (k: string, v: unknown) => {
     const out = { ...g }
     if (v === undefined) delete out[k]
@@ -98,7 +101,7 @@ function GuardCard({
           <ShieldCheck className="ue:h-3.5 ue:w-3.5 ue:shrink-0 ue:text-accent" />
           <span className="ue:shrink-0 ue:text-footnote ue:font-medium ue:text-fg">{g.name || g.id || t('守护')}</span>
           <span className="ue:min-w-0 ue:truncate ue:text-footnote ue:text-subtle">
-            {t('当 {c} 就做 {n} 步', { c: g.when === undefined ? '…' : condSummary(g.when), n: steps.length })}
+            {t('当 {c} 就做 {n} 步', { c: triggerSummary(g, condSummary), n: steps.length })}
           </span>
         </button>
         <label className="ue:flex ue:shrink-0 ue:cursor-pointer ue:items-center ue:gap-1 ue:text-caption ue:text-fg">
@@ -126,10 +129,7 @@ function GuardCard({
               onChange={(e: { target: { value: string } }) => setField('name', e.target.value || undefined)}
             />
           </div>
-          <div className="ue:flex ue:flex-col ue:gap-1.5">
-            <span className="ue:text-footnote ue:text-subtle">{t('当这个成立')}</span>
-            <CondEditor value={g.when} onChange={(c) => setField('when', c)} />
-          </div>
+          <GuardTrigger guard={g} onChange={onChange} />
           <div className="ue:flex ue:flex-col ue:gap-1.5">
             <span className="ue:text-footnote ue:text-subtle">
               {t('就做（步骤多、要分支的写成脚本，这里「调用脚本」）')}
@@ -179,17 +179,19 @@ function GuardCard({
           </div>
           <div className="ue:flex ue:flex-wrap ue:items-center ue:gap-2">
             <span className={label}>{t('最多触发')}</span>
-            {num('max', 20)}
+            {num('max', def.max as number)}
             <span className="ue:text-footnote ue:text-subtle">{t('次（0 = 不限），间隔至少')}</span>
-            {num('cooldownMs', 1000)}
+            {num('cooldownMs', def.cooldownMs as number)}
             <span className="ue:text-footnote ue:text-subtle">{t('毫秒')}</span>
           </div>
           <label className="ue:flex ue:cursor-pointer ue:items-center ue:gap-1.5 ue:text-footnote ue:text-fg">
             <input
               type="checkbox"
               className="ue:accent-(--accent)"
-              checked={g.unlessStepTargets !== false}
-              onChange={(e) => setField('unlessStepTargets', e.target.checked ? undefined : false)}
+              checked={(g.unlessStepTargets ?? def.unlessStepTargets) === true}
+              onChange={(e) =>
+                setField('unlessStepTargets', e.target.checked === def.unlessStepTargets ? undefined : e.target.checked)
+              }
             />
             {t('正在执行的那一步要点的就在这个界面里时不触发')}
           </label>

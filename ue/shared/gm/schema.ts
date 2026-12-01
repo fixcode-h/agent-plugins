@@ -32,6 +32,11 @@ export const GmObject = z
     ...objFields,
     folder: z.string().optional(),
     by: z.literal('agent').optional(),
+    /**
+     * 保存时当场核对没找到的原因（Lua 类 / Lua 模块对象，GameTest 提前监听事件计划 O7）：左栏标黄、悬停看原因；
+     * 核对找到了、或保存时游戏没开（核对不了）就不写
+     */
+    warn: z.string().optional(),
   })
   .refine(oneOf, ONE_OF)
 export type GmObject = z.infer<typeof GmObject>

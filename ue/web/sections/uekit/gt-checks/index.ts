@@ -5,3 +5,4 @@
 import './shot-match.tsx'
 import './perf.tsx'
 import './ui-lint.tsx'
+import './events.tsx'

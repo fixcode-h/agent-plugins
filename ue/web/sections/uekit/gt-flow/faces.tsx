@@ -10,6 +10,7 @@ import { closeHowText } from '../gt-ref/CloseHowList.tsx'
 import type { GmRef } from '../../../../shared/gt-script/gm/expand.ts'
 import { refText } from '../gt-gm/gm-ref.ts'
 import { describeRef, identText, targetShort, targetText } from '../gt-ref/describe.ts'
+import { eventSummary } from '../gt-checks/events-summary.ts'
 
 /**
  * 流程图节点上一步「长什么样」：图标、标题、标题下的一行小字（定稿效果图 1、6）。
@@ -34,6 +35,9 @@ const sel = (v: unknown) => (typeof v === 'string' ? selectorLabel(v) : targetTe
 
 /** 一项检查的一句话：目标和判断（取反的前面写「不是」） */
 function checkText(c: Record<string, unknown>, neg: boolean) {
+  // 事件判断（GameTest 2.15.0）：录像带 来了 事件名（条件）
+  if (typeof c.event === 'string')
+    return `${neg ? t('不是') + ' ' : ''}${t('{w} 来了 {e}', { w: c.event || '?', e: eventSummary(c) })}`
   // 对象的属性（v4）：对象 › 属性 比较
   if ('obj' in c)
     return `${neg ? t('不是') + ' ' : ''}${typeof c.obj === 'string' ? c.obj : describeRef(c.obj as GtRef)} ${identText(c as { prop?: string })}`
@@ -150,12 +154,14 @@ export function faceOf(s: GtStep): {
 }
 
 /** 守护一行的左半「当 …」和右半「做 …」 */
-export function guardFace(g: { name?: string; when?: unknown; do?: GtStep[] }) {
+export function guardFace(g: { name?: string; when?: unknown; on?: unknown; do?: GtStep[] }) {
   const steps = Array.isArray(g.do) ? g.do : []
   const first = steps[0]
+  // 按事件触发的守护（on，GameTest 2.15.0）：on 本身就是一条事件判断
+  const when = condText(g.on ?? g.when)
   return {
-    when: str(g.name) || condText(g.when),
-    whenSub: str(g.name) ? condText(g.when) : '',
+    when: str(g.name) || when,
+    whenSub: str(g.name) ? when : '',
     act: first ? faceOf(first).title : t('（还没写要做什么）'),
     actSub: steps.length > 1 ? t('共 {n} 步', { n: steps.length }) : first ? faceOf(first).sub : '',
   }

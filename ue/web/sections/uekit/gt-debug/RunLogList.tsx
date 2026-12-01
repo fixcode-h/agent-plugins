@@ -4,6 +4,7 @@ import { h, t } from '../../../host.ts'
 import { ms, StepIcon } from '../gt-run/step-parts.tsx'
 import { guardTitle, titleOfKey } from './lookup.ts'
 import { clock, type LogEntry } from './run-log.ts'
+import { StepWaitBar } from './StepTiming.tsx'
 
 const RESULT: Record<string, string> = {
   passed: 'succeeded',
@@ -85,6 +86,8 @@ export function RunLogList({
                 )}
               </span>
               <span className="ue:shrink-0 ue:font-mono ue:text-caption ue:text-subtle ue:tabular-nums">
+                {/* 起步前等了多久（步间隔、UI 间隔）：浅色条 + 「等 1.0s」，逻辑步骤紧挨着起步时不画 */}
+                <StepWaitBar timing={e.waitMs ? { delayMs: e.waitMs } : undefined} durationMs={e.ms} />
                 {e.ms !== undefined ? ms(e.ms) : clock(e.at)}
               </span>
             </button>

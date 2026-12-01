@@ -89,6 +89,15 @@ export interface GtEnvEvent {
   note?: string
 }
 
+/** 一卷事件录像带的摘要（GameTest 2.15.0 报告的 events.<名字>）：整卷在 file（相对项目根的 .jsonl，一行一条） */
+export interface GtEventTape {
+  count?: number
+  /** 超过 keep 被挤掉的最早几条 */
+  dropped?: number
+  contract?: string
+  file?: string
+}
+
 /** 报告里除了每步记录，卡片和报告页还要的结论字段 */
 export interface GtRunReport {
   steps: GtStep[]
@@ -110,6 +119,8 @@ export interface GtRunReport {
   uiLint?: Record<string, unknown>
   /** 开跑那一刻的脚本快照（GameTest 2.15.0）：从场景文件跑时才有 */
   snapshot?: GtSnapshot
+  /** 事件录像带（GameTest 2.15.0）：录像带名 → 摘要 */
+  events?: Record<string, GtEventTape>
 }
 
 /** 报告的 snapshot：dir 是快照目录（相对项目根），每个文件的路径相对场景根 */
@@ -133,6 +144,7 @@ const pick = (r: ReportJson, steps: GtStep[]): GtRunReport => ({
   ...(typeof r.timeScale === 'number' && r.timeScale !== 1 && { timeScale: r.timeScale }),
   ...(r.uiLint && typeof r.uiLint === 'object' && { uiLint: r.uiLint }),
   ...(r.snapshot?.dir && Array.isArray(r.snapshot.files) && r.snapshot.files.length && { snapshot: r.snapshot }),
+  ...(r.events && typeof r.events === 'object' && Object.keys(r.events).length && { events: r.events }),
 })
 
 export async function loadRunReport(project: string, runId: string, disk: boolean): Promise<GtRunReport> {

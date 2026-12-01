@@ -25,6 +25,8 @@ import type { MemberTab } from '../../../obj-kit/MemberPane.tsx'
 import type { VarSel } from '../../../obj-kit/VarList.tsx'
 import { useObjFolders } from './use-obj-folders.tsx'
 import { useObjHits, type ParamClass } from './use-objcall.ts'
+import { isLuaObj, withLuaWarn } from './lua-precheck.ts'
+import { useConnState } from '../../../conn/ConnPill.tsx'
 
 /** 函数参数已关联的表格（tableBindings 键「函数名.参数名」，和参数表单读的同一份）→ 参数名 → 「表格 · 列」 */
 const tablesOf = (g: GmStore, fn?: string) => {
@@ -61,6 +63,12 @@ export function useObjCallState(d: GmData, live: boolean) {
   const { toast } = h()
   const [dialog, ask] = useAsk()
   const objects = d.gm.objects
+  // 存 Lua 对象时当场核对一次要游戏开着（lua-precheck.ts）
+  const { state: ueState } = useUe()
+  const env = {
+    game: useConnState().state === 'game',
+    gameTest: ueState?.extensions?.find((x) => x.name === 'GameTest')?.version,
+  }
   const [sel, setSel] = useKept<string>(`gm-obj/${project.id}`, '')
   const [tab, setTab] = useState<MemberTab>('fns')
   const [mode, setMode] = useState<CallMode>('call')
@@ -126,9 +134,19 @@ export function useObjCallState(d: GmData, live: boolean) {
   const addObject = async (o: Omit<GmObject, 'name' | 'folder'>, init: string, folder?: string) => {
     const r = await fold.askObj({ title: t('加进对象列表'), name: init, folder: folder ?? obj?.folder })
     if (!r) return undefined
-    await save([...objects, { name: r.name, ...o, folder: r.folder } as GmObject])
+    const item = await withLuaWarn(project.id, { name: r.name, ...o, folder: r.folder } as GmObject, env)
+    await save([...objects, item])
     setSel(r.name)
+    if (item.warn) toast.error(t('「{n}」此刻找不到：{w}', { n: r.name, w: item.warn }))
     return r.name
+  }
+  /** 重新核对一个 Lua 对象（右键「重新核对」）：找到了去掉黄标，还找不到更新原因 */
+  const recheck = async (o: GmObject) => {
+    if (!env.game) return void toast.error(t('游戏没开：Lua 对象只在游戏里有，开游戏后再核对'))
+    const next = await withLuaWarn(project.id, o, env)
+    await save(objects.map((x) => (x.name === o.name ? next : x)))
+    if (next.warn) toast.error(t('「{n}」此刻找不到：{w}', { n: o.name, w: next.warn }))
+    else toast.success(t('「{n}」找到了', { n: o.name }))
   }
   const pickFn = (f: FnInfo) => {
     setFn(f)
@@ -252,15 +270,17 @@ export function useObjCallState(d: GmData, live: boolean) {
     onEdit: (o: GmObject) =>
       setRefEdit({
         value: o.ref as GtRef,
-        done: (ref) =>
-          void save(
-            objects.map((x) =>
-              x.name === o.name
-                ? { name: o.name, ref: ref as GmObject['ref'], ...(o.folder ? { folder: o.folder } : {}) }
-                : x,
-            ),
-          ),
+        done: async (ref) => {
+          const next = await withLuaWarn(
+            project.id,
+            { name: o.name, ref: ref as GmObject['ref'], ...(o.folder ? { folder: o.folder } : {}) },
+            env,
+          )
+          await save(objects.map((x) => (x.name === o.name ? next : x)))
+        },
       }),
+    onRecheck: (o: GmObject) => void recheck(o),
+    canRecheck: isLuaObj,
     onRename: async (o: GmObject) => {
       const n = (await fold.askObj({ title: t('重命名对象'), name: o.name, self: o.name, noFolder: true }))?.name
       if (!n || n === o.name) return
