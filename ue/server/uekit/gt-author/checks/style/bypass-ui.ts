@@ -1,3 +1,4 @@
+import { luaCodeText } from '../../../../../shared/gt-script/lua-code.ts'
 import { issue, type Issue } from '../types.ts'
 import { inRecorded, type StyleRule } from './ctx.ts'
 
@@ -9,7 +10,8 @@ import { inRecorded, type StyleRule } from './ctx.ts'
 const UI_CALLBACK = /\b(On[A-Z]\w*(Click|Clicked|Choose|Chosen|Select|Selected|Press|Pressed|Confirm|Tap)\w*)\s*\(/
 
 function calledCallback(step: Record<string, unknown>) {
-  if (step.action === 'lua' && typeof step.code === 'string') return UI_CALLBACK.exec(step.code)?.[1]
+  const code = step.action === 'lua' ? luaCodeText(step.code) : undefined
+  if (code !== undefined) return UI_CALLBACK.exec(code)?.[1]
   if (step.action === 'obj.call' && typeof step.function === 'string')
     return UI_CALLBACK.exec(`${step.function.split(/[.:]/).at(-1)}(`)?.[1]
   return undefined

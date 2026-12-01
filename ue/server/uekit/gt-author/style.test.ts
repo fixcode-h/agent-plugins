@@ -194,6 +194,32 @@ test('准备和前置检查写在开始段开头、收拾现场写在末尾：�
   assert.ok(!ok.some((x) => x.startsWith('style_precheck') || x.startsWith('style_cleanup')), ok.join(','))
 })
 
+test('被 call 的公共库末尾 return 前的步骤不报「收拾现场」（O15）', async () => {
+  const scen = await root()
+  const w = await warn(
+    scen,
+    {
+      schemaVersion: 5,
+      steps: [
+        { id: 's1', action: 'key', key: 'E' },
+        { id: 's2', action: 'api', api: `${T}.Spawn`, title: '恢复原状', saveAs: 'n' },
+        { id: 's3', action: 'return', title: '返回恢复后的数量' },
+      ],
+    },
+    'common/恢复.json',
+  )
+  assert.ok(!w.some((x) => x.startsWith('style_cleanup')), w.join(','))
+})
+
+test('lua 节点的 code 写字符串数组也认（O13）', async () => {
+  const scen = await root()
+  const w = await warn(scen, {
+    schemaVersion: 5,
+    steps: [{ id: 's1', action: 'lua', code: ['local Ui = GetUi()', 'Ui:OnConfirmClick()'] }],
+  })
+  assert.ok(w.includes('style_bypass_ui@s1'), w.join(','))
+})
+
 test('开始段用代码调界面回调要提示，预备段里不报', async () => {
   const scen = await root()
   const doc = {

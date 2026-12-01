@@ -24,6 +24,7 @@ import {
 } from './gt-ref/gate.tsx'
 import { REF_KEYS, RefSettings, tidyRefConfig } from './gt-ref/RefSettings.tsx'
 import type { RefConfig } from './gt-ref/rules-io.ts'
+import { parseCodeDirs, dirsText } from './gt-code-dirs.ts'
 import { parseSeed, parseSetup, SETUP_PLACEHOLDER, setupText } from './gt-setup.ts'
 
 /**
@@ -90,6 +91,8 @@ const FORM_KEYS = new Set([
   'guards',
   'setup',
   'randomSeed',
+  'codeDirs',
+  'sourceDirs',
   'move',
   'skipIf',
   'itemKeys',
@@ -124,6 +127,8 @@ export function GtSettings({ onClose, onOpenRules }: { onClose?: () => void; onO
   const [rules, setRules] = useState<GtBlockerRule[]>([])
   const [setup, setSetup] = useState('')
   const [seed, setSeed] = useState('')
+  const [codeDirs, setCodeDirs] = useState('')
+  const [sourceDirs, setSourceDirs] = useState('')
   const [move, setMove] = useState<GtMoveConfig>({})
   const [skip, setSkip] = useState<GtSkipConfig>({})
   const [checks, setChecks] = useState<GtCheckConfig>({ timeScale: '', uiLint: false })
@@ -159,6 +164,8 @@ export function GtSettings({ onClose, onOpenRules }: { onClose?: () => void; onO
         setStepWindow(r.config.stepWindow !== false)
         setSetup(setupText(r.config.setup))
         setSeed(r.config.randomSeed === undefined ? '' : String(r.config.randomSeed))
+        setCodeDirs(dirsText((r.config as Record<string, unknown>).codeDirs))
+        setSourceDirs(dirsText((r.config as Record<string, unknown>).sourceDirs))
         setMove(r.config.move ?? {})
         setSkip(readSkip(r.config.skipIf))
         setChecks(readChecks(r.config as Record<string, unknown>))
@@ -190,8 +197,9 @@ export function GtSettings({ onClose, onOpenRules }: { onClose?: () => void; onO
     const setupParsed = parseSetup(setup)
     const seedParsed = parseSeed(seed)
     const checksParsed = tidyChecks(checks)
-    if (setupParsed.error || seedParsed.error || checksParsed.error) {
-      setError((setupParsed.error ?? seedParsed.error ?? checksParsed.error)!)
+    const dirsParsed = parseCodeDirs(codeDirs, sourceDirs)
+    if (setupParsed.error || seedParsed.error || checksParsed.error || dirsParsed.error) {
+      setError((setupParsed.error ?? seedParsed.error ?? checksParsed.error ?? dirsParsed.error)!)
       return
     }
     setSaving(true)
@@ -216,6 +224,7 @@ export function GtSettings({ onClose, onOpenRules }: { onClose?: () => void; onO
           : { blockers: rules.filter((r) => r.widget.trim()).map((r) => ({ ...r, widget: r.widget.trim() })) }),
         ...(setupParsed.steps?.length ? { setup: setupParsed.steps } : {}),
         ...(seedParsed.seed === undefined ? {} : { randomSeed: seedParsed.seed }),
+        ...dirsParsed.config,
         ...(tidyMove(move) ? { move: tidyMove(move) } : {}),
         ...(tidySkip(skip) !== undefined ? { skipIf: tidySkip(skip) } : {}),
         ...checksParsed.config,
@@ -430,6 +439,36 @@ export function GtSettings({ onClose, onOpenRules }: { onClose?: () => void; onO
             placeholder={t('不固定')}
             value={seed}
             onChange={(e: { target: { value: string } }) => setSeed(e.target.value)}
+          />
+        </SettingRow>
+        <SettingRow
+          title={t('Lua 产物目录')}
+          desc={t('游戏读的 Lua 编译产物，比这次游戏新就重开')}
+          hint={t(
+            '相对项目根，一行一个（例：Content/ScriptBytecode）。项目的 Lua 要先编译成产物再给游戏读时填：产物比这次 PIE 新就重开游戏。空着时只认面板项目工具编译完的通知。需要 GameTest 2.15.0。',
+          )}
+        >
+          <ui.Textarea
+            rows={2}
+            className="ue:w-full ue:font-mono"
+            placeholder="Content/ScriptBytecode"
+            value={codeDirs}
+            onChange={(e: { target: { value: string } }) => setCodeDirs(e.target.value)}
+          />
+        </SettingRow>
+        <SettingRow
+          title={t('Lua 源码目录')}
+          desc={t('开跑时源码比产物新就提醒先编译')}
+          hint={t(
+            '相对项目根，一行一个（例：Content/Script）。开跑时这里的文件比产物新，报告记一条「源码比游戏在跑的新」，失败时判成环境问题、提示先编译 Lua，不让 Agent 去改脚本。要同时填产物目录。需要 GameTest 2.15.0。',
+          )}
+        >
+          <ui.Textarea
+            rows={2}
+            className="ue:w-full ue:font-mono"
+            placeholder="Content/Script"
+            value={sourceDirs}
+            onChange={(e: { target: { value: string } }) => setSourceDirs(e.target.value)}
           />
         </SettingRow>
       </SettingGroup>

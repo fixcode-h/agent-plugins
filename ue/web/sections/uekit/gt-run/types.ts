@@ -79,7 +79,7 @@ export interface GtPieInfo {
   map?: string
 }
 
-/** 跑的过程中的环境事件（GameTest 2.10.0）：kind = pieStarted / pieEnded / focusLost / focusBack / focusPulled / aborted / artifacts */
+/** 跑的过程中的环境事件（GameTest 2.10.0）：kind = pieStarted / pieEnded / focusLost / focusBack / focusPulled / aborted / artifacts / codeStale（2.15.0） */
 export interface GtEnvEvent {
   kind: string
   /** 运行开始后多少毫秒 */
@@ -108,6 +108,15 @@ export interface GtRunReport {
   timeScale?: number
   /** 运行配置 uiLint 打开时：每个界面出现时检查的汇总 */
   uiLint?: Record<string, unknown>
+  /** 开跑那一刻的脚本快照（GameTest 2.15.0）：从场景文件跑时才有 */
+  snapshot?: GtSnapshot
+}
+
+/** 报告的 snapshot：dir 是快照目录（相对项目根），每个文件的路径相对场景根 */
+export interface GtSnapshot {
+  dir: string
+  files: { path: string; sha1: string; bytes?: number }[]
+  skipped?: string[]
 }
 
 type ReportJson = Partial<GtRunReport> & { truncated?: boolean; file?: string }
@@ -123,6 +132,7 @@ const pick = (r: ReportJson, steps: GtStep[]): GtRunReport => ({
   ...(typeof r.seed === 'number' && { seed: r.seed, seedFixed: r.seedFixed === true }),
   ...(typeof r.timeScale === 'number' && r.timeScale !== 1 && { timeScale: r.timeScale }),
   ...(r.uiLint && typeof r.uiLint === 'object' && { uiLint: r.uiLint }),
+  ...(r.snapshot?.dir && Array.isArray(r.snapshot.files) && r.snapshot.files.length && { snapshot: r.snapshot }),
 })
 
 export async function loadRunReport(project: string, runId: string, disk: boolean): Promise<GtRunReport> {

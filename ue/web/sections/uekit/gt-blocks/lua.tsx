@@ -1,6 +1,6 @@
 import { BookOpen, Code2, FunctionSquare, Library } from 'lucide-react'
 import { useState, type MouseEvent } from 'react'
-import { blockOf, type GtStep } from '../../../../shared/gt-script/index.ts'
+import { blockOf, luaCodeText, luaCodeValue, type GtStep } from '../../../../shared/gt-script/index.ts'
 import { classIssues, fileWriteIssues } from '../../../../shared/gt-script/luafn/check.ts'
 import { CodeField } from '@panel/web/src/components/ui/code-field'
 import { openMenuAt, type MenuItem } from '@panel/web/src/components/ui/item-menu'
@@ -65,7 +65,9 @@ function LuaInspector({ step, onChange }: { step: GtStep; onChange: (s: GtStep) 
   const { ui } = h()
   const ctx = useEditCtx()
   const lib = useLuaFns(ctx.project)
-  const code = typeof step.code === 'string' ? step.code : ''
+  // code 可以是字符串数组（一行一个元素），这里照旧显示成多行；改完按原来的写法存回去
+  const code = luaCodeText(step.code) ?? ''
+  const setCode = (v: string) => onChange({ ...step, code: luaCodeValue(v, step.code) })
   const args = (step.args && typeof step.args === 'object' && !Array.isArray(step.args) ? step.args : {}) as Record<
     string,
     unknown
@@ -77,8 +79,7 @@ function LuaInspector({ step, onChange }: { step: GtStep; onChange: (s: GtStep) 
           label: f.name,
           icon: FunctionSquare,
           hint: f.note ?? `(${f.params.join(', ')})`,
-          onClick: () =>
-            onChange({ ...step, code: insertCall(code, `fn[${JSON.stringify(f.name)}](${f.params.join(', ')})`) }),
+          onClick: () => setCode(insertCall(code, `fn[${JSON.stringify(f.name)}](${f.params.join(', ')})`)),
         }))
       : [{ title: t('函数库还是空的：点「函数库…」加') }]
     openMenuAt(e.currentTarget, items, { search: t('搜函数…') })
@@ -92,7 +93,7 @@ function LuaInspector({ step, onChange }: { step: GtStep; onChange: (s: GtStep) 
       </p>
       <CodeField
         value={code}
-        onChange={(v) => onChange({ ...step, code: v })}
+        onChange={setCode}
         lang="lua"
         height={180}
         label={t('Lua 代码')}
@@ -201,7 +202,8 @@ registerBlockUi(
     title: () => t('Lua 代码'),
     icon: Code2,
     tone: 'accent',
-    summary: (s) => `${firstLine(s.code) || t('（还没写代码）')}${s.saveAs ? ` → $${String(s.saveAs)}` : ''}`,
+    summary: (s) =>
+      `${firstLine(luaCodeText(s.code)) || t('（还没写代码）')}${s.saveAs ? ` → $${String(s.saveAs)}` : ''}`,
     Inspector: LuaInspector,
   },
   [

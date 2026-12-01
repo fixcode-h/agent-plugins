@@ -23,6 +23,7 @@ import { pageMenu, type MenuItem } from '@panel/web/src/components/ui/item-menu'
 import { Confirm, ErrorText } from '../../ui.tsx'
 import { useScenarioMenus, type Scenario } from './GtMenus.tsx'
 import { useScenarioLibrary } from './GtLibrary.tsx'
+import { GtFocusHint } from './GtFocusHint.tsx'
 import { GtBatchBar } from './GtBatch.tsx'
 import { GtHistoryBar } from './GtHistoryBar.tsx'
 import { GtOfflineBar } from './GtOffline.tsx'
@@ -744,6 +745,7 @@ export function GameTest() {
             onClose={() => setClosedBatch(batch.id)}
           />
         )}
+        <GtFocusHint running={running && !recording} />
         {recording && rec?.ask && (
           <GtKeyAsk
             key={`${rec.ask.step}`}
@@ -847,7 +849,11 @@ export function GameTest() {
                     void (from
                       ? runFrom(selected, from.doc as unknown as GtScenarioFile, { key: `steps.${from.index}` })
                       : Array.isArray(extra?.rows)
-                        ? startBatch({ scenario: selected.relativePath, rows: extra.rows, name: `${selected.name} · ${t('按表跑')}` })
+                        ? startBatch({
+                            scenario: selected.relativePath,
+                            rows: extra.rows,
+                            name: `${selected.name} · ${t('按表跑')}`,
+                          })
                         : runScenario(selected, false, extra))
                 : undefined
             }

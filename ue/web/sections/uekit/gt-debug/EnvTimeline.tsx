@@ -16,10 +16,11 @@ const KIND: Record<string, () => string> = {
   focusPulled: () => t('拉回前台'),
   aborted: () => t('测试中止'),
   artifacts: () => t('代码有更新'),
+  codeStale: () => t('源码比游戏在跑的新'),
 }
 
 /** 会让结果不可信的事件：有它们时默认展开 */
-const SERIOUS = new Set(['focusLost', 'aborted', 'artifacts'])
+const SERIOUS = new Set(['focusLost', 'aborted', 'artifacts', 'codeStale'])
 
 const clock = (atMs?: number) => {
   const s = Math.max(0, Math.round((atMs ?? 0) / 1000))

@@ -50,6 +50,9 @@
 - 脚本顶层 `pie` 改默认：`"pie": "manual"`（多人、独立窗口、先切关卡这类特殊启动，脚本自己写 `pie.start` / `level.load`；写了它们的脚本自动按 manual 算）；`"pie": "none"`（只测编辑器，只有 `editor.*` 的自动按 none 算）；对象写法 `{"map": "/Game/…", "fresh": "code|always|never", "readyWhen": 条件}`：`map` 指定地图，`fresh` 定什么时候重开（默认 `code`，代码更新过才重开），`readyWhen` 是项目自己的「游戏准备好了」条件，写了会多等一步。公共库（例如「进地图并等就绪」）把自己要的条件写在库脚本顶层 `"pie": {"readyWhen": 条件}`，被 `call` 时先等它成立再跑库的 setup，调用方不用再抄一遍。
 - 跑的时候 PIE 被停掉（人点了停止、编辑器崩了、你调了 `pie_stop`）：测试马上中止，结果是 `outcome: "aborted"`（游戏被停止），不算通过也不算失败。**不要改脚本**，直接重跑；要停 PIE 就等测试跑完，`ue_editor pie_stop` 会先停掉正在跑的测试。
 - 报告的 `pie` 写了这次是沿用、开了还是重开（`why` 写原因），`environment` 记了跑的过程中游戏开停、编辑器失焦这类环境事件，判断失败原因时先看一眼。
+- 项目的 Lua 编译要先产物再给游戏读（例如 `Content/ScriptBytecode`）时，在 `_settings.json` 写 `codeDirs`（产物目录）和 `sourceDirs`（源码目录，相对项目根）：产物比这次 PIE 新就重开；开跑时源码比产物新，报告 `environment` 记一条 `codeStale`、分诊判成环境问题。**看到 `codeStale` 先编译 Lua 再重跑，不要改脚本**。
+- 跑测试时编辑器别被切到后台：失焦时游戏降速、有的项目直接中断玩法，报告记 `focusLost`，同样是环境问题。
+- 每次 run 把场景、被 `call` 的子脚本和 `_settings.json` 拷进 run 目录的 `scenario/`，报告 `snapshot` 记每个文件的 sha1：脚本不在版本管理里时，对比「这次跑的是哪一版」看它。
 
 ## 收尾段，能连着重复跑
 
@@ -144,7 +147,7 @@ GM 和对象调用都做不到时才写。代码存在脚本 JSON 或函数库 J
 { "id": "q2", "action": "luafn", "fn": "任务.完成到", "args": { "questId": "$questId", "step": 3 } }
 ```
 
-- **Lua 代码节点**（`lua`）：`code` 写一段 Lua，可以是表达式或语句（最后 `return`）；`args` 每项在外层求值后成为代码里的同名局部变量；可以 `require` 项目已有模块。返回值转成 JSON 存 `saveAs`，`expect` 对它判断；`gt.log(...)` 写输出、`gt.fail(消息)` 让这一步失败；默认 2 秒超时（`timeoutMs` 最多 10 秒）。
+- **Lua 代码节点**（`lua`）：`code` 写一段 Lua，可以是表达式或语句（最后 `return`）；多行代码可以写成字符串数组，一行一个元素（`["local Bag = require(\"Game.Bag\")", "return Bag.Count()"]`），免得在一个 JSON 字符串里写一堆 `\n` 和转义；`args` 每项在外层求值后成为代码里的同名局部变量；可以 `require` 项目已有模块。返回值转成 JSON 存 `saveAs`，`expect` 对它判断；`gt.log(...)` 写输出、`gt.fail(消息)` 让这一步失败；默认 2 秒超时（`timeoutMs` 最多 10 秒）。
 - **函数库**（`luafn`）：面板的 Lua 函数库存在文档根的 `AgentPanel/UE/gametest-lua.json`（`look what=api` 的 `luaFns` 给出路径和已有函数）：`{"kind": "gametest-lua", "version": 1, "fns": [{"name": "库.名字", "params": ["a", "b"], "body": "return …", "note": "做什么、返回什么"}]}`。一组普通函数，**不许有类结构**（`setmetatable`、`__index`、`class(…)`、`function A:b()`），不许写文件。几份脚本都要用的 Lua 才放函数库，只用一次的写在节点里。直接改这个 JSON 加函数，改完 `validate`。
 - `luafn` 的 `args` 按参数名给；Lua 代码节点里调函数库写 `fn["库.名字"](…)`。存盘、运行前面板把用到的函数写进步骤的 `lib`，**`lib` 不要手写**。
 - 用户的 UnLua 是二次开发版：Lua 里取游戏对象、调 C++ 的写法照项目里已有代码抄，不要套官方 UnLua 的 API。
