@@ -15,6 +15,8 @@ export const pieWindowSupported = (gameTestVersion?: string) => atLeast(gameTest
 /** GameTest 2.12.0 起运行设置认 overlay（跑测试时画面上标出点击和控件），旧版读到会报未知字段 */
 export const overlaySupported = (gameTestVersion?: string) => atLeast(gameTestVersion, '2.12.0')
 /** GameTest 2.13.3 起运行设置认 overlayScale（画面标注放大倍数），旧版读到会报未知字段 */
+/** GameTest 2.14.0 起运行设置认 stepWindow（当前步骤显示在视口外的悬浮运行窗），旧版读到会报未知字段 */
+export const stepWindowSupported = (gameTestVersion?: string) => atLeast(gameTestVersion, '2.14.0')
 export const overlayScaleSupported = (gameTestVersion?: string) => atLeast(gameTestVersion, '2.13.3')
 /** GameTest 2.13.0 起运行设置认 timeScale、uiLint，报告带 seed、gt.run 认 seed（同一种子重跑） */
 export const checksSupported = (gameTestVersion?: string) => atLeast(gameTestVersion, '2.13.0')
