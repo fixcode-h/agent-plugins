@@ -5679,5 +5679,13 @@
   "开始记性能「{n}」": "Start recording performance \"{n}\"",
   "性能「{n}」不超过 {k} 项上限": "Performance \"{n}\" within {k} limits",
   "检查{w}的界面规范": "Check UI rules of {w}",
-  "检查画面上的界面规范": "Check UI rules on screen"
+  "检查画面上的界面规范": "Check UI rules on screen",
+  "标注大小": "Marker size",
+  "画面上横幅、标签和准星的大小": "Size of the on-screen banner, labels and crosshair",
+  "标注按屏幕像素画，编辑器里的小视口不会把字缩小；大屏或离得远还嫌小时调大。": "Markers are drawn in screen pixels, so a small editor viewport no longer shrinks the text; turn this up on a large screen or when viewing from a distance.",
+  "要 GameTest 2.13.3 才有：到「UE 插件」更新 GameTest 后重新编译。": "Requires GameTest 2.13.3: update GameTest under \"UE plugins\" and rebuild.",
+  "小": "Small",
+  "标准（默认）": "Standard (default)",
+  "大": "Large",
+  "特大": "Extra large"
 }

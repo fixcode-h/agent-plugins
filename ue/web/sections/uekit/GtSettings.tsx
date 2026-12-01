@@ -13,7 +13,14 @@ import { type GtMoveConfig, GtMoveSettings, tidyMove } from './GtMoveSettings.ts
 import { type GtSkipConfig, GtSkipSettings, readSkip, tidySkip } from './GtSkipSettings.tsx'
 import { CHECK_KEYS, type GtCheckConfig, GtCheckSettings, readChecks, tidyChecks } from './GtCheckSettings.tsx'
 import { tidyKeyRules, type GtKeyRule } from './GtKeyRules.tsx'
-import { checksSupported, overlaySupported, pieWindowSupported, refSupported, REF_MIN_VERSION } from './gt-ref/gate.tsx'
+import {
+  checksSupported,
+  overlayScaleSupported,
+  overlaySupported,
+  pieWindowSupported,
+  refSupported,
+  REF_MIN_VERSION,
+} from './gt-ref/gate.tsx'
 import { REF_KEYS, RefSettings, tidyRefConfig } from './gt-ref/RefSettings.tsx'
 import type { RefConfig } from './gt-ref/rules-io.ts'
 import { parseSeed, parseSetup, SETUP_PLACEHOLDER, setupText } from './gt-setup.ts'
@@ -34,6 +41,7 @@ interface GtRunConfig {
   pieWindow?: 'viewport' | 'new'
   /** 跑测试时在游戏画面上标出点击位置和操作的控件（GameTest 2.12.0，默认 true） */
   overlay?: boolean
+  overlayScale?: number
   /** GameTest 1.9.0 以前：阻挡界面 */
   blockers?: GtBlockerRule[]
   /** GameTest 1.9.0 起：全局守护（取代 blockers） */
@@ -65,12 +73,16 @@ interface ConfigReply {
 export const GT_RUN_PAGES = ['playback', 'checks', 'script', 'setup', 'move', 'skip', 'refs', 'guards'] as const
 
 /** 这份表单自己管的字段：保存时以表单为准，其余字段从文件里现取原样写回 */
+/** 「标注大小」的几档；文件里手写的别的倍数照原样显示和保存，不被改回这几档 */
+const OVERLAY_SCALES = ['0.75', '1', '1.5', '2']
+
 const FORM_KEYS = new Set([
   'uiWaitTimeoutMs',
   'uiStepGapMs',
   'clickVia',
   'pieWindow',
   'overlay',
+  'overlayScale',
   'blockers',
   'guards',
   'setup',
@@ -104,6 +116,7 @@ export function GtSettings({ onClose, onOpenRules }: { onClose?: () => void; onO
   const [clickVia, setClickVia] = useState<'code' | 'pointer'>('code')
   const [pieWindow, setPieWindow] = useState<'viewport' | 'new'>('viewport')
   const [overlay, setOverlay] = useState(true)
+  const [overlayScale, setOverlayScale] = useState('1')
   const [rules, setRules] = useState<GtBlockerRule[]>([])
   const [setup, setSetup] = useState('')
   const [seed, setSeed] = useState('')
@@ -138,6 +151,7 @@ export function GtSettings({ onClose, onOpenRules }: { onClose?: () => void; onO
         setClickVia(r.config.clickVia ?? 'code')
         setPieWindow(r.config.pieWindow === 'new' ? 'new' : 'viewport')
         setOverlay(r.config.overlay !== false)
+        setOverlayScale(String(r.config.overlayScale ?? 1))
         setSetup(setupText(r.config.setup))
         setSeed(r.config.randomSeed === undefined ? '' : String(r.config.randomSeed))
         setMove(r.config.move ?? {})
@@ -186,6 +200,8 @@ export function GtSettings({ onClose, onOpenRules }: { onClose?: () => void; onO
         ...(pieWindow === 'new' ? { pieWindow } : {}),
         // 默认开，文件里只留关掉的（旧版 GameTest 上开关是灰的，改不成 false）
         ...(overlay ? {} : { overlay: false }),
+        // 默认 1 倍不写，旧版 GameTest 不认这个字段
+        ...(Number(overlayScale) === 1 ? {} : { overlayScale: Number(overlayScale) }),
         // 空行不存：点了「添加」没填的不该让整份配置保存失败
         // 新版存守护、不再写 blockers（GameTest 1.9.0 起再读到 blockers 会报错）；旧版照旧存阻挡界面
         ...(guardsOn
@@ -343,6 +359,30 @@ export function GtSettings({ onClose, onOpenRules }: { onClose?: () => void; onO
             options={[
               { value: 'on', label: t('标出（默认）') },
               { value: 'off', label: t('不标') },
+            ]}
+          />
+        </SettingRow>
+        <SettingRow
+          title={t('标注大小')}
+          desc={t('画面上横幅、标签和准星的大小')}
+          hint={
+            overlayScaleSupported(gtVersion)
+              ? t('标注按屏幕像素画，编辑器里的小视口不会把字缩小；大屏或离得远还嫌小时调大。')
+              : t('要 GameTest 2.13.3 才有：到「UE 插件」更新 GameTest 后重新编译。')
+          }
+        >
+          <ui.Select
+            size="sm"
+            className="ue:w-full"
+            value={overlayScale}
+            disabled={!overlay || !overlayScaleSupported(gtVersion)}
+            onChange={(e: { target: { value: string } }) => setOverlayScale(e.target.value)}
+            options={[
+              { value: '0.75', label: t('小') },
+              { value: '1', label: t('标准（默认）') },
+              { value: '1.5', label: t('大') },
+              { value: '2', label: t('特大') },
+              ...(OVERLAY_SCALES.includes(overlayScale) ? [] : [{ value: overlayScale, label: `${overlayScale}×` }]),
             ]}
           />
         </SettingRow>
