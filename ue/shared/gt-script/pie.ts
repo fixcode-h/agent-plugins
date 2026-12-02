@@ -41,3 +41,26 @@ export function pieOf(doc: GtScript): PieInfo {
     return { mode: 'none', explicit: false, ...extra }
   return { mode: 'auto', explicit: false, ...extra }
 }
+
+/**
+ * 设脚本的测试地图（顶层 `pie.map`，GameTest 2.18.0 跑之前编辑器开的不是这张图就自动打开）：
+ * 写 `"pie": "auto"` / 没写的变成对象，manual / none 留在对象的 mode 里；清空地图时对象只剩 mode 就退回字符串写法，什么都不剩就删掉 pie
+ */
+export function withPieMap(doc: GtScript, map: string): GtScript {
+  const raw = doc.pie
+  const obj: Record<string, unknown> =
+    raw && typeof raw === 'object' && !Array.isArray(raw)
+      ? { ...(raw as Record<string, unknown>) }
+      : typeof raw === 'string' && raw !== 'auto'
+        ? { mode: raw }
+        : {}
+  const v = map.trim()
+  if (v) obj.map = v
+  else delete obj.map
+  const out: GtScript = { ...doc }
+  const keys = Object.keys(obj)
+  if (!keys.length || (keys.length === 1 && obj.mode === 'auto')) delete out.pie
+  else if (keys.length === 1 && typeof obj.mode === 'string') out.pie = obj.mode
+  else out.pie = obj
+  return out
+}

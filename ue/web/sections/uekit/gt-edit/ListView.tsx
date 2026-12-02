@@ -327,7 +327,7 @@ export function ListView({ doc, onChange, selected, onSelect, onTry, run, bar }:
         {sections.map((s) => (
           <section key={s.kind} data-gt-section={s.kind}>
             <PhaseSectionHead phase={s.kind} count={endOf(s.slot)} />
-            {s.kind === 'setup' && <PieRow doc={doc} />}
+            {s.kind === 'setup' && <PieRow doc={doc} onPickMap={() => onSelect([])} />}
             {s.kind === 'steps' && <PhaseHint doc={doc} onChange={(d) => onChange(d)} />}
             {s.rows.map(row)}
             <div
