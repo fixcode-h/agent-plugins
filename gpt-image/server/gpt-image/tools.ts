@@ -29,6 +29,9 @@ const BRIEF = {
   prompt: str(
     '画面：按「场景 / 背景 → 主体（外观、颜色、材质）→ 动作姿态表情 → 构图镜头（景别、视角、主体占比、留白）→ 光线」写看得见的具体描述，不写否定句、不堆质量词。raw=true 时原样发给 ChatGPT。批量时不填，写在 items 里。',
   ),
+  surface: str(
+    '表面光滑度：逐种材质写清哑光还是反光、粗糙还是光滑、高光的大小和亮度、表面颗粒粗细，如「毛发哑光无高光；皮革半哑光；金属扣光滑、有小而亮的高光」。没有参考图可依时必填（reference_mode 为 match / style 时默认照参考图，可以不填）。模型贴图、材质贴图尤其要写，不写常画成一层油亮的塑料；平面图形写「平涂，无材质感、无高光」。',
+  ),
   details: str('最想画对的 1–3 个细节（会单独一行强调），如「左手握的是提灯不是火把；项圈上的铃铛是金色」。'),
   style: str(
     '风格：画种 + 着色 + 线条 + 色板 + 细节密度，如「低多边形卡通，赛璐璐两阶着色，深棕细描边，暖橙主色配青绿点缀」。',
@@ -42,7 +45,15 @@ const BRIEF = {
   transparent_background: bool('要透明背景（图标、贴花、UI 元素）。保存后会核对 PNG 是不是真透明。'),
   avoid: str('不要出现的东西，如「文字、水印、边框」。'),
   extra: str('其他技术约束：四周留边、可平铺、多视图一致等。'),
-  reference_images: strs('参考图本地路径（png/jpg/webp，相对路径按对话的工作目录算），作为附件上传。'),
+  reference_images: strs(
+    '参考图本地路径（png/jpg/webp，相对路径按对话的工作目录算），作为附件上传。传了参考图默认就是「照参考图出一模一样的」（见 reference_mode）。',
+  ),
+  reference_mode: {
+    type: 'string',
+    enum: ['match', 'style', 'loose'],
+    description:
+      '怎么用参考图。match（默认）：参考图就是目标效果，内容和风格都照它出一模一样的；这时只有 user_request 必填，prompt 只写必须与参考图不同的地方（没有就不填），不要用文字重新描述参考图。style：只取画风，内容按需求单（一组内容各不相同、只要画风一致的批量用它）。loose：参考图只是辅助，以需求单为准。',
+  },
 }
 
 /** 生图和改图共用的执行参数 */
@@ -70,7 +81,7 @@ const GENERATE_SCHEMA = {
     items: {
       type: 'array',
       description:
-        '批量：一组内容不同的图（一套图标、多个道具），最多 12 项，单项失败不影响其余项。每项是字符串（只写画面）或对象 { prompt, details?, text?, purpose?, background?, name?, style?, aspect_ratio?, count?, avoid?, extra?, transparent_background?, reference_images?, output_path? }，项里的同名参数覆盖公共值。给了 items 就不填 prompt。',
+        '批量：一组内容不同的图（一套图标、多个道具），最多 12 项，单项失败不影响其余项。每项是字符串（只写画面）或对象 { prompt, details?, text?, purpose?, surface?, background?, name?, style?, aspect_ratio?, count?, avoid?, extra?, transparent_background?, reference_images?, output_path? }，项里的同名参数覆盖公共值。给了 items 就不填 prompt。',
       items: {
         anyOf: [
           { type: 'string' },
@@ -92,7 +103,8 @@ const GENERATE_SCHEMA = {
     raw: bool('true 时不套需求单模板，prompt 原样发送（适合在同一对话里说「把刚才那张改成……」）。'),
     return_image: bool('true 时把图片内容直接附在结果里（大图很占上下文，一般用读图片的方式看文件即可）。'),
   },
-  required: ['user_request', 'purpose', 'style', 'aspect_ratio'],
+  // 照参考图出图（reference_mode=match）只要原话；其余必填项由需求单检查按模式报，报错里写清怎么补
+  required: ['user_request'],
   additionalProperties: false,
 }
 
