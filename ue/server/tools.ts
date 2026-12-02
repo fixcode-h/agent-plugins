@@ -37,6 +37,7 @@ import { pieLogSince } from './editor-tools/pie-log.ts'
 import { liveCards } from './instances.ts'
 import { DEBUG_ACTIONS, DEBUG_PROPS, debugAction } from './lua-debug/tool-actions.ts'
 import { VS_TOOLS } from './vs-debug/tools.ts'
+import { CHILD_DENY_TEXT, childDenied } from './uekit/gt-child.ts'
 
 /**
  * 给 Agent 的工具（设计文档 5；ue_lua 是 UnLua 项目用的；ue_blueprint、ue_python 和资源通用动作在 tools-asset.ts，ue_perf、ue_capture 在 tools-perf.ts），MCP 服务名 ue。工具只在接入了 UE 的项目的对话里挂，
@@ -670,7 +671,7 @@ DEFS.push(...VS_TOOLS)
 export const TOOL_NAMES = DEFS.map((d) => d.name)
 
 /** 这一轮对话的工具：项目按对话所在的项目找（每次调用时重新读，登记改了不用重启对话） */
-export function ueTools(projectId: string, root: string, agent: string): McpTool[] {
+export function ueTools(projectId: string, root: string, agent: string, opts: { child?: boolean } = {}): McpTool[] {
   return ueToolDefs().map(({ fn, targets, ...def }) => ({
     ...def,
     ...(targets && { targets: (args: Record<string, unknown>) => targets(args, root, projectId) }),
@@ -686,6 +687,8 @@ export function ueTools(projectId: string, root: string, agent: string): McpTool
         target: target && (target.instance !== undefined || target.world) ? target : undefined,
       }
       try {
+        // 子任务不跑 GameTest，交回主对话跑（uekit/gt-child.ts）：先于授权卡，免得弹了卡再拒
+        if (opts.child && childDenied(def.name, args)) return mcpText(CHILD_DENY_TEXT, true)
         // Agent 自己在游戏里测试前先过授权卡（self-test-gate.ts）：拒绝时把说明当工具结果交回
         const denied = await selfTestGate(def.name, args, ctx)
         if (denied) return mcpText(denied, true)

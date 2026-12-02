@@ -8,6 +8,10 @@ user-invocable: true
 
 改完代码要确认功能对不对时，**有脚本就跑脚本**。脚本是按正常游戏流程走一遍、每步有断言的完整验证；`ue_lua` 调一下接口、看个返回值只能说明「这个函数能调」，说明不了玩家那条流程通了。
 
+## 子任务不跑（用户 2026-12-02 定）
+
+你是子任务（子对话、父对话派出的任务）时，**GameTest 只在主对话跑**：`ue_gametest action=run / step` 会被拒。照样做第 1 步找脚本、写或改脚本、`validate`，然后在交回主对话的结果里写明「请主对话跑：`ue_gametest action=run scenario=<脚本>`」和要看的结论；不要换 `ue_lua`、`ue_gm`、`ue_console` 去做同样的验证。下面第 3–5 步由主对话做。
+
 ## 流程
 
 1. **找脚本**：`ue_gametest action=look what=covers changed=[改过的文件，相对项目根]`，回覆盖这些文件的回归脚本（脚本顶层 `covers` 写的路径通配；没写 covers 的按 `tags` 里的模块名猜，标 `by: "tags"`）。没找到再 `look what=scenarios query=<模块名>` 按名字找一遍。改代码时面板也会提示「改到的文件有回归脚本覆盖」，照它给的脚本跑。

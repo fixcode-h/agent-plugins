@@ -39,6 +39,11 @@ export async function coversAfterEdit(input: HookInput, find: FindCovers): Promi
   const fresh = notePending(input.task.id, input.project.id, hits)
   if (!fresh.length) return undefined
   const list = fresh.slice(0, 3).map(runLine).join('；')
+  // 子任务不跑 GameTest（uekit/gt-child.ts）：只提醒交回时写明请主对话跑哪份
+  if (!input.task.parent)
+    return {
+      context: `改到的 ${fresh[0].files[0]} 有回归脚本覆盖：${list}。你是子任务，不跑 GameTest：交回主对话时写明请主对话跑这份脚本验证，不要用 ue_lua 自己调接口判断通过`,
+    }
   return {
     context:
       `改到的 ${fresh[0].files[0]} 有回归脚本覆盖：${list}。改完（编译 / reload 之后）用它验证，job 等结果，report.succeeded 为 true 才算通过；` +
@@ -74,6 +79,13 @@ export function coversBeforeLua(input: HookInput): HookOutput | undefined {
   if (!fns.some((f) => f && !READ_FN.test(f))) return undefined
   p.luaReminded = true
   const list = [...p.scenarios.values()].slice(0, 3).map(runLine).join('；')
+  if (!input.task.parent)
+    return {
+      deny: true,
+      reason:
+        `这次改的代码有回归脚本覆盖（${list}），子任务不跑测试：不要用 ue_lua 调业务接口手动验证，交回主对话时写明请它跑这份脚本。` +
+        '只是排查某个值就照原样再调一次，这次只提醒一回',
+    }
   return {
     deny: true,
     reason:
@@ -83,6 +95,8 @@ export function coversBeforeLua(input: HookInput): HookOutput | undefined {
 }
 
 export function coversBeforeEnd(input: HookInput): HookOutput | undefined {
+  // 子任务不跑 GameTest，没跑脚本是应该的，不拦它收尾（改文件时已经提醒过交回时写明）
+  if (!input.task.parent) return undefined
   const p = pendingOf(input.task.id)
   if (!p || p.endBlocked || settled(input.task.id)) return undefined
   p.endBlocked = true
