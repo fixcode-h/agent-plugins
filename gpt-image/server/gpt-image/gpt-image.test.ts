@@ -7,7 +7,7 @@ import { buildPrompt, checkBrief, clampCount, describeAspect, lintBrief } from '
 import { ConvBook } from './convs.ts'
 import { BridgeError, convIdOf, laneOf, overallPercent, parseRetryMs } from './host.ts'
 import { placeExtension } from './extension-files.ts'
-import { servableImage } from './routes.ts'
+import { bundledSkills, servableImage } from './routes.ts'
 import { saveImages } from './save.ts'
 
 const good = {
@@ -16,7 +16,22 @@ const good = {
   prompt: '纯色浅灰背景中央一个圆肚玻璃药水瓶，红色液体占瓶身三分之二，软木塞，正面略俯视，主体占画面七成，柔和顶光',
   style: '低多边形卡通，赛璐璐两阶着色，深棕细描边，暖橙主色',
   aspect_ratio: '1:1',
+  surface: '玻璃瓶身光滑、有小而亮的高光；软木塞哑光',
 }
+
+test('需求单：没参考图时 surface 必填；照参考图出图只要原话，prompt 只写不同的地方', () => {
+  assert.match(lintBrief({ ...good, surface: '' }).errors.join('\n'), /surface/)
+  const match = { user_request: '照这张图再出一张', reference_images: ['a.png'] }
+  assert.deepEqual(lintBrief(match).errors, [])
+  const p = buildPrompt({ ...match, prompt: '把剑换成斧头' })
+  assert.match(p, /照着附件参考图/)
+  assert.match(p, /与参考图不同的地方.*斧头/)
+  // style：只取画风，内容照需求单走，surface 可以不填
+  const style = { ...good, surface: '', reference_images: ['a.png'], reference_mode: 'style' }
+  assert.deepEqual(lintBrief(style).errors, [])
+  assert.match(buildPrompt(style), /只取它的画风/)
+  assert.match(lintBrief({ ...match, reference_mode: 'copy' }).errors.join('\n'), /reference_mode/)
+})
 
 test('需求单：齐全的能过，缺必填项、照抄原话的退回（不发送）', () => {
   assert.deepEqual(lintBrief(good).errors, [])
@@ -75,4 +90,23 @@ test('扩展放进数据目录并写配对文件；存下的图带生成记录�
   const stray = path.join(out, 'other.png')
   writeFileSync(stray, png)
   assert.equal(servableImage(stray), false)
+})
+
+test('包里的技能：按 skills/<分类>/<名字>/SKILL.md 列出，说明取 frontmatter（CRLF 也认）', () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'gi-skills-'))
+  mkdirSync(path.join(root, 'art', 'b-skill'), { recursive: true })
+  mkdirSync(path.join(root, 'art', 'a-skill'), { recursive: true })
+  mkdirSync(path.join(root, 'art', 'no-md'), { recursive: true })
+  writeFileSync(path.join(root, 'art', 'b-skill', 'SKILL.md'), '---\r\nname: b-skill\r\ndescription: 乙\r\n---\r\n')
+  writeFileSync(path.join(root, 'art', 'a-skill', 'SKILL.md'), '---\nname: a-skill\ndescription: 甲\n---\n')
+  assert.deepEqual(
+    bundledSkills(root).map((s) => [s.name, s.description]),
+    [
+      ['a-skill', '甲'],
+      ['b-skill', '乙'],
+    ],
+  )
+  // 真实的包：两个技能都在
+  const real = bundledSkills(path.join(import.meta.dirname, '../../skills')).map((s) => s.name)
+  assert.deepEqual(real, ['gpt-image', 'material-from-reference'])
 })

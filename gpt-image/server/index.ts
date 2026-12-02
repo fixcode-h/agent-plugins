@@ -144,7 +144,7 @@ const activate: ActivateServer = (ctx) => {
     host,
     status,
     extensionDir: () => extensionDir,
-    skillDir: () => path.join(ctx.dir, 'skills', 'art', 'gpt-image'),
+    skillsRoot: () => path.join(ctx.dir, 'skills'),
     outDir: () => String(cfg().outDir ?? ''),
     t: ctx.t,
   })

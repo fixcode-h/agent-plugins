@@ -10,6 +10,7 @@ export interface BriefArgs {
   purpose?: string
   prompt?: string
   details?: string
+  surface?: string
   style?: string
   aspect_ratio?: string
   background?: string
@@ -19,6 +20,7 @@ export interface BriefArgs {
   avoid?: string
   extra?: string
   reference_images?: string[]
+  reference_mode?: string
   raw?: boolean
 }
 
@@ -36,9 +38,51 @@ export function describeAspect(r: string) {
   return `${t}（如果不能直接出这个比例，就出最接近的${v > 1 ? '横版' : '竖版'}，主体放在中间，四周留出能裁成 ${t} 的余量）`
 }
 
+/**
+ * 带参考图时怎么用它（reference_mode）：
+ * - match（有参考图时的默认）：参考图就是目标效果，照着出一张一模一样的；需求单只补充用途和必须与参考图不同的地方
+ * - style：只取参考图的画风，画的内容按需求单
+ * - loose：参考图只是辅助，以需求单为准（以前的行为）
+ */
+export function referenceMode(a: BriefArgs): 'match' | 'style' | 'loose' | null {
+  if (!a.reference_images?.length) return null
+  const m = String(a.reference_mode || 'match')
+    .trim()
+    .toLowerCase()
+  return m === 'style' || m === 'loose' ? m : 'match'
+}
+
+/** 照参考图出图：文字越多模型越按文字画、越不像参考图，所以只写用途和与参考图不同的地方 */
+function buildMatchPrompt(a: BriefArgs) {
+  const n = clampCount(a.count)
+  const many = (a.reference_images?.length ?? 0) > 1
+  const lines = [
+    `请直接调用图像生成，照着附件参考图生成${n > 1 ? ` ${n} 张` : '一张'}图片。不要先回复文字，也不要追问。`,
+    `参考图${many ? '（多张时第一张是主参考，其余是补充）' : ''}就是目标效果：画的内容、造型比例、排列方式、配色、笔触、材质质感、磨损和细节的密度、明暗光影、整体风格，全部和参考图一模一样，像同一位画师用同一套画法画出来的。` +
+      '下面的需求单只补充用途和必须与参考图不同的地方；需求单没提到的一律照参考图，不要自行简化、换画法或换配色。',
+  ]
+  if (a.purpose) lines.push(`用途：${a.purpose}`)
+  if (String(a.prompt || '').trim()) lines.push(`与参考图不同的地方（只改这些，其余照参考图）：${a.prompt}`)
+  if (a.details) lines.push(`关键细节（务必画对）：${a.details}`)
+  lines.push(`风格：和参考图完全一致${a.style ? `（${a.style}）` : ''}`)
+  lines.push(
+    `表面光滑度：和参考图一致，照参考图里每种材质的样子画：哑光还是反光、粗糙还是光滑、高光的大小和亮度、表面颗粒的粗细${a.surface ? `（${a.surface}）` : ''}`,
+  )
+  if (a.aspect_ratio) lines.push(`画幅：${describeAspect(a.aspect_ratio)}`)
+  if (a.transparent_background) lines.push('背景：透明背景（PNG，主体以外完全透明，不要画棋盘格），主体边缘干净完整')
+  else if (a.background) lines.push(`背景：${a.background}`)
+  if (a.text) lines.push(`图中文字（逐字照写，字形清晰，不增不减）：「${a.text}」`)
+  else lines.push('图中文字：不出现任何文字、字母、数字、水印或签名')
+  if (a.avoid) lines.push(`不要出现：${a.avoid}`)
+  if (a.extra) lines.push(`其他要求：${a.extra}`)
+  return lines.join('\n')
+}
+
 /** 顺序：用途在前（决定构图、留白和细节密度）→ 画面 → 必须画对的细节 → 风格 → 画幅 → 背景 → 文字 → 参考图 → 约束 */
 export function buildPrompt(a: BriefArgs) {
   if (a.raw) return String(a.prompt ?? '')
+  const refMode = referenceMode(a)
+  if (refMode === 'match') return buildMatchPrompt(a)
   const n = clampCount(a.count)
   const lines = [
     n > 1
@@ -49,12 +93,21 @@ export function buildPrompt(a: BriefArgs) {
   lines.push(`画面：${a.prompt}`)
   if (a.details) lines.push(`关键细节（务必画对）：${a.details}`)
   if (a.style) lines.push(`风格：${a.style}`)
+  if (a.surface) lines.push(`表面光滑度：${a.surface}`)
+  else if (refMode === 'style')
+    lines.push(
+      '表面光滑度：和参考图一致，照参考图里每种材质的样子画：哑光还是反光、粗糙还是光滑、高光的大小和亮度、表面颗粒的粗细',
+    )
   if (a.aspect_ratio) lines.push(`画幅：${describeAspect(a.aspect_ratio)}`)
   if (a.transparent_background) lines.push('背景：透明背景（PNG，主体以外完全透明，不要画棋盘格），主体边缘干净完整')
   else if (a.background) lines.push(`背景：${a.background}`)
   if (a.text) lines.push(`图中文字（逐字照写，字形清晰，不增不减）：「${a.text}」`)
   else lines.push('图中文字：不出现任何文字、字母、数字、水印或签名')
-  if (a.reference_images?.length)
+  if (refMode === 'style')
+    lines.push(
+      '参考图：见附件，只取它的画风，并且要和它完全一致：着色方式、笔触、线条、色板、材质质感、细节密度都照参考图；画的内容按需求单。',
+    )
+  else if (refMode)
     lines.push('参考图：见附件，按需求单参考其中的造型 / 配色 / 风格，需求单与参考图冲突时以需求单为准。')
   if (a.avoid) lines.push(`不要出现：${a.avoid}`)
   if (a.extra) lines.push(`其他要求：${a.extra}`)
@@ -86,17 +139,48 @@ export function lintBrief(a: BriefArgs) {
     return { errors, warnings }
   }
   const prompt = String(a.prompt || '')
+  const ratioOk = (r: unknown) => /^\s*\d+(\.\d+)?\s*[:：x×]\s*\d+(\.\d+)?\s*$/i.test(String(r))
+  if (a.reference_mode && !/^(match|style|loose)$/i.test(String(a.reference_mode).trim()))
+    errors.push(
+      `reference_mode：「${a.reference_mode}」不认识 → 填 match（照参考图出一模一样的）、style（只取画风）或 loose（参考图只是辅助）`,
+    )
+  if (a.reference_mode && !a.reference_images?.length)
+    warnings.push('reference_mode：没传参考图，这个参数不起作用 → 用 reference_images 传本地图片路径')
+  if (referenceMode(a) === 'match') {
+    // 照参考图出图：参考图就是需求，只要用户原话；prompt 只写与参考图不同的地方（可以不写），style 不用写
+    if (!String(a.user_request || '').trim())
+      errors.push('user_request：缺用户原话 → 把用户怎么说的原样填进来（只记录、不发送）')
+    if (a.aspect_ratio && !ratioOk(a.aspect_ratio))
+      errors.push(`aspect_ratio：「${a.aspect_ratio}」不是比例 → 写成 1:1、3:2、2:3 这样的格式`)
+    const q = hits(prompt, LINT.quality)
+    if (q.length) warnings.push(`prompt：有质量堆砌词「${q.join('、')}」→ 删掉`)
+    if (prompt.length > 300)
+      warnings.push(
+        `prompt：照参考图出图时写了 ${prompt.length} 字 → 这里只写必须与参考图不同的地方；文字越多，模型越按文字画、越不像参考图。要大改内容、只留画风时用 reference_mode: "style"`,
+      )
+    if (/(纯色|平涂|均匀|简化|简洁)/.test(prompt + (a.style || '')))
+      warnings.push(
+        'prompt / style：出现「纯色 / 平涂 / 均匀 / 简化」这类词 → 会把参考图里的笔触和细节抹掉；除非参考图本来就是这样，否则删掉',
+      )
+    return { errors, warnings }
+  }
   if (!String(a.user_request || '').trim())
     errors.push('user_request：缺用户原话 → 把用户怎么说的原样填进来（只记录、不发送），工具据此核对没有照抄')
   if (!String(a.purpose || '').trim())
     errors.push('purpose：缺用途 → 写「素材类型 + 用在哪 + 显示多大」，如「游戏背包道具图标，显示 128px」')
+  if (!String(a.surface || '').trim() && referenceMode(a) !== 'style')
+    errors.push(
+      'surface：缺表面光滑度 → 逐种材质写清是哑光还是反光、粗糙还是光滑、高光的大小和亮度，如「毛发哑光无高光；皮革半哑光、有宽而弱的高光；金属扣光滑、有小而亮的高光」。模型贴图尤其不能缺：不写的话模型常画成一层油亮的塑料。平面图形、线稿这类没有材质感的写「平涂，无材质感、无高光」',
+    )
+  else if (a.surface && normText(a.surface).length < 6)
+    warnings.push(`surface：「${a.surface}」太笼统 → 按材质分别写：哪种材质、哑光还是反光、高光多大多亮`)
   if (!String(a.style || '').trim())
     errors.push(
       'style：缺风格 → 写「画种 + 着色 + 线条 + 色板 + 细节密度」，如「低多边形 3D 卡通，赛璐璐两阶着色，粗深色描边，暖橙为主」',
     )
   if (!String(a.aspect_ratio || '').trim())
     errors.push('aspect_ratio：缺画幅 → 图标 / 头像 1:1，场景 / 设定图 3:2，立绘 / 海报 2:3')
-  else if (!/^\s*\d+(\.\d+)?\s*[:：x×]\s*\d+(\.\d+)?\s*$/i.test(String(a.aspect_ratio)))
+  else if (!ratioOk(a.aspect_ratio))
     errors.push(`aspect_ratio：「${a.aspect_ratio}」不是比例 → 写成 1:1、3:2、2:3 这样的格式`)
   if (normText(prompt).length < 12)
     errors.push(

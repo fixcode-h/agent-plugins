@@ -12,7 +12,6 @@
   "上次切到这个对话时看到的进度": "Progress seen the last time this conversation was shown",
   "不同 ChatGPT 对话并发生成的上限；同一对话里的任务总是排队": "Max ChatGPT conversations generating at once; jobs in the same conversation always queue",
   "保存": "Saving",
-  "借用浏览器里已登录的 ChatGPT 网页生图、改图：Agent 在对话里调工具按需求单出图（单张、批量、并发）、局部修改和去背景，进度实时显示，图片存到对话目录；插件页一键把配套的浏览器扩展装进 Chrome / Edge；UI 设计等插件出图也走它。自带技能 gpt-image（需求单写法和提示词指南）。": "Generate and edit images with the ChatGPT web page you're signed in to: agents call tools with a structured brief (single, batch, parallel), edit regions and remove backgrounds, with live progress and images saved to the conversation folder. One click installs the companion extension into Chrome / Edge; UI Design and other plugins generate through it too. Ships the gpt-image skill (brief format and prompt guide).",
   "准备": "Preparing",
   "刷新扩展": "Reload extension",
   "刷新状态": "Refresh status",
@@ -44,7 +43,6 @@
   "扩展文件夹": "Extension folder",
   "扩展正在重新加载，几秒后会重新连上": "The extension is reloading and will reconnect in a few seconds",
   "扩展没连上时自动打开 ChatGPT": "Open ChatGPT when the extension isn't connected",
-  "技能 gpt-image": "Skill gpt-image",
   "按图上的意见修改": "Edit per notes on the image",
   "排队": "Queued",
   "插件包里没有浏览器扩展，重新安装插件试试": "The plugin package has no browser extension. Try reinstalling the plugin",
@@ -81,5 +79,10 @@
   "连接": "Connection",
   "重新安装": "Reinstall",
   "重新安装到 {name}": "Reinstall to {name}",
-  "面板里的对话会自动带上这个技能，不用装。要在面板外直接用 Claude Code 生图时，装到 Claude Code 的技能目录：": "Panel conversations get this skill automatically. To generate images with Claude Code outside the panel, install it to Claude Code's skills folder:"
+  "借用浏览器里已登录的 ChatGPT 网页生图、改图：Agent 在对话里调工具按需求单出图（单张、批量、并发）、局部修改和去背景，进度实时显示，图片存到对话目录；插件页一键把配套的浏览器扩展装进 Chrome / Edge；UI 设计等插件出图也走它。自带技能 gpt-image（需求单写法和提示词指南，参考图照着出）和 material-from-reference（照参考图做可平铺材质），插件页可一键装进 Claude Code。": "Generate and edit images with the ChatGPT web page you're signed in to: agents call tools with a structured brief (single, batch, parallel), edit regions and remove backgrounds, with live progress and images saved to the conversation folder. One click installs the companion extension into Chrome / Edge; UI Design and other plugins generate through it too. Ships the gpt-image skill (brief format, prompt guide, copying a reference image) and material-from-reference (tileable materials from a reference image), both installable into Claude Code from the plugin page.",
+  "自带技能": "Bundled skills",
+  "全部装到 Claude Code": "Install all to Claude Code",
+  "{n} 个技能已装到 {dir}，新开的 Claude Code 会话就能用": "{n} skills installed to {dir}; new Claude Code sessions can use them",
+  "面板里的对话会自动带上这些技能，不用装。要在面板外直接用 Claude Code 时，装到 Claude Code 的技能目录：": "Panel conversations get these skills automatically. To use them with Claude Code outside the panel, install them to Claude Code's skills folder:",
+  "插件包里没有这个技能": "This skill isn't in the plugin package"
 }

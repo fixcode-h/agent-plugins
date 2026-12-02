@@ -11,6 +11,7 @@ import {
   describePos,
   lintBrief,
   lintEdit,
+  referenceMode,
   type BriefArgs,
   type Region,
 } from './brief.ts'
@@ -94,7 +95,9 @@ export function createService(d: ServiceDeps) {
   const report = (env: CallEnv) => (m: string, job: ImageJob) => env.onProgress?.(m, job)
 
   async function generate(a: GenerateArgs, env: CallEnv): Promise<ImageResult & { images: WireImage[] }> {
-    if (!String(a.prompt ?? '').trim()) throw new BridgeError('prompt 不能为空：写画面描述（批量用 items）', 'bad-arg')
+    // 照参考图出图时 prompt 只写与参考图不同的地方，可以不填
+    if (!String(a.prompt ?? '').trim() && (a.raw || referenceMode(a) !== 'match'))
+      throw new BridgeError('prompt 不能为空：写画面描述（批量用 items；照参考图出图时传 reference_images）', 'bad-arg')
     const warnings = checkBrief(a)
     const count = clampCount(a.count)
     // 多张时默认超时按张数放宽
