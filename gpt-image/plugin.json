@@ -1,0 +1,77 @@
+{
+  "id": "gpt-image",
+  "name": "GPT 生图",
+  "version": "1.0.0",
+  "icon": "image",
+  "description": "借用浏览器里已登录的 ChatGPT 网页生图、改图：Agent 在对话里调工具按需求单出图（单张、批量、并发）、局部修改和去背景，进度实时显示，图片存到对话目录；插件页一键把配套的浏览器扩展装进 Chrome / Edge；UI 设计等插件出图也走它。自带技能 gpt-image（需求单写法和提示词指南）。",
+  "author": "fixcode-h",
+  "homepage": "https://github.com/fixcode-h/agent-plugins/tree/main/gpt-image",
+  "activation": "global",
+  "api": 9,
+  "settings": [
+    {
+      "key": "port",
+      "type": "number",
+      "group": "连接",
+      "label": "本机服务端口",
+      "desc": "浏览器扩展连这个端口（只听 127.0.0.1）。被别的程序占了再换；改了扩展会自己跟上",
+      "default": 17871,
+      "min": 1024,
+      "max": 65535
+    },
+    {
+      "key": "autoOpen",
+      "type": "boolean",
+      "group": "连接",
+      "label": "扩展没连上时自动打开 ChatGPT",
+      "desc": "生图时浏览器没开（扩展没连上）就用默认浏览器打开 chatgpt.com，两分钟内最多一次",
+      "default": true
+    },
+    {
+      "key": "maxParallel",
+      "type": "number",
+      "group": "生成",
+      "label": "同时生成的对话数",
+      "desc": "不同 ChatGPT 对话并发生成的上限；同一对话里的任务总是排队",
+      "default": 5,
+      "min": 1,
+      "max": 8
+    },
+    {
+      "key": "workerIdleMin",
+      "type": "number",
+      "group": "生成",
+      "label": "空闲工作页签自动关闭（分钟）",
+      "desc": "只对扩展自己开的页签有效（没有 ChatGPT 页签时才会开）；0 = 不自动关",
+      "default": 30,
+      "min": 0,
+      "max": 1440
+    },
+    {
+      "key": "outDir",
+      "type": "path",
+      "group": "保存",
+      "label": "图片保存目录",
+      "desc": "留空时存到每个对话自己的目录下的 images/（不弄脏项目）；相对路径按对话的工作目录算。调用时给了 output_path 以调用为准",
+      "default": "",
+      "placeholder": "对话目录/images"
+    }
+  ],
+  "skillGuide": {
+    "gpt-image": "要画图、出游戏或网页素材（图标、道具、角色设定、概念图、海报、UI 元素）、改已有图片或去背景时（配合 gptimage_generate、gptimage_edit）：先把需求拆成需求单再生图，看图验收"
+  },
+  "skillWhen": {
+    "gpt-image": [{ "kind": "tool", "value": "gptimage_*" }]
+  },
+  "agents": [],
+  "workflows": [],
+  "mcpServers": ["gpt-image"],
+  "toolNames": {
+    "gptimage_generate": "GPT 生图",
+    "gptimage_edit": "GPT 改图",
+    "gptimage_status": "GPT 生图状态"
+  },
+  "server": "server/index.js",
+  "web": "web/index.js",
+  "css": "web/index.css"
+}

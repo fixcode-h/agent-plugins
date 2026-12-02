@@ -74,7 +74,7 @@ import { t } from '@shared/i18n'
 
 const NO_NAMES = new Set<string>()
 
-/** 浏览器扩展报上来的 Gemini / ChatGPT 标签页；页面开着时每几秒问一次 */
+/** 浏览器扩展报上来的 Gemini 标签页；页面开着时每几秒问一次 */
 export function useBrowserTabs(fast = false) {
   const [st, setSt] = useState<BrowserStatus>({
     connected: false,
@@ -123,16 +123,42 @@ export function useLocalWorkflows() {
   return st
 }
 
-const SITE = { gemini: 'Gemini', chatgpt: 'ChatGPT' }
+const SITE = { gemini: 'Gemini' }
 export const sourceKey = (s: ImageSource) =>
-  s.kind === 'browser' ? `browser:${s.tabId}` : s.kind === 'local' ? `local:${s.workflow}` : s.kind
+  s.kind === 'browser'
+    ? `browser:${s.tabId}`
+    : s.kind === 'provider'
+      ? `provider:${s.id}`
+      : s.kind === 'local'
+        ? `local:${s.workflow}`
+        : s.kind
 export function parseSource(v: string): ImageSource {
   if (v.startsWith('browser:')) return { kind: 'browser', tabId: v.slice(8) }
+  if (v.startsWith('provider:')) return { kind: 'provider', id: v.slice(9) }
   if (v.startsWith('local:')) return { kind: 'local', workflow: v.slice(6) || 'auto' }
   return v === 'none' ? { kind: 'none' } : { kind: 'cli' }
 }
 
-/** 生成图片的方式：设置里的图片模型、浏览器里的 Gemini / ChatGPT 标签页，或者先不生成 */
+/** 面板登记的网页生图提供方（GPT 生图插件用 ChatGPT 网页等）：打开选择框所在的对话时取一次 */
+function useImageProviders() {
+  const [list, setList] = useState<Awaited<ReturnType<typeof api.imageProviders>>>([])
+  useEffect(() => {
+    let alive = true
+    api
+      .imageProviders()
+      .then((l) => alive && setList(l))
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [])
+  return list
+}
+
+/**
+ * 生成图片的方式：设置里的图片模型、浏览器里的 Gemini 标签页、插件提供的网页生图（ChatGPT 走 GPT 生图插件），
+ * 或者先不生成
+ */
 export function SourceSelect({
   value,
   onChange,
@@ -151,6 +177,7 @@ export function SourceSelect({
   )
   const [help, setHelp] = useState(false)
   const browser = useBrowserTabs(help)
+  const providers = useImageProviders()
   const imgCli = settings?.imageGen.cli || 'codex'
   const def = useCliDef(imgCli)
   const st = clis.find((c) => c.id === imgCli)
@@ -161,7 +188,7 @@ export function SourceSelect({
       : []),
     ...browser.tabs.map((tb) => ({
       value: `browser:${tb.id}`,
-      // 标签页标题一般就是「Gemini」「ChatGPT」，和站点名重复时只显示一次
+      // 标签页标题一般就是「Gemini」，和站点名重复时只显示一次
       label: (tb.title || '').toLowerCase().includes(SITE[tb.site].toLowerCase())
         ? tb.title
         : `${SITE[tb.site]} · ${tb.title || tb.url}`,
@@ -169,13 +196,18 @@ export function SourceSelect({
     })),
     {
       value: 'help',
-      label: !browser.connected
-        ? t('连接浏览器…')
-        : browser.tabs.length
-          ? t('浏览器扩展…')
-          : t('打开 Gemini 或 ChatGPT…'),
+      label: !browser.connected ? t('连接浏览器…') : browser.tabs.length ? t('浏览器扩展…') : t('打开 Gemini…'),
       group: t('浏览器标签页'),
     },
+    // 插件提供的网页生图：没连上也列出来（标出原因），选了生成时报具体缺什么
+    ...providers.map((p) => ({
+      value: `provider:${p.id}`,
+      label: p.ready ? p.name : t('{name}（{detail}）', { name: p.name, detail: p.detail }),
+      group: t('插件'),
+    })),
+    ...(value.kind === 'provider' && !providers.some((p) => p.id === value.id)
+      ? [{ value: sourceKey(value), label: value.id, group: t('插件') }]
+      : []),
     // 还没读到工作流时保留已选的本机方式，免得被换成别的
     ...(!local.loaded && value.kind === 'local'
       ? [{ value: sourceKey(value), label: t('本机 ComfyUI'), group: t('本机 ComfyUI') }]
@@ -217,7 +249,7 @@ export function SourceSelect({
               : onChange(parseSource(e.target.value))
         }
         options={options}
-        className="ud:h-7 ud:w-auto ud:max-w-[200px] ud:min-w-0 ud:justify-start ud:rounded-md ud:border-transparent ud:bg-transparent ud:px-2 ud:text-footnote ud:text-muted ud:hover:bg-sel"
+        className="ud:h-7 ud:w-auto ud:max-w-[200px] ud:min-w-16 ud:justify-start ud:rounded-md ud:border-transparent ud:bg-transparent ud:px-2 ud:text-footnote ud:text-muted ud:hover:bg-sel"
       />
       <BrowserHelp
         open={help}
@@ -294,24 +326,24 @@ function BrowserHelp({
         }
       : tabs.length
         ? { tone: 'ok', text: t('已连上，找到 {n} 个可以用的标签页', { n: tabs.length }) }
-        : { tone: 'warn', text: t('扩展已连上，还没有打开 Gemini 或 ChatGPT') }
+        : { tone: 'warn', text: t('扩展已连上，还没有打开 Gemini') }
   return (
     // 只看不填的说明弹窗：点到外面就关；标题、留白自己画（标题前带图标）
     <Modal
       open={open}
       onOpenChange={onOpenChange}
-      title={t('用浏览器里的 Gemini / ChatGPT 生成图片')}
+      title={t('用浏览器里的 Gemini 生成图片')}
       bare
       closeOnOutside
       className="ud:max-w-[540px] ud:overflow-y-auto ud:p-6"
     >
       <h2 aria-hidden className="ud:flex ud:items-center ud:gap-2 ud:font-serif ud:text-subtitle ud:font-semibold">
         <Globe className="ud:h-5 ud:w-5 ud:text-accent-text" />
-        {t('用浏览器里的 Gemini / ChatGPT 生成图片')}
+        {t('用浏览器里的 Gemini 生成图片')}
       </h2>
       <p className="ud:mt-2 ud:text-body ud:leading-relaxed ud:text-muted">
         {t(
-          '不需要图片模型的 API：面板通过一个小扩展，用你在浏览器里已经登录的 Gemini 或 ChatGPT（会员版才能生成图片）。扩展只读取这两个网站的标签页。',
+          '不需要图片模型的 API：面板通过一个小扩展，用你在浏览器里已经登录的 Gemini。扩展只读取这个网站的标签页。要用 ChatGPT 生图，装「GPT 生图」插件后在生成方式里选它。',
         )}
       </p>
 
@@ -361,15 +393,11 @@ function BrowserHelp({
             )}
           </p>
         </Step>
-        <Step n={3} done={connected && tabs.length > 0} title={t('打开 Gemini 或 ChatGPT')}>
+        <Step n={3} done={connected && tabs.length > 0} title={t('打开 Gemini')}>
           <p className="ud:text-muted">{t('登录后停在聊天页面，之后就能在对话框下面选这个标签页。')}</p>
           <div className="ud:mt-2 ud:flex ud:gap-2">
             <a href="https://gemini.google.com/app" target="_blank" rel="noreferrer" className={LINK}>
               Gemini
-              <ExternalLink className="ud:h-3 ud:w-3" />
-            </a>
-            <a href="https://chatgpt.com/" target="_blank" rel="noreferrer" className={LINK}>
-              ChatGPT
               <ExternalLink className="ud:h-3 ud:w-3" />
             </a>
           </div>
@@ -1058,11 +1086,14 @@ export function DesignChat({
                   <Select
                     // 只表示每张图生成几版；原画一次出几张在「原画」按钮的右键菜单里，两个数互不影响
                     aria-label={t('每张图生成几版')}
+                    title={t('每张图生成几版')}
                     value={String(count)}
                     onChange={(e) => onCount(Number(e.target.value))}
+                    // 框里只写「N 版」：对话栏窄，长了会把出图方式挤没、发送按钮挤出去；列表里写全
                     options={[1, 2, 3, 4].map((n) => ({
                       value: String(n),
-                      label: t('每张 {n} 版', { n }),
+                      label: t('{n} 版', { n }),
+                      short: t('每张 {n} 版', { n }),
                     }))}
                     className="ud:h-7 ud:w-auto ud:shrink-0 ud:justify-start ud:rounded-md ud:border-transparent ud:bg-transparent ud:px-2 ud:text-footnote ud:text-muted ud:hover:bg-sel"
                   />

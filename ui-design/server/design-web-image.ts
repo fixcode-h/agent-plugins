@@ -1,0 +1,51 @@
+/**
+ * 用网页上的图片模型出图（不用 API）：两条路，选择框里的来源决定走哪条。
+ * - browser：面板自带的浏览器扩展驱动用户选中的 Gemini 标签页（面板 server/bridge.ts）；
+ * - provider：面板登记的网页生图提供方（面板 server/image-gen/providers.ts），例如 GPT 生图插件驱动 ChatGPT 网页。
+ *   ChatGPT 以前也走面板自带的扩展，用户 2026-12-02 定统一走 GPT 生图插件，面板扩展只留 Gemini。
+ * 三处出图（逐张、整张 sheet、概念图）都调这里，不各写一遍分支。
+ */
+import { browserGenerate, browserParallel } from './bridge.ts'
+import { imageProvider } from './image-gen/providers.ts'
+import type { ImageSource } from '../shared/design.ts'
+import { t } from '../shared/i18n.ts'
+
+export type WebSource = Extract<ImageSource, { kind: 'browser' | 'provider' }>
+
+export const isWebSource = (s: ImageSource): s is WebSource => s.kind === 'browser' || s.kind === 'provider'
+
+/** 图片记录里的来源：两条网页路线都记 browser（记录只区分 CLI、网页、本机） */
+export const recordKind = (s: ImageSource): 'browser' | 'local' | 'cli' =>
+  isWebSource(s) ? 'browser' : s.kind === 'local' ? 'local' : 'cli'
+
+/** 能不能几张同时出：旧版扩展只能一张张来，提供方自己说 */
+export const webParallel = (s: WebSource) =>
+  s.kind === 'browser' ? browserParallel() : !!imageProvider(s.id)?.parallel
+
+export function webGenerate(
+  s: WebSource,
+  o: {
+    prompt: string
+    count: number
+    chroma: boolean
+    concurrency: number
+    /** 谁在用：提供方按它区分对话归属、在自己的界面上显示 */
+    owner: string
+    onProgress?: (text: string) => void
+    onImage?: (img: Buffer) => void
+  },
+  signal: AbortSignal,
+): Promise<Buffer[]> {
+  if (s.kind === 'browser') return browserGenerate({ tabId: s.tabId, ...o }, signal)
+  const p = imageProvider(s.id)
+  if (!p) return Promise.reject(new Error(t('图片来源「{id}」不可用：对应的插件没装或被关了', { id: s.id })))
+  return p.generate({
+    prompt: o.prompt,
+    count: o.count,
+    chroma: o.chroma,
+    owner: o.owner,
+    onProgress: o.onProgress,
+    onImage: o.onImage,
+    signal,
+  })
+}

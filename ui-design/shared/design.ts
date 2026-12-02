@@ -531,10 +531,14 @@ export const NewDesignInput = z.object({
 })
 export type NewDesignInput = z.infer<typeof NewDesignInput>
 
-/** 生成图片的来源：设置里的图片 CLI，或浏览器里登录好的 Gemini / ChatGPT 标签页 */
+/**
+ * 生成图片的来源：设置里的图片 CLI、浏览器里登录好的 Gemini 标签页（面板自带扩展），
+ * 或面板登记的网页生图提供方（provider，例如 GPT 生图插件用 ChatGPT 网页；id 是提供方 id）
+ */
 export const ImageSource = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('cli') }),
   z.object({ kind: z.literal('browser'), tabId: z.string().min(1) }),
+  z.object({ kind: z.literal('provider'), id: z.string().min(1) }),
   /** 本机的 ComfyUI：workflow 是工作流 id，auto 按图片用途自动选 */
   z.object({ kind: z.literal('local'), workflow: z.string().min(1).default('auto') }),
   z.object({ kind: z.literal('none') }),

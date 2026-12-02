@@ -78,7 +78,8 @@ import { agentRun, cliSettings, defaultCli } from '../shared/settings.ts'
 import { migrateGrids, normalizeTree, uniqueName } from '../shared/umg.ts'
 import { t } from '../shared/i18n.ts'
 import { askSession, askingScopes, setAskUser } from './asks.ts'
-import { browserGenerate, browserParallel } from './bridge.ts'
+import { isWebSource, recordKind, webGenerate, webParallel } from './design-web-image.ts'
+import { imageProviders } from './image-gen/providers.ts'
 import { localGenerate } from './comfy.ts'
 import { imageUse, type WorkflowUse } from '../shared/local-image.ts'
 import type { MossLayoutItem } from '../shared/moss.ts'
@@ -324,7 +325,7 @@ export function designsApi(deps: {
     let chain = Promise.resolve()
     // 存图失败的原因：取到了图却存不下时，报给用户的是这个，不是笼统的「没有取到图片」
     let saveError = ''
-    const kind = source.kind === 'browser' || source.kind === 'local' ? source.kind : ('cli' as const)
+    const kind = recordKind(source)
     const add = (buf: Buffer, exact = false, meta: { source?: 'crop'; score?: number } = {}) => {
       chain = chain
         .then(async () => {
@@ -487,14 +488,15 @@ export function designsApi(deps: {
               imageUse(img, d.kind === 'web' ? 'web' : 'game'),
               d.kind,
             )
-          : source.kind === 'browser'
-            ? await browserGenerate(
+          : isWebSource(source)
+            ? await webGenerate(
+                source,
                 {
-                  tabId: source.tabId,
                   prompt: withRevision(imagePrompt(img, cache.get(d.id)!.style, transparent, style, d.kind), revision),
                   count,
                   chroma: transparent,
                   concurrency: (await getSettings()).imageGen.concurrency,
+                  owner: `ui-design:${d.id}`,
                   onProgress: (text) => (item.text = text),
                   onImage: (b) => sink.add(b),
                 },
@@ -570,21 +572,21 @@ export function designsApi(deps: {
       })
     }
     try {
-      const rest =
-        source.kind === 'browser'
-          ? await browserGenerate(
-              {
-                tabId: source.tabId,
-                prompt,
-                count,
-                chroma,
-                concurrency: (await getSettings()).imageGen.concurrency,
-                onProgress: (text) => items.forEach((it) => (it.text = text)),
-                onImage: onSheet,
-              },
-              job.abort.signal,
-            )
-          : await cliGenerate(prompt, count, job, onSheet, ref ? [ref] : [])
+      const rest = isWebSource(source)
+        ? await webGenerate(
+            source,
+            {
+              prompt,
+              count,
+              chroma,
+              concurrency: (await getSettings()).imageGen.concurrency,
+              owner: `ui-design:${d.id}`,
+              onProgress: (text) => items.forEach((it) => (it.text = text)),
+              onImage: onSheet,
+            },
+            job.abort.signal,
+          )
+        : await cliGenerate(prompt, count, job, onSheet, ref ? [ref] : [])
       for (const b of rest) onSheet(b)
     } catch (e) {
       // 整张图都没出来：全部改成一张张生成，下面统一处理。改做法要让用户知道原因，不能只写日志
@@ -683,7 +685,7 @@ export function designsApi(deps: {
     const settings = await getSettings()
     // 本机只有一块显卡，ComfyUI 也是排队一张张画：一次交一张，进度看得清楚
     const width =
-      (source.kind === 'browser' && !browserParallel()) || source.kind === 'local' ? 1 : settings.imageGen.concurrency
+      (isWebSource(source) && !webParallel(source)) || source.kind === 'local' ? 1 : settings.imageGen.concurrency
     // 失败的图：图片 id → 原因；点了重试、重新生成成功的从这里去掉
     const failed = new Map<string, string>()
     await preparePartCrops(d, list, source, job)
@@ -1405,7 +1407,7 @@ export function designsApi(deps: {
               negative: req.negative,
               round,
               base: req.base,
-              source: source.kind === 'browser' || source.kind === 'local' ? source.kind : 'cli',
+              source: recordKind(source),
               at: now(),
             }
             // 出了新的候选就回到挑图：之前确认的模板作废；模板模式里出的只进候选，模板保留
@@ -1437,14 +1439,15 @@ export function designsApi(deps: {
                 undefined,
                 layout,
               )
-            : source.kind === 'browser'
-              ? await browserGenerate(
+            : isWebSource(source)
+              ? await webGenerate(
+                  source,
                   {
-                    tabId: source.tabId,
                     prompt,
                     count: req.count,
                     chroma: false,
                     concurrency: (await getSettings()).imageGen.concurrency,
+                    owner: `ui-design:${cur.id}`,
                     onProgress: (text) => (progress.text = text),
                     onImage: add,
                   },
@@ -1585,6 +1588,8 @@ export function designsApi(deps: {
 
   const routes = new Hono()
     .get('/projects', async (c) => c.json(await loadProjects()))
+    // 面板登记的网页生图提供方（GPT 生图插件等）：生成方式选择框列出来
+    .get('/image-providers', (c) => c.json(imageProviders()))
     .post('/projects', async (c) => {
       const p = DesignProjectInput.safeParse(await c.req.json().catch(() => ({})))
       if (!p.success) return bad(c, z.prettifyError(p.error))
