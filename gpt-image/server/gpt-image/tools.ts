@@ -1,0 +1,242 @@
+/**
+ * 给 Agent 的三个工具（MCP 服务 gpt-image，面板挂进对话）：生图（单张 / 批量合在一个工具里，用 items 区分）、改图、查状态。
+ * 原版有五个工具（含批量、列对话），面板 ADR 0067 要求同一对象的操作并进少数几个工具：批量并进生图，列对话并进状态。
+ * 返回一律是紧凑 JSON（content 一个 text 块 + 同一份 structuredContent），对话里的生图卡片按它画缩略图。
+ */
+import type { McpCallContext, McpResult, McpTool } from '../../../sdk/server.ts'
+import { TOOL_EDIT, TOOL_GENERATE, TOOL_STATUS, type ImageJob } from '../../shared/gpt-image/types.ts'
+import { BridgeError } from './host.ts'
+import type { GenerateArgs, Service } from './service.ts'
+
+export interface ToolDeps {
+  service: Service
+  /** 这个对话的状态（给 gptimage_status） */
+  status: (owner: string) => Promise<Record<string, unknown>>
+  /** 这个对话默认存哪（插件参数 outDir，空时是对话目录下的 images/） */
+  outDir: (taskId: string, cwd: string) => string
+}
+
+const str = (description: string) => ({ type: 'string', description })
+const bool = (description: string) => ({ type: 'boolean', description })
+const num = (description: string) => ({ type: 'number', description })
+const strs = (description: string) => ({ type: 'array', items: { type: 'string' }, description })
+
+/** 需求单的几个字段：生图的公共参数、批量的每一项都用 */
+const BRIEF = {
+  purpose: str(
+    '用途：素材类型 + 用在哪 + 显示多大，如「游戏背包里的道具图标，显示 128px」「角色设定参考图」「宣传海报主视觉」。',
+  ),
+  prompt: str(
+    '画面：按「场景 / 背景 → 主体（外观、颜色、材质）→ 动作姿态表情 → 构图镜头（景别、视角、主体占比、留白）→ 光线」写看得见的具体描述，不写否定句、不堆质量词。raw=true 时原样发给 ChatGPT。批量时不填，写在 items 里。',
+  ),
+  details: str('最想画对的 1–3 个细节（会单独一行强调），如「左手握的是提灯不是火把；项圈上的铃铛是金色」。'),
+  style: str(
+    '风格：画种 + 着色 + 线条 + 色板 + 细节密度，如「低多边形卡通，赛璐璐两阶着色，深棕细描边，暖橙主色配青绿点缀」。',
+  ),
+  aspect_ratio: str(
+    '画幅：1:1（方图）、3:2（横版）、2:3（竖版）是 ChatGPT 原生输出；16:9 等会按最接近的出图并留裁切余量。',
+  ),
+  background: str('背景要求（transparent_background=true 时忽略），如「纯色浅灰 #E6E6E6」「黄昏森林空地，虚化」。'),
+  text: str('图里要出现的文字（逐字照写）。不填则要求图中不出现任何文字和水印。'),
+  count: num('同一需求一次要几张不同方案（1–4，默认 1）。ChatGPT 有时会少出，结果的 notes 里会注明。'),
+  transparent_background: bool('要透明背景（图标、贴花、UI 元素）。保存后会核对 PNG 是不是真透明。'),
+  avoid: str('不要出现的东西，如「文字、水印、边框」。'),
+  extra: str('其他技术约束：四周留边、可平铺、多视图一致等。'),
+  reference_images: strs('参考图本地路径（png/jpg/webp，相对路径按对话的工作目录算），作为附件上传。'),
+}
+
+/** 生图和改图共用的执行参数 */
+const RUN = {
+  conversation: str(
+    '在本对话开过的哪个 ChatGPT 对话里做：对话 id 或链接（见结果的 conversation 或 gptimage_status 的 conversations）。不能用别的对话或用户自己的 ChatGPT 对话。',
+  ),
+  activate_tab: bool('生成时把页签切到前台（后台页签偶尔卡住时再用）。'),
+  name: str('文件名前缀（不含扩展名），默认取自 prompt。'),
+  output_path: str(
+    '保存位置：文件路径（多张时自动加 _2、_3）或以 / 结尾的目录；相对路径按对话的工作目录算。默认存到对话目录的 images/（插件参数可改）。',
+  ),
+  timeout_sec: num('等出图的超时秒数，默认 300（多张按张数放宽），范围 30–1800。'),
+  ignore_quota: bool('刚报过额度受限时默认直接失败（熔断）；用户确认额度已恢复时才设 true。'),
+  write_metadata: bool('在图片旁写同名 .json 生成记录（提示词、参数、对话），默认 true。'),
+}
+
+const GENERATE_SCHEMA = {
+  type: 'object',
+  properties: {
+    user_request: str(
+      '用户的原话（只记进生成记录、用来核对，不发给 ChatGPT）。不能把它直接当 prompt：先拆成需求单再填各参数。',
+    ),
+    ...BRIEF,
+    items: {
+      type: 'array',
+      description:
+        '批量：一组内容不同的图（一套图标、多个道具），最多 12 项，单项失败不影响其余项。每项是字符串（只写画面）或对象 { prompt, details?, text?, purpose?, background?, name?, style?, aspect_ratio?, count?, avoid?, extra?, transparent_background?, reference_images?, output_path? }，项里的同名参数覆盖公共值。给了 items 就不填 prompt。',
+      items: {
+        anyOf: [
+          { type: 'string' },
+          { type: 'object', properties: { prompt: { type: 'string' } }, required: ['prompt'] },
+        ],
+      },
+    },
+    parallel: bool(
+      '批量时：true 每项各开一个新对话同时生成（快，受并发上限约束）；默认 false 同一对话串行（风格更连贯）。',
+    ),
+    name_prefix: str('批量时的文件名前缀，自动加 _01、_02…'),
+    output_dir: str('批量时的保存目录。'),
+    stop_on_error: bool('批量时某项失败就停（默认继续；取消或额度受限时总是停）。'),
+    new_chat: bool(
+      '开一个新 ChatGPT 对话来生成。默认 false：沿用本对话当前的 ChatGPT 对话，风格连贯、之后好改图。想同时出几张不相干的图时每次调用都设 true。',
+    ),
+    ...RUN,
+    use_image_tool: bool('先尝试在输入框的工具菜单里切到「创建图片」，默认 false（靠提示词就能触发生图）。'),
+    raw: bool('true 时不套需求单模板，prompt 原样发送（适合在同一对话里说「把刚才那张改成……」）。'),
+    return_image: bool('true 时把图片内容直接附在结果里（大图很占上下文，一般用读图片的方式看文件即可）。'),
+  },
+  required: ['user_request', 'purpose', 'style', 'aspect_ratio'],
+  additionalProperties: false,
+}
+
+const EDIT_SCHEMA = {
+  type: 'object',
+  properties: {
+    image_path: str(
+      '要改的本地图片（png/jpg/webp/gif）。给了就上传这张图在它的基础上改；不给就改本对话 ChatGPT 对话里已生成的图（在 ChatGPT 的图像编辑器里改）。',
+    ),
+    instruction: str('整体修改要求，如「把火把换成提灯，夜晚光照」。'),
+    regions: {
+      type: 'array',
+      description:
+        '局部修改意见：[{ x, y, note }]，x/y 是图上的相对坐标（0–1，左上为 0,0），note 是这一处要怎么改。先看原图再定坐标。',
+      items: {
+        type: 'object',
+        properties: { x: { type: 'number' }, y: { type: 'number' }, note: { type: 'string' } },
+        required: ['x', 'y', 'note'],
+      },
+    },
+    region_mode: {
+      type: 'string',
+      enum: ['comment', 'text'],
+      description:
+        'comment：用编辑器的「添加评论」在图上打点（默认）；text：把位置写成文字放进修改要求（打点不可用时的兜底）。',
+    },
+    remove_background: bool('把背景去掉（透明 PNG），保存后核对是不是真透明。'),
+    foreground: {
+      type: 'string',
+      enum: ['auto', 'never'],
+      description: 'auto（默认）：页签在后台时编辑器打不开，就临时切到前台做完再切回；never：不切，打不开就报错。',
+    },
+    image_index: num('改 ChatGPT 对话里哪张图：1 = 最新一张（默认），2 = 倒数第二张……'),
+    reference_images: BRIEF.reference_images,
+    extra: BRIEF.extra,
+    new_chat: bool('只对 image_path 有效：开新 ChatGPT 对话来改这张本地图。'),
+    ...RUN,
+  },
+  additionalProperties: false,
+}
+
+/** 工具结果：紧凑 JSON + 同一份 structuredContent；要附图时 content 多几个图片块（面板这时会去掉 structuredContent） */
+function result(obj: Record<string, unknown>, images: { base64: string; mime: string }[] = []): McpResult {
+  const content: McpResult['content'] = [{ type: 'text', text: JSON.stringify(obj) }]
+  for (const img of images) content.push({ type: 'image', data: img.base64, mimeType: img.mime })
+  return { content, structuredContent: obj, isError: obj.ok === false && !obj.items ? true : undefined }
+}
+
+function errorResult(e: unknown): McpResult {
+  const err = e as BridgeError
+  const obj = { ok: false, error: err.message, ...(err.code ? { code: err.code } : {}) }
+  return { content: [{ type: 'text', text: JSON.stringify(obj) }], structuredContent: obj, isError: true }
+}
+
+/** 一轮对话的工具（cwd、taskId 都按这一轮绑定） */
+export function gptImageTools(d: ToolDeps, run: { taskId: string; cwd: string }): McpTool[] {
+  const env = (c: McpCallContext) => {
+    let last = ''
+    return {
+      owner: run.taskId,
+      cwd: run.cwd,
+      outDir: d.outDir(run.taskId, run.cwd),
+      signal: c.signal,
+      // 进度一行一行显示在工具那一行的输出里：只在文字变了时报，心跳不刷屏
+      onProgress: (text: string, job: ImageJob) => {
+        const line = `${Math.round(job.overall)}% ${text}`
+        if (line !== last) c.progress?.((last = line))
+      },
+    }
+  }
+  return [
+    {
+      name: TOOL_GENERATE,
+      description:
+        '用用户浏览器里已登录的 ChatGPT 网页（GPT 生图）生成图片，存到本地并返回文件路径。参数是一张需求单：用途、画面、细节、风格、画幅分开写，' +
+        '写得太笼统、把用户原话直接当画面会被退回（不耗额度）。只在本对话自己开的 ChatGPT 对话里发消息：默认沿用当前的，new_chat 另开。' +
+        '同一 ChatGPT 对话里的任务排队，不同对话并发。一张通常 30–120 秒，工具里等到出图再返回，不用轮询。返回后用读图片的方式打开 files 检查。' +
+        '写法见技能 gpt-image。',
+      inputSchema: GENERATE_SCHEMA,
+      guide: {
+        title: 'GPT 生图',
+        summary: '经浏览器里的 ChatGPT 网页生成图片（单张或一批），存到本地',
+        useWhen:
+          '用户要画图、出素材（图标、道具、角色设定、概念图、海报、UI 元素）时。先按技能 gpt-image 把需求拆成需求单；一套风格统一的图用 items 批量（同一对话串行），互不相关的多张用 items + parallel=true',
+        avoidWhen:
+          '在已有图上改（换颜色、改局部、去背景）用 gptimage_edit；生图出错或想知道扩展连没连上用 gptimage_status',
+        group: '生图',
+      },
+      timeoutSec: 3600,
+      call: async (args, c) => {
+        try {
+          const a = args as GenerateArgs & { items?: unknown[]; return_image?: boolean }
+          if (Array.isArray(a.items) && a.items.length)
+            return result({ ...(await d.service.batch(a as never, env(c))) })
+          const { images, ...r } = await d.service.generate(a, env(c))
+          return result({ ...r }, a.return_image ? images : [])
+        } catch (e) {
+          return errorResult(e)
+        }
+      },
+    },
+    {
+      name: TOOL_EDIT,
+      description:
+        '在原图的基础上改（而不是重新生成）：整体修改要求、在图上指定位置提修改意见（regions）、去背景。' +
+        '原图两种：本对话 ChatGPT 对话里已生成的图（默认，在 ChatGPT 的图像编辑器里改），或本地图片（image_path，上传后在它的基础上改）。结果存成新文件。',
+      inputSchema: EDIT_SCHEMA,
+      guide: {
+        title: 'GPT 改图',
+        summary: '在已有图片上局部修改、整体调整或去背景，存成新文件',
+        useWhen:
+          '用户对生成的图提修改意见，或给了一张本地图要改、要抠掉背景时。先看原图，把要改的地方写成 regions（相对坐标）；透明背景是假的（白底、棋盘格）时用 remove_background',
+        avoidWhen: '要一张全新的图用 gptimage_generate；只是裁剪、缩放、转格式这类不需要模型的处理直接用命令行工具',
+        group: '生图',
+      },
+      timeoutSec: 3600,
+      call: async (args, c) => {
+        try {
+          return result({ ...(await d.service.edit(args as never, env(c))) })
+        } catch (e) {
+          return errorResult(e)
+        }
+      },
+    },
+    {
+      name: TOOL_STATUS,
+      description:
+        '查 GPT 生图能不能用：浏览器扩展连没连上、版本对不对、有哪些 ChatGPT 页签（登录没有、忙不忙）、额度熔断、正在排队的任务，以及本对话开过的 ChatGPT 对话。',
+      inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+      guide: {
+        title: 'GPT 生图状态',
+        summary: '查扩展连接、ChatGPT 页签、额度和本对话开过的 ChatGPT 对话',
+        useWhen: '生图报错（扩展没连上、超时、额度受限）后弄清原因再告诉用户，或要指定在哪个 ChatGPT 对话里继续生成时',
+        avoidWhen: '正常生图不用先查，直接调 gptimage_generate',
+        group: '生图',
+      },
+      timeoutSec: 60,
+      call: async () => {
+        try {
+          return result(await d.status(run.taskId))
+        } catch (e) {
+          return errorResult(e)
+        }
+      },
+    },
+  ]
+}

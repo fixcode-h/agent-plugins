@@ -25,6 +25,11 @@ import { json, request, type DesignFull } from './api'
 export const designApi = {
   designs: () => request<DesignMeta[]>('/designs'),
   designProjects: () => request<DesignProject[]>('/designs/projects'),
+  /** 面板登记的网页生图提供方（GPT 生图插件等）和它们此刻能不能用 */
+  imageProviders: () =>
+    request<{ id: string; name: string; plugin?: string; ready: boolean; detail: string }[]>(
+      '/designs/image-providers',
+    ),
   createDesignProject: (input: DesignProjectInput) => request<DesignProject>('/designs/projects', json('POST', input)),
   updateDesignProject: (id: string, input: Partial<DesignProjectInput>) =>
     request<DesignProject>(`/designs/projects/${id}`, json('PUT', input)),

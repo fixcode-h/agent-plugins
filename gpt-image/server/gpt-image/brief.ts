@@ -1,0 +1,222 @@
+/**
+ * 需求单：把工具参数拼成发给 ChatGPT 的提示词，并在发送前检查写法（照搬用户给的 ChatGPT Image Bridge）。
+ * ChatGPT 生图由语言模型理解指令，分段写清用途、画面、关键细节、风格、画幅、背景、文字、约束，比堆关键词稳定得多。
+ * 不能把用户原话直接转发：errors 拒绝发送（不耗额度），warnings 照常生成、结果里列出来。每条写成「参数：问题 → 怎么改」。
+ */
+import { BridgeError } from './host.ts'
+
+export interface BriefArgs {
+  user_request?: string
+  purpose?: string
+  prompt?: string
+  details?: string
+  style?: string
+  aspect_ratio?: string
+  background?: string
+  text?: string
+  count?: number
+  transparent_background?: boolean
+  avoid?: string
+  extra?: string
+  reference_images?: string[]
+  raw?: boolean
+}
+
+export const clampCount = (c: unknown) => Math.min(Math.max(Math.round(Number(c) || 1), 1), 4)
+
+/** ChatGPT 实际只出三种画幅（方图、横版 3:2、竖版 2:3）；其他比例写明「按最接近的出、留裁切余量」，免得主体被裁掉 */
+export function describeAspect(r: string) {
+  const t = String(r).trim().replace('：', ':')
+  const m = /^(\d+(?:\.\d+)?)\s*[:x×]\s*(\d+(?:\.\d+)?)$/i.exec(t)
+  if (!m) return t
+  const v = Number(m[1]) / Number(m[2])
+  if (Math.abs(v - 1) < 0.01) return `${t}（方图）`
+  if (Math.abs(v - 1.5) < 0.01) return `${t}（横版）`
+  if (Math.abs(v - 2 / 3) < 0.01) return `${t}（竖版）`
+  return `${t}（如果不能直接出这个比例，就出最接近的${v > 1 ? '横版' : '竖版'}，主体放在中间，四周留出能裁成 ${t} 的余量）`
+}
+
+/** 顺序：用途在前（决定构图、留白和细节密度）→ 画面 → 必须画对的细节 → 风格 → 画幅 → 背景 → 文字 → 参考图 → 约束 */
+export function buildPrompt(a: BriefArgs) {
+  if (a.raw) return String(a.prompt ?? '')
+  const n = clampCount(a.count)
+  const lines = [
+    n > 1
+      ? `请直接调用图像生成，按下面的需求单生成 ${n} 张图片（同一需求的 ${n} 个不同方案，构图 / 姿态 / 细节各有变化）。不要先回复文字，也不要追问；没写到的地方按用途自行合理补全。`
+      : '请直接调用图像生成，按下面的需求单生成一张图片。不要先回复文字，也不要追问；没写到的地方按用途自行合理补全。',
+  ]
+  if (a.purpose) lines.push(`用途：${a.purpose}`)
+  lines.push(`画面：${a.prompt}`)
+  if (a.details) lines.push(`关键细节（务必画对）：${a.details}`)
+  if (a.style) lines.push(`风格：${a.style}`)
+  if (a.aspect_ratio) lines.push(`画幅：${describeAspect(a.aspect_ratio)}`)
+  if (a.transparent_background) lines.push('背景：透明背景（PNG，主体以外完全透明，不要画棋盘格），主体边缘干净完整')
+  else if (a.background) lines.push(`背景：${a.background}`)
+  if (a.text) lines.push(`图中文字（逐字照写，字形清晰，不增不减）：「${a.text}」`)
+  else lines.push('图中文字：不出现任何文字、字母、数字、水印或签名')
+  if (a.reference_images?.length)
+    lines.push('参考图：见附件，按需求单参考其中的造型 / 配色 / 风格，需求单与参考图冲突时以需求单为准。')
+  if (a.avoid) lines.push(`不要出现：${a.avoid}`)
+  if (a.extra) lines.push(`其他要求：${a.extra}`)
+  return lines.join('\n')
+}
+
+const normText = (x: unknown) => String(x || '').replace(/[\s，。、,.!！?？；;：:「」"'“”‘’（）()]/g, '')
+const LINT = {
+  quality:
+    /8k|4k|高清|超清|超高清|高质量|最佳质量|杰作|大师之作|masterpiece|best quality|ultra[- ]?detailed|trending|award/gi,
+  vague: /好看|漂亮|美丽|酷炫|炫酷|帅气|高级感|有感觉|有氛围|有故事感|有质感|精美|完美|惊艳|震撼|大气/g,
+  negation: /(不要|不能|别|禁止|避免|不准|不得|勿)[^，。,;；]{0,12}|没有(文字|水印|背景|边框|阴影|签名)/g,
+  ratio: /\b\d{1,2}\s*[:：]\s*\d{1,2}\b|横版|竖版|方图/g,
+  styleWord: /(画风|风格|着色|渲染风|赛璐璐|低多边形|像素画|水彩|厚涂|扁平化?插画)/g,
+  quoted: /[「“"]([^」”"]{1,40})[」”"]/,
+  editVague: /好看一点|再好一点|更好看|更高级|优化一下|感觉不对|美化|改好|调好|弄好/g,
+}
+const uniq = <T>(arr: T[]) => [...new Set(arr)]
+const hits = (s: string, re: RegExp) => uniq((s.match(re) || []).map((x) => x.trim()))
+
+export function lintBrief(a: BriefArgs) {
+  const errors: string[] = []
+  const warnings: string[] = []
+  if (a.raw) {
+    const req = normText(a.user_request)
+    const p = normText(a.prompt)
+    if (req && p && req === p)
+      warnings.push('raw：发送的就是用户原话。raw 只用于同一对话里的简短追问或用户明确要求原样发送，新需求要拆成需求单')
+    return { errors, warnings }
+  }
+  const prompt = String(a.prompt || '')
+  if (!String(a.user_request || '').trim())
+    errors.push('user_request：缺用户原话 → 把用户怎么说的原样填进来（只记录、不发送），工具据此核对没有照抄')
+  if (!String(a.purpose || '').trim())
+    errors.push('purpose：缺用途 → 写「素材类型 + 用在哪 + 显示多大」，如「游戏背包道具图标，显示 128px」')
+  if (!String(a.style || '').trim())
+    errors.push(
+      'style：缺风格 → 写「画种 + 着色 + 线条 + 色板 + 细节密度」，如「低多边形 3D 卡通，赛璐璐两阶着色，粗深色描边，暖橙为主」',
+    )
+  if (!String(a.aspect_ratio || '').trim())
+    errors.push('aspect_ratio：缺画幅 → 图标 / 头像 1:1，场景 / 设定图 3:2，立绘 / 海报 2:3')
+  else if (!/^\s*\d+(\.\d+)?\s*[:：x×]\s*\d+(\.\d+)?\s*$/i.test(String(a.aspect_ratio)))
+    errors.push(`aspect_ratio：「${a.aspect_ratio}」不是比例 → 写成 1:1、3:2、2:3 这样的格式`)
+  if (normText(prompt).length < 12)
+    errors.push(
+      `prompt：太简略（「${prompt.slice(0, 30)}」）→ 按「场景 / 背景 → 主体外观 → 动作姿态 → 构图镜头（景别、视角、主体占比）→ 光线」写看得见的描述`,
+    )
+  const req = normText(a.user_request)
+  const p = normText(prompt)
+  if (req && p && (p === req || (req.includes(p) && p.length >= req.length * 0.6)))
+    errors.push(
+      'prompt：基本就是用户原话 → 不能原样转发。拆成主体外观、姿态、构图、场景、光线写进 prompt；用途、风格、细节、背景、文字各填对应参数，缺的按项目和用途补全',
+    )
+  const q = hits(prompt, LINT.quality)
+  if (q.length)
+    warnings.push(
+      `prompt：有质量堆砌词「${q.join('、')}」→ 删掉，它们没用还会带偏风格；想要精细就写具体的材质、细节和光线`,
+    )
+  const v = hits(prompt, LINT.vague)
+  if (v.length)
+    warnings.push(
+      `prompt：有画不出来的形容词「${v.join('、')}」→ 换成看得见的描述（造型、颜色、材质、姿态、光线），如「酷炫」→「黑钢刃身带冷蓝发光纹路」`,
+    )
+  const n = hits(prompt, LINT.negation)
+  if (n.length)
+    warnings.push(
+      `prompt：画面描述里有否定句「${n.join('、')}」→ 不要的东西移到 avoid（会变成单独的「不要出现」清单），夹在画面里模型常常反而画出来`,
+    )
+  const r = hits(prompt, LINT.ratio)
+  if (r.length)
+    warnings.push(`prompt：写了画幅「${r.join('、')}」→ 画幅只填 aspect_ratio，prompt 里写主体在画面里的位置和占比`)
+  const st = hits(prompt, LINT.styleWord)
+  if (st.length && String(a.style || '').trim())
+    warnings.push(
+      `prompt：混进了风格描述「${st.join('、')}」→ 画风只写在 style 里，prompt 只写画面内容，两处不一致时模型会混用`,
+    )
+  const quoted = LINT.quoted.exec(prompt)
+  if (quoted && !a.text)
+    warnings.push(
+      `prompt：引号里的「${quoted[1]}」像是要画在图上的字 → 要出现在图里就填进 text（逐字照写）；不要文字就去掉引号。现在没填 text，工具会要求图中不出现任何文字`,
+    )
+  if (prompt.length > 700)
+    warnings.push(`prompt：太长（${prompt.length} 字）→ 一张图只讲一件事，删掉次要细节；必须画对的 1–3 点放 details`)
+  if (a.details) {
+    const k = String(a.details)
+      .split(/[；;。\n]/)
+      .map((x) => x.trim())
+      .filter(Boolean).length
+    if (k > 3) warnings.push(`details：列了 ${k} 条 → 只留最想画对的 1–3 条，其余写进 prompt，强调太多等于没强调`)
+  }
+  if (a.transparent_background && a.background)
+    warnings.push(
+      `background：和 transparent_background 冲突（「${a.background}」）→ 要透明就去掉 background；要场景背景就关掉透明`,
+    )
+  if (a.transparent_background && /(场景|背景是|背景为|天空|森林|房间|草地上|街道)/.test(prompt))
+    warnings.push('prompt：要透明背景却描述了场景 → 透明背景时 prompt 只写主体，脚下小块地面之类的也会被保留成不透明')
+  if (a.text && /文字|字母|字/.test(String(a.avoid || '')))
+    warnings.push(`avoid：写了不要文字，但 text 要求画字「${a.text}」→ 两者矛盾，去掉 avoid 里的文字项`)
+  if (a.text && String(a.text).length > 20)
+    warnings.push(`text：「${String(a.text).slice(0, 20)}…」太长 → 图里的字越短越不容易错，长文案留到后期排版`)
+  if (/(参考图|附件|同一个|保持一致)/.test(prompt) && !a.reference_images?.length)
+    warnings.push(
+      'reference_images：prompt 提到参考图 / 保持一致，但没传参考图 → 用 reference_images 传本地图片路径，否则模型看不到',
+    )
+  return { errors, warnings }
+}
+
+/** 有必须改的就抛错（不发送、不耗额度），否则返回要改进的提示 */
+export function checkBrief(a: BriefArgs) {
+  const { errors, warnings } = lintBrief(a)
+  if (errors.length)
+    throw new BridgeError(
+      [
+        `提示词没有发送（需求单有 ${errors.length} 处必须改，不耗额度）。按下面改完再调用，不要换个说法绕过：`,
+        ...errors.map((x, i) => `${i + 1}. ${x}`),
+        ...(warnings.length ? ['顺带要改进的：', ...warnings.map((x) => `- ${x}`)] : []),
+        '写法见技能 gpt-image 的 prompt-guide.md。',
+      ].join('\n'),
+      'bad-prompt',
+    )
+  return warnings
+}
+
+/** 图上相对坐标 → 「右上角（距左 78%、距上 15%）」 */
+export function describePos(x: number, y: number) {
+  const h = x < 0.34 ? '左' : x > 0.66 ? '右' : '中'
+  const v = y < 0.34 ? '上' : y > 0.66 ? '下' : '中'
+  const area = (
+    {
+      上左: '左上角',
+      上中: '上方',
+      上右: '右上角',
+      中左: '左侧',
+      中中: '正中',
+      中右: '右侧',
+      下左: '左下角',
+      下中: '下方',
+      下右: '右下角',
+    } as Record<string, string>
+  )[v + h]
+  return `${area}（距左 ${Math.round(x * 100)}%、距上 ${Math.round(y * 100)}%）`
+}
+
+export interface Region {
+  x: number
+  y: number
+  note: string
+}
+
+/** 改图意见：空泛的说法改不准 */
+export function lintEdit(instruction: string, regions: Region[]) {
+  const w: string[] = []
+  const vi = hits(instruction, LINT.editVague)
+  if (vi.length)
+    w.push(
+      `instruction：「${vi.join('、')}」太空泛 → 写成「位置 + 现状 → 目标」，如「火把火焰（右上）：橙黄 → 冷蓝，形状不变」`,
+    )
+  regions.forEach((r, i) => {
+    const vr = hits(r.note, LINT.editVague)
+    if (vr.length) w.push(`regions[${i}].note：「${vr.join('、')}」太空泛 → 写清这个位置现在是什么、要改成什么`)
+    else if (normText(r.note).length < 4) w.push(`regions[${i}].note：「${r.note}」太短 → 写清要改成什么样`)
+  })
+  if (regions.length > 3) w.push(`regions：一次改了 ${regions.length} 处 → 一次 1–3 处效果最稳，多的分几轮`)
+  return w
+}

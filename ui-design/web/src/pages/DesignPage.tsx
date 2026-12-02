@@ -1002,7 +1002,13 @@ function Designer({ id }: { id: string }) {
   }
 
   const sourceLabel =
-    source.kind === 'cli' ? t('用设置里的图片模型生成') : source.kind === 'browser' ? t('用选中的浏览器标签页生成') : ''
+    source.kind === 'cli'
+      ? t('用设置里的图片模型生成')
+      : source.kind === 'browser'
+        ? t('用选中的浏览器标签页生成')
+        : source.kind === 'provider'
+          ? t('用插件提供的网页生图生成')
+          : ''
 
   const removeDesign = async () => {
     try {
