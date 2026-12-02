@@ -25,6 +25,7 @@ import { UE_SUMMARY } from './tool-guides.ts'
 import { c, setCtx, t } from './util.ts'
 import { TEST_LUA_HOOKS, testLuaDeny } from './uekit/gt-luafn/guard.ts'
 import { COVERS_HOOKS, coversHook } from './uekit/gt-covers/wire.ts'
+import { CHILD_HINT, isChildRun } from './uekit/gt-child.ts'
 import { detectUe, enableRegisteredOnce, ueReady } from './capability.ts'
 import { engineFacts } from './engine-facts.ts'
 import { ueIndexRoots } from './file-index-roots.ts'
@@ -114,11 +115,17 @@ const activate: ActivateServer = async (ctx) => {
           {
             name: 'ue',
             summary: UE_SUMMARY,
-            tools: () => withExtensions(project.root, ueTools(project.id, project.root, run.agentName)),
+            tools: () =>
+              withExtensions(
+                project.root,
+                ueTools(project.id, project.root, run.agentName, { child: isChildRun(run) }),
+              ),
           },
         ],
         // 引擎版本和源码目录只在新会话开头给一次（续接的会话已经有了）；自检不读注册表、不起进程
-        hint: run.resume ? undefined : await withEngine(HINT, project, run.dryRun),
+        hint: run.resume
+          ? undefined
+          : await withEngine(isChildRun(run) ? `${HINT}\n${CHILD_HINT}` : HINT, project, run.dryRun),
         notices: run.resume ? undefined : await bridgeNotice(project.root),
       }
     },

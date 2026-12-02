@@ -5307,7 +5307,6 @@
   "在独立游戏进程里跑": "Running in a standalone game process",
   "游戏：{what}": "Game: {what}",
   "GameTest 自己加的步骤，脚本里没有": "Added by GameTest itself, not in the script",
-  "跑之前自动确保游戏在跑：没开就开，代码更新过就重开": "Before running, makes sure the game is running: starts it if not, restarts it if code was updated",
   "脚本设了自己管游戏（pie: manual），不自动开": "The script manages the game itself (pie: manual), not started automatically",
   "脚本里自己写了开游戏 / 切关卡，不自动开": "The script starts the game / loads a level itself, not started automatically",
   "脚本设了不要游戏（pie: none）": "The script doesn't need the game (pie: none)",
@@ -5881,5 +5880,11 @@
   "这个项目最近的 GameTest 运行（不限这个对话）": "This project's recent GameTest runs (not only this chat)",
   "停在这里": "Stopped here",
   "停在第 {n} 步 · 失败 {f} 步": "Stopped at step {n} · {f} failed",
-  "停在第 {n} 步": "Stopped at step {n}"
+  "停在第 {n} 步": "Stopped at step {n}",
+  "跑之前自动确保游戏在跑": "Before running, makes sure the game is running",
+  "测试地图：跑之前编辑器开的不是这张图就自动打开。点这里在脚本设置里选": "Test map: opened automatically before running if the editor has another map open. Click to pick it in script settings",
+  "没关联测试地图，用编辑器当前开着的图": "No test map set; uses the map currently open in the editor",
+  "测试地图": "Test map",
+  "跑之前看编辑器开的是不是这张图，不是就先停游戏、在编辑器里打开它再开游戏。不选就用编辑器当前开着的图": "Before running, checks whether the editor has this map open; if not, stops the game, opens it in the editor, then starts the game. Leave empty to use the map currently open in the editor",
+  "脚本自己开游戏 / 切关卡（或只测编辑器），这里的地图不起作用": "The script starts the game / switches levels itself (or only tests the editor), so this map has no effect"
 }

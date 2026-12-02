@@ -53,7 +53,7 @@ test('covers 通配和 tags 猜：写了 covers 的排前面，场景根里的�
 
 const input = (over: Partial<HookInput>): HookInput => ({
   event: 'tool.after',
-  task: { id: 't1', title: '', parent: false },
+  task: { id: 't1', title: '', parent: true },
   project: { id: 'p1', path: root },
   agent: { id: 'a', name: 'a' },
   cli: 'claude',
@@ -84,6 +84,18 @@ test('改到覆盖文件提示一次 → ue_lua 调业务函数拦一次 → 没
   await coversAfterEdit(edit, find)
   notePass('p1', 'regression/cg/碰杯.json', true)
   assert.equal(coversBeforeEnd(end), undefined)
+})
+
+test('子任务：改到覆盖文件只提醒交回主对话跑，不拦收尾', async () => {
+  const find = (_: HookInput, files: string[]) => findCovers(root, scen, files)
+  const child = { id: 'c1', title: '', parent: false }
+  const edit = input({
+    task: child,
+    tool: { kind: 'edit', name: 'Edit', input: { file_path: 'Content/Script/ClinkGlasses/A.lua' } },
+  })
+  const first = await coversAfterEdit(edit, find)
+  assert.match(first?.context ?? '', /子任务，不跑 GameTest/)
+  assert.equal(coversBeforeEnd(input({ task: child, event: 'turn.beforeEnd' })), undefined)
 })
 
 test('calledFns 认出调的函数名', () => {
