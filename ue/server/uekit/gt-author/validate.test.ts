@@ -14,6 +14,8 @@ async function setup() {
   const lua = path.join(dir, 'Script')
   await mkdir(path.join(scen, 'common'), { recursive: true })
   await mkdir(path.join(lua, 'Game', 'Guide'), { recursive: true })
+  // 项目默认测试地图：这些用例不测「没关联测试地图」（style.test.ts 单测它）
+  await writeFile(path.join(scen, '_settings.json'), JSON.stringify({ pie: { map: '/Game/Test/T' } }))
   await writeFile(
     path.join(scen, 'common', '翻完引导.json'),
     JSON.stringify({

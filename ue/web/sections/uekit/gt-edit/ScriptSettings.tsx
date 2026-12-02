@@ -1,6 +1,6 @@
 import { Plus, Trash2 } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import type { GtGuard, GtScript } from '../../../../shared/gt-script/index.ts'
+import { pieOf, withPieMap, type GtGuard, type GtScript } from '../../../../shared/gt-script/index.ts'
 import { h, t } from '../../../host.ts'
 import { parseScalar, scalarText } from '../gt-cond/compare.tsx'
 import { GuardList } from '../gt-guards/GuardList.tsx'
@@ -9,6 +9,7 @@ import type { GtRef } from '../../../../shared/gt-script/ref/types.ts'
 import { useRefHits } from '../gt-ref/live.ts'
 import { RefCard } from '../gt-ref/RefCard.tsx'
 import { RefDialog } from '../gt-ref/RefDialog.tsx'
+import { MapField } from '../gt-blocks/fields/suggest-fields.tsx'
 import { useEditCtx } from './ctx.ts'
 
 type Params = NonNullable<GtScript['params']>
@@ -72,6 +73,8 @@ export function ScriptSettings({ doc, onChange }: { doc: GtScript; onChange: (d:
           onChange={(e: { target: { value: string } }) => set('name', e.target.value || undefined)}
         />
       </Section>
+
+      <TestMapSection doc={doc} onChange={onChange} />
 
       <Section
         title={t('参数')}
@@ -175,6 +178,28 @@ export function ScriptSettings({ doc, onChange }: { doc: GtScript; onChange: (d:
         />
       )}
     </div>
+  )
+}
+
+/**
+ * 测试地图（脚本顶层 pie.map，GameTest 2.18.0）：跑之前编辑器开的不是这张图就先停游戏、在编辑器里打开它再开游戏。
+ * 脚本自己管游戏（manual / none）时地图不起作用，照样能填，只是说明写清楚
+ */
+function TestMapSection({ doc, onChange }: { doc: GtScript; onChange: (d: GtScript) => void }) {
+  const pie = pieOf(doc)
+  return (
+    <Section
+      title={t('测试地图')}
+      hint={
+        pie.mode === 'auto'
+          ? t('跑之前看编辑器开的是不是这张图，不是就先停游戏、在编辑器里打开它再开游戏。不选就用编辑器当前开着的图')
+          : t('脚本自己开游戏 / 切关卡（或只测编辑器），这里的地图不起作用')
+      }
+    >
+      <div data-gt-test-map>
+        <MapField value={pie.map ?? ''} onChange={(v) => onChange(withPieMap(doc, v))} />
+      </div>
+    </Section>
   )
 }
 

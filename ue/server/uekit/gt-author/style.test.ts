@@ -14,6 +14,8 @@ async function root() {
   const dir = await mkdtemp(path.join(tmpdir(), 'gt-style-'))
   const scen = path.join(dir, 'GameTest')
   await mkdir(path.join(scen, 'regression', 'cg'), { recursive: true })
+  // 项目默认测试地图：别的用例不测「没关联测试地图」（下面单测它）
+  await writeFile(path.join(scen, '_settings.json'), JSON.stringify({ pie: { map: '/Game/Test/T' } }))
   await writeFile(
     path.join(scen, '_api.json'),
     JSON.stringify({
@@ -274,4 +276,21 @@ test('写简洁：循环轮询读值、长 Lua 节点、长说明、回归脚本
     ],
   }
   assert.deepEqual(await warn(scen, ok, 'regression/cg/碰杯.json'), [])
+})
+
+test('没关联测试地图：自动管游戏的脚本报，写了 pie.map / 参数 map / 公共库 / 手动管游戏的不报', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'gt-map-'))
+  const scen = path.join(dir, 'GameTest')
+  await mkdir(scen, { recursive: true })
+  const steps = [{ id: 's1', action: 'key', key: 'F' }]
+  assert.deepEqual(await warn(scen, { steps }, 'a.json'), ['style_no_test_map'])
+  assert.deepEqual(await warn(scen, { pie: { map: '/Game/T' }, steps }, 'a.json'), [])
+  assert.deepEqual(await warn(scen, { params: { map: { default: 'T' } }, steps }, 'a.json'), [])
+  assert.deepEqual(await warn(scen, { steps }, 'common/地图/进图.json'), [])
+  assert.deepEqual(await warn(scen, { pie: 'manual', steps }, 'a.json'), [])
+  // 临时脚本（没有文件）不报
+  assert.deepEqual(await warn(scen, { steps }), [])
+  // 项目运行配置给了默认地图也不报
+  await writeFile(path.join(scen, '_settings.json'), JSON.stringify({ pie: { map: '/Game/T' } }))
+  assert.deepEqual(await warn(scen, { steps }, 'a.json'), [])
 })
