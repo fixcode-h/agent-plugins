@@ -5886,5 +5886,14 @@
   "没关联测试地图，用编辑器当前开着的图": "No test map set; uses the map currently open in the editor",
   "测试地图": "Test map",
   "跑之前看编辑器开的是不是这张图，不是就先停游戏、在编辑器里打开它再开游戏。不选就用编辑器当前开着的图": "Before running, checks whether the editor has this map open; if not, stops the game, opens it in the editor, then starts the game. Leave empty to use the map currently open in the editor",
-  "脚本自己开游戏 / 切关卡（或只测编辑器），这里的地图不起作用": "The script starts the game / switches levels itself (or only tests the editor), so this map has no effect"
+  "脚本自己开游戏 / 切关卡（或只测编辑器），这里的地图不起作用": "The script starts the game / switches levels itself (or only tests the editor), so this map has no effect",
+  "条件 {n}": "Condition {n}",
+  "在 PIE / 游戏里": "In PIE / game",
+  "没有游戏世界": "No game world",
+  "地图含 {map}": "Map contains {map}",
+  "编辑器没开：开了会自动接着判断，也可以到了手动点「完成了」": "The editor isn't open: checking resumes once it is, or click \"Done\" yourself when you get there",
+  "判断不了：{error}（GameTest 要 1.10 以上）": "Can't check: {error} (needs GameTest 1.10 or later)",
+  "编辑器没开，没法录": "The editor isn't open, so recording can't start",
+  "到玩法点": "To gameplay spot",
+  "正在录你的操作（GameTest 录制「{name}」），点完成或条件成立时停下交给它": "Recording your actions (GameTest recording \"{name}\"); it stops and goes to the agent when you click Done or the conditions are met"
 }

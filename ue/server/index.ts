@@ -30,6 +30,8 @@ import { detectUe, enableRegisteredOnce, ueReady } from './capability.ts'
 import { engineFacts } from './engine-facts.ts'
 import { ueIndexRoots } from './file-index-roots.ts'
 import { stopArtifactsWatch, watchArtifacts } from './uekit/gt-artifacts.ts'
+import { ueArrival } from './uekit/arrival.ts'
+import { LIVE_GUARD_HOOKS, liveGuardHook } from './live-guard/hooks.ts'
 
 /**
  * UE 插件的服务端入口（agent-panel 插件 SDK，面板 ADR 0059，插件接口 2）。
@@ -97,8 +99,15 @@ const activate: ActivateServer = async (ctx) => {
     fetch: handle,
     // 清单 hooks 里没写 script 的钩子：拦新建测试 Lua 文件（uekit/gt-luafn/guard.ts）；
     // 改到回归脚本覆盖的代码时提示跑脚本、ue_lua 手搓前提醒、没跑就结束拦一次（uekit/gt-covers/）
+    // 项目规则不用 Live Coding 时拦、结束前对一次没撤回的运行时改动（live-guard/）
     hook: (id, input) =>
-      TEST_LUA_HOOKS.includes(id) ? testLuaDeny(input) : COVERS_HOOKS.includes(id) ? coversHook(id, input) : undefined,
+      TEST_LUA_HOOKS.includes(id)
+        ? testLuaDeny(input)
+        : COVERS_HOOKS.includes(id)
+          ? coversHook(id, input)
+          : LIVE_GUARD_HOOKS.includes(id)
+            ? liveGuardHook(id, input)
+            : undefined,
 
     async tools(run) {
       // 设计文档 3.6：只认 Agent 模式（项目里执行）的对话，聊天和设计模式不挂。
@@ -154,6 +163,9 @@ const activate: ActivateServer = async (ctx) => {
 
     // 找代码的路（面板插件接口 21）：C++ 走 VS 的 UEToVS、Lua 走 EmmyLua 插件的 lua_code，面板的 find 按语言挑、自己去调；旧面板不调
     findSources: ueFindSources,
+
+    // 等用户进到玩法点（面板插件接口 22）：盯 GameTest 统一条件，到了面板自动叫醒 Agent；旧面板不调
+    arrival: ueArrival,
 
     // 项目能力（插件接口 9）：新建项目时按目录推荐，打开了但没接入、没装桥接时提示
     detect: detectUe,

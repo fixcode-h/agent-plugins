@@ -22,3 +22,26 @@ test('只拦跑测试，写脚本、校验、查找不拦', () => {
     assert.equal(childDenied('ue_gametest', { action }), false, action)
   assert.equal(childDenied('ue_gm', { action: 'run' }), false)
 })
+
+test('子任务 run 场景文件：面板能转交时交给主对话跑，带上期望和为什么；没有 scenario、旧面板照旧拒', async () => {
+  const { childHandoff } = await import('./gt-child.ts')
+  let got: Record<string, unknown> | undefined
+  const askParent = async (req: Record<string, unknown>) => {
+    got = req
+    return { ok: true, info: '已交给父对话跑。' }
+  }
+  const r = await childHandoff(
+    { action: 'run', scenario: 'regression/home/color.json', expect: 'red', why: '改前复现' },
+    { askParent } as never,
+  )
+  assert.equal(r?.isError, false)
+  assert.match(r!.text, /已交给主对话跑 regression\/home\/color\.json/)
+  assert.equal(got?.scenario, 'regression/home/color.json')
+  assert.equal(got?.expect, 'red')
+  assert.match(
+    String(got?.text),
+    /请在主对话跑：ue_gametest action=run scenario=regression\/home\/color\.json\n期望：改前应当失败/,
+  )
+  assert.equal(await childHandoff({ action: 'run', steps: [] }, { askParent } as never), undefined)
+  assert.equal(await childHandoff({ action: 'run', scenario: 'a.json' }, {}), undefined)
+})

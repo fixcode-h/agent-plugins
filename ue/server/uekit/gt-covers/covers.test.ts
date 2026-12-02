@@ -86,7 +86,7 @@ test('改到覆盖文件提示一次 → ue_lua 调业务函数拦一次 → 没
   assert.equal(coversBeforeEnd(end), undefined)
 })
 
-test('子任务：改到覆盖文件只提醒交回主对话跑，不拦收尾', async () => {
+test('子任务：改到覆盖文件提醒照样 run（面板交给主对话跑），不拦收尾', async () => {
   const find = (_: HookInput, files: string[]) => findCovers(root, scen, files)
   const child = { id: 'c1', title: '', parent: false }
   const edit = input({
@@ -94,7 +94,7 @@ test('子任务：改到覆盖文件只提醒交回主对话跑，不拦收尾',
     tool: { kind: 'edit', name: 'Edit', input: { file_path: 'Content/Script/ClinkGlasses/A.lua' } },
   })
   const first = await coversAfterEdit(edit, find)
-  assert.match(first?.context ?? '', /子任务，不跑 GameTest/)
+  assert.match(first?.context ?? '', /子任务，不在自己这里跑 GameTest.*交给主对话跑/)
   assert.equal(coversBeforeEnd(input({ task: child, event: 'turn.beforeEnd' })), undefined)
 })
 

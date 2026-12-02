@@ -21,7 +21,9 @@ export function gtVerdict(r: Record<string, unknown>): McpResult['verified'] {
   if (Array.isArray(r.patched) && r.patched.length) return undefined
   const scenario = typeof r.scenario === 'string' ? r.scenario : ''
   if (!scenario) return undefined
-  return { passed: r.succeeded, name: `GameTest ${r.name || scenario}` }
+  // scenario / run（面板插件接口 22）：主对话跑的是子任务请它代跑的那份时，面板按 scenario 把结论交回子任务
+  const run = typeof r.runId === 'string' ? r.runId : typeof r.job === 'string' ? r.job : ''
+  return { passed: r.succeeded, name: `GameTest ${r.name || scenario}`, scenario, ...(run && { run }) }
 }
 
 /**
