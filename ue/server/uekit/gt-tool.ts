@@ -209,6 +209,12 @@ export const GT_TOOL = tool(
     retry: { type: 'boolean', description: 'resume 停在失败上时：true（默认）按文件重做这一步，false 按失败收尾' },
     pauseOnFail: { type: 'boolean', description: 'run 场景：失败停住（默认 true）' },
     rerunOnFail: { type: 'number', description: 'run：失败后原样再跑几次 0–3（批量默认 1）' },
+    expect: {
+      type: 'string',
+      enum: ['red', 'green'],
+      description: '子任务 run（交主对话代跑）：red 改前应当失败、green 改后应当通过',
+    },
+    why: { type: 'string', description: '子任务 run（交主对话代跑）：这次跑为了证明什么' },
     tag: { type: 'string' },
     scenarios: { type: 'array', items: { type: 'string' } },
     rows: {

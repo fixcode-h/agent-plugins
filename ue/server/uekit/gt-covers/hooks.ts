@@ -42,7 +42,7 @@ export async function coversAfterEdit(input: HookInput, find: FindCovers): Promi
   // 子任务不跑 GameTest（uekit/gt-child.ts）：只提醒交回时写明请主对话跑哪份
   if (!input.task.parent)
     return {
-      context: `改到的 ${fresh[0].files[0]} 有回归脚本覆盖：${list}。你是子任务，不跑 GameTest：交回主对话时写明请主对话跑这份脚本验证，不要用 ue_lua 自己调接口判断通过`,
+      context: `改到的 ${fresh[0].files[0]} 有回归脚本覆盖：${list}。你是子任务，不在自己这里跑 GameTest：改完照样 run 这份脚本（带 expect=green 和 why），面板会交给主对话跑、把结论交回给你；不要用 ue_lua 自己调接口判断通过`,
     }
   return {
     context:

@@ -33,6 +33,8 @@ export const EXT_EVENT = 'uekit'
 
 interface Link {
   conns: Set<string>
+  /** 服务端自己要的事件（到达判断盯 gt.watch，uekit/arrival.ts）：没有页面开着也要连着 */
+  subs: Map<string, (msg: Record<string, unknown>) => void>
   sock?: net.Socket
   /** 正在找名片、建连接：同一页面的几个组件几乎同时登记（GameTest 页有三处），不能各建一条 */
   connecting?: boolean
@@ -49,10 +51,13 @@ function hookClose() {
   c().pages.onClose((conn) => {
     for (const [id, l] of links) {
       l.conns.delete(conn)
-      if (!l.conns.size) drop(id)
+      if (!alive(l)) drop(id)
     }
   })
 }
+
+/** 还有谁在要这个项目的事件：页面或服务端订阅 */
+const alive = (l: Link) => l.conns.size > 0 || l.subs.size > 0
 
 function drop(id: string) {
   const l = links.get(id)
@@ -131,7 +136,10 @@ async function connect(p: UeProject) {
         pushExt(p.id, { event: 'link', connected: true, pid: card.pid })
         continue
       }
-      if (typeof msg.event === 'string' && EXT_TOPICS.includes(msg.event)) pushExt(p.id, msg)
+      if (typeof msg.event === 'string' && EXT_TOPICS.includes(msg.event)) {
+        pushExt(p.id, msg)
+        for (const fn of l.subs.values()) fn(msg)
+      }
     }
   })
   const onEnd = () => {
@@ -147,7 +155,7 @@ async function connect(p: UeProject) {
 
 /** 页面还开着就 5 秒后再连一次（找名片是读本机文件，不打扰编辑器）；页面都关了时 drop 会清掉定时器 */
 function retryLater(p: UeProject, l: Link) {
-  if (!l.conns.size || l.retry || links.get(p.id) !== l) return
+  if (!alive(l) || l.retry || links.get(p.id) !== l) return
   l.retry = setTimeout(() => {
     l.retry = undefined
     void connect(p)
@@ -163,7 +171,7 @@ export async function watch(p: UeProject, conn: string) {
   if (!conn || !c().pages.open(conn)) return { connected: false }
   let l = links.get(p.id)
   if (!l) {
-    l = { conns: new Set() }
+    l = { conns: new Set(), subs: new Map() }
     links.set(p.id, l)
   }
   l.conns.add(conn)
@@ -174,6 +182,26 @@ export async function watch(p: UeProject, conn: string) {
   }
   if (!l.sock) await connect(p)
   return { connected: !!l.sock, pid: l.pid }
+}
+
+/**
+ * 服务端订阅这个项目的扩展事件（到达判断盯 gt.watch）：没有页面开着也连推送通道，返回取消订阅的函数。
+ * 编辑器重启时和页面一样 5 秒后重连；取消后没人要了就断开
+ */
+export async function listen(p: UeProject, key: string, fn: (msg: Record<string, unknown>) => void) {
+  let l = links.get(p.id)
+  if (!l) {
+    l = { conns: new Set(), subs: new Map() }
+    links.set(p.id, l)
+  }
+  l.subs.set(key, fn)
+  if (!l.sock) await connect(p)
+  return () => {
+    const now = links.get(p.id)
+    if (!now) return
+    now.subs.delete(key)
+    if (!alive(now)) drop(p.id)
+  }
 }
 
 export function stopAllStreams() {

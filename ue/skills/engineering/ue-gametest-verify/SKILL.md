@@ -10,7 +10,7 @@ user-invocable: true
 
 ## 子任务不跑（用户 2026-12-02 定）
 
-你是子任务（子对话、父对话派出的任务）时，**GameTest 只在主对话跑**：`ue_gametest action=run / step` 会被拒。照样做第 1 步找脚本、写或改脚本、`validate`，然后在交回主对话的结果里写明「请主对话跑：`ue_gametest action=run scenario=<脚本>`」和要看的结论；不要换 `ue_lua`、`ue_gm`、`ue_console` 去做同样的验证。下面第 3–5 步由主对话做。
+你是子任务（子对话、父对话派出的任务）时，**GameTest 只在主对话跑**：`ue_gametest action=step` 会被拒。照样做第 1 步找脚本、写或改脚本、`validate`，然后直接 `ue_gametest action=run scenario=<脚本> expect=red|green why=<证明什么>`：面板把这次跑交给主对话（主对话的 AI 马上处理），跑完结论作为一条 `ue_gametest` 工具结果回到你的对话，你引用它写自证（Bug 报告的 quotes + selfChecks）。改代码前要改前红的话先请一次 `expect=red`，修完再请 `expect=green`。旧面板不支持转交时 run 也会被拒，这时在交回的结果里写明「请主对话跑：…」。不要换 `ue_lua`、`ue_gm`、`ue_console` 去做同样的验证。
 
 ## 流程
 
@@ -34,6 +34,10 @@ user-invocable: true
 ## 没有脚本时
 
 覆盖这块的脚本确实没有：按 `ue-gametest-authoring` 写一份（新场景 `edit op=scaffold`，带上 `covers`），跑通后放进 `regression/<模块>/`。临时验证一处小改动也优先写成脚本，而不是 `ue_lua` 拼代码——脚本能留下来下次接着用。
+
+## 要用户先走到玩法点
+
+脚本的「预备」段走不到（要用户账号、手动拿的道具、只有用户知道怎么进的界面）时，用 `request_user_action`（`collect.kind: confirm`）请用户进去，带上 `until` 让面板判断到没到：`{by: "ue", label: "到家装预览界面", pie: true, map: "地图名片段", all: [条件…]}`，条件写法和脚本里的统一条件一样（可以写成 `{label, cond}` 给卡片一个好认的名字），最多 12 条。全部成立时面板替用户点完成、把那一刻的地图和条件结果交给你；用户在卡片上点了「录一段给它」，完成时还会附上录下的场景文件（录成一个步骤段），照着把这段写进脚本的「预备」段，下次就不用再请用户了。
 
 ## 脚本里要准备状态
 
