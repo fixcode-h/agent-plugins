@@ -491,6 +491,16 @@ function Step({ n, done, title, children }: { n: number; done: boolean; title: s
  * 确认一张作为模板后才搭界面、出切图；关着时直接搭界面。
  * 右键设置一次出几张原画，和输入框旁边的「每张几版」是两个独立的数
  */
+/**
+ * 页面替用户发的一句话：send 是图上的「按标注改」（和输入框发送同一条路），
+ * more 是原画的「再出几张」（text 是出那组图的描述），没有 kind 是固定的一句话（确认模板后开始搭界面）
+ */
+export interface DesignRequest {
+  id: string
+  text?: string
+  kind?: 'send' | 'more'
+}
+
 function ConceptToggle({
   value,
   onChange,
@@ -661,6 +671,9 @@ export function DesignChat({
   inpaint = false,
   onInpaint,
   conceptDefault = false,
+  hasConcepts = false,
+  conceptCount,
+  onConceptCount: setConceptCount,
 }: {
   messages: DesignMessage[]
   job: DesignJob | null | undefined
@@ -685,6 +698,8 @@ export function DesignChat({
       conceptCount?: number
       /** 这次一起发出去引用的控件 */
       refs?: WidgetCitation[]
+      /** 原画「直接出图」：new 出新的一组，edit 在正在看的那张上改；不写就交给设计 AI */
+      direct?: 'new' | 'edit'
     },
   ) => Promise<boolean>
   /** 「AI 分析」：只读检查对话和生成的 UI，不改设计、不生成图片 */
@@ -693,7 +708,7 @@ export function DesignChat({
   /** 已经确认了原画模板：「先出原画」开关不再起作用，AI 照着模板做 */
   hasTemplate?: boolean
   /** 页面要替用户发的一句话（例如确认模板后让 AI 开始搭界面）：id 变了就发一次 */
-  request?: { id: string; text?: string; kind?: 'send' }
+  request?: DesignRequest
   /** 页面替用户发的话已经发出去了：页面清掉它，对话栏收起再打开（重新挂载）时不会再发一遍 */
   onRequestDone?: () => void
   /** 回复下「改了 N 处」里点了一个控件：在画布上选中它 */
@@ -705,6 +720,11 @@ export function DesignChat({
   onInpaint?: (v: boolean) => void
   /** 「先出原画」第一次打开时默认开着（新的、空白的游戏界面） */
   conceptDefault?: boolean
+  /** 已经有原画：直接出图时是在正在看的那张上改，没有就出新的一组 */
+  hasConcepts?: boolean
+  /** 一次出几张原画（页面的原画面板也要改它，所以状态在页面上） */
+  conceptCount: number
+  onConceptCount: (n: number) => void
   /** 哪个设计：对话的 CLI、模型各个设计分开记 */
   designId: string
   /** 设计所属项目的目录：出错交给 AI 排查时一起带上 */
@@ -727,13 +747,12 @@ export function DesignChat({
   const [pick, setPick] = useStoredRun(designId)
   const [askUser, setAskUserState] = useAskUser(designId)
   const [concept, setConcept] = useConceptFirst(designId, conceptDefault)
-  // 一次出几张原画：每个设计各自记住；第一次打开沿用输入框现在的「每张几版」，两个数之后互不影响
-  const [conceptCount, setConceptCount] = useScopedSetting<number>(
-    'design-concept-count',
+  // 原画阶段默认直接出图（话直接交给生图，不经设计 AI，快）；想先和 AI 商量时切到「设计 AI」
+  const [directPref, setDirectPref] = useScopedSetting<boolean>(
+    'design-concept-direct',
     designId,
-    (raw) => Math.max(1, Math.min(4, Number(raw) || 3)),
+    (raw) => raw !== 'false',
     String,
-    () => count,
   )
   const { run } = useChatRun(pick)
   const box = useRef<RichInputHandle>(null)
@@ -741,6 +760,16 @@ export function DesignChat({
   const files = useAttachments()
   const running = job?.status === 'running'
   const conceptRound = concept && !hasTemplate
+  // 这次发的是原画：开着「原画」，或者在原画上标了（标注就是改原画的意见）
+  const conceptMarked = annotations.some((a) => a.target.startsWith('concept:'))
+  const directOn = directPref && source.kind !== 'none'
+  // explicit：原画面板上点的「按标注改这张」「再出几张」，确认了模板也是在改原画候选（模板保留）
+  const directMode = (fresh = false, explicit = false): 'new' | 'edit' | undefined =>
+    (explicit || (!hasTemplate && (concept || conceptMarked))) && directOn
+      ? fresh || !hasConcepts
+        ? 'new'
+        : 'edit'
+      : undefined
   const designing = running && job?.phase === 'design'
   // 原画上涂了蒙版：可以勾选「只重绘蒙版」，默认还是整张重画
   // （勾选状态存在页面上：原画面板的发送按钮要按它显示「只发蒙版这块」）
@@ -765,7 +794,7 @@ export function DesignChat({
   const [styleRef, setStyleRef] = useState<SavedStyle | null>(null)
   const styleText = styleRef ? t('使用「{name}」风格', { name: styleRef.name }) : ''
 
-  const send = async () => {
+  const send = async (fromBoard = false) => {
     const v = forSend(text, styleText || (files.attachments.length ? ATTACHMENT_PROMPT : ''))
     if (running) {
       // 正在回复：整条消息交给服务端补充给这一轮，收不下就在这一轮结束后自动接着处理
@@ -805,6 +834,8 @@ export function DesignChat({
           inpaint: inpaint && maskReady,
           refs: cites,
           conceptCount,
+          // 附件、引用的控件、风格只有设计 AI 读得懂：带了这些就交给设计 AI
+          direct: files.attachments.length || cites.length || styleRef ? undefined : directMode(false, fromBoard),
           ...(styleRef ? { style: styleRef.en, styleName: styleRef.name } : {}),
         })
       ) {
@@ -871,12 +902,20 @@ export function DesignChat({
     }
   }
 
-  // 页面替用户发的话：kind 为 send 时是图上的「发送标注给 AI」，走和输入框发送完全一样的路径
+  // 页面替用户发的话：kind 为 send 时是图上的「按标注改这张」，走和输入框发送完全一样的路径
   // （带上输入框里写的意见、蒙版勾选）；否则就是固定的一句话（确认模板后开始搭界面）
   useEffect(() => {
     if (!request) return
     scroller.pin()
-    if (request.kind === 'send') void send()
+    if (request.kind === 'send') void send(true)
+    else if (request.kind === 'more')
+      void onSend(request.text ?? t('再出几张'), run, [], {
+        askUser,
+        concept: true,
+        inpaint: false,
+        conceptCount,
+        direct: directMode(true, true),
+      })
     else void onSend(request.text ?? '', run, [], { askUser, concept, inpaint: false })
     onRequestDone?.()
     // 每个请求只发一次
@@ -1078,11 +1117,32 @@ export function DesignChat({
                   count={conceptCount}
                   onCount={setConceptCount}
                 />
+                {(conceptRound || conceptMarked) && !hasTemplate && source.kind !== 'none' && (
+                  <Select
+                    aria-label={t('原画交给谁')}
+                    title={
+                      directPref
+                        ? t(
+                            '话直接交给生图出 / 改原画，不经过设计 AI，最快；想先和 AI 商量风格、写描述时换成「设计 AI」',
+                          )
+                        : t('先交给设计 AI，由它写描述再出原画')
+                    }
+                    value={directPref ? 'direct' : 'ai'}
+                    onChange={(e) => setDirectPref(e.target.value === 'direct')}
+                    options={[
+                      // 框里只写两个字：对话栏窄，和出图方式、发送按钮挤在一行
+                      { value: 'direct', label: t('直出'), short: t('直接出图（不经设计 AI）') },
+                      { value: 'ai', label: t('AI'), short: t('先交给设计 AI') },
+                    ]}
+                    className="ud:h-7 ud:w-auto ud:shrink-0 ud:justify-start ud:rounded-md ud:border-transparent ud:bg-transparent ud:px-2 ud:text-footnote ud:text-muted ud:hover:bg-sel"
+                  />
+                )}
                 {maskReady && conceptRound && (
                   <InpaintToggle value={inpaint} onChange={(v) => onInpaint?.(v)} supported={canInpaintHere} />
                 )}
                 <SourceSelect value={source} onChange={onSource} kind={kind === 'web' ? 'web' : 'game'} />
-                {source.kind !== 'none' && (
+                {/* 出原画这一轮只出整屏原画（张数在右侧原画面板里设），「每张几版」用不上；留着会把发送按钮挤出去 */}
+                {source.kind !== 'none' && !conceptRound && (
                   <Select
                     // 只表示每张图生成几版；原画一次出几张在「原画」按钮的右键菜单里，两个数互不影响
                     aria-label={t('每张图生成几版')}
@@ -1373,9 +1433,11 @@ function JobProgress({ job, onRetry }: { job: DesignJob; onRetry?: (imageId: str
               ? t('正在生成图片 {i}/{n}', { i: done, n: items.length })
               : job.phase === 'concepts'
                 ? t('正在出原画 {i}/{n}', { i: job.concepts?.got ?? 0, n: job.concepts?.want ?? 0 })
-                : job.mode === 'analyze'
-                  ? t('正在分析设计')
-                  : t('正在设计')}
+                : job.phase === 'parts'
+                  ? t('正在出拆解图 {i}/{n}', { i: job.concepts?.got ?? 0, n: job.concepts?.want ?? 0 })
+                  : job.mode === 'analyze'
+                    ? t('正在分析设计')
+                    : t('正在设计')}
         </span>
         {running && (
           <span className="ud:ml-auto ud:shrink-0 ud:font-mono ud:text-caption ud:font-normal ud:text-subtle ud:tabular-nums">

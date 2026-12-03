@@ -12,6 +12,7 @@ const COMP = '子控件'
 const ART = '图片与原画'
 const ANIM = '动画与数据'
 const CHECK = '对照与检查'
+const PARTS = '拆件'
 
 export const DESIGN_SUMMARY =
   'UI 设计对话专用：像在 UMG 控件树和属性面板里一样改这份设计，改动实时显示在画布上，这一轮整体检查通过后才存下。'
@@ -149,11 +150,33 @@ export const DESIGN_GUIDES: Record<string, Guide> = {
     useWhen: '改完一块要看实际效果、收尾验收时',
     group: CHECK,
   },
-  propose_layout: {
-    title: '拆区块',
-    summary: '把确认的模板拆成几个矩形区块提交',
-    useWhen: '模板确认后、开始搭控件之前',
-    group: CHECK,
+  parts_sheets: {
+    title: '看拆解图',
+    summary: '列出 GPT 按类别出的拆解图和标好编号的切块建议图',
+    useWhen: '拆件这一轮开始时调一次，看建议图判断每块是什么，再 crop_parts',
+    group: PARTS,
+  },
+  crop_parts: {
+    title: '切件',
+    summary: '按块编号或框批量切件（去绿底、存透明 PNG），也能从原画抠、记文字项',
+    useWhen:
+      '拆件这一轮：看完 parts_sheets 的建议图后一次切一批（最多 40 件）；对位分低、拆解图里没有的件写 from "concept" 从原画抠',
+    avoidWhen: '平常改切图用 add_images；不在拆件这一轮时没有这个工具',
+    group: PARTS,
+  },
+  place_parts: {
+    title: '对位',
+    summary: '把切下的件贴回原画找位置，给出框、分数和重复的位置',
+    useWhen: '切完件以后调一次（不写 ids 是全部）；分数低的看一眼，再用 near 缩小范围重找',
+    avoidWhen: '从原画抠的件和文字项位置已经定了，不用对位',
+    group: PARTS,
+  },
+  build_from_parts: {
+    title: '按件拼界面',
+    summary: '按确认的件表一次编好控件树、切图和重复的子控件，返回校验分',
+    useWhen: '用户确认件以后的这一轮，先调一次，再按返回的 off 改几处、补语义',
+    avoidWhen: '不要再用 add_widgets 从零手搭模板里的界面',
+    group: PARTS,
   },
   compare_template: {
     title: '对照模板',

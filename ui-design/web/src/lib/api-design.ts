@@ -46,6 +46,9 @@ export const designApi = {
   designChat: (id: string, input: DesignChatInput) => request<DesignFull>(`/designs/${id}/chat`, json('POST', input)),
   designConcept: (id: string, action: 'select' | 'approve' | 'remove', conceptId: string) =>
     request<DesignFull>(`/designs/${id}/concept`, json('POST', { action, id: conceptId })),
+  /** 拆件：确认件、重新切件、重出拆解图 */
+  designParts: (id: string, action: 'confirm' | 'recut' | 'resheet') =>
+    request<DesignFull>(`/designs/${id}/parts`, json('POST', { action })),
   uploadConcept: (id: string, data: string) =>
     request<DesignFull>(`/designs/${id}/concept/upload`, json('POST', { data })),
   /** 只重绘原画上蒙版涂过的区域；只有本机 ComfyUI 支持，别的来源服务端会拒绝 */

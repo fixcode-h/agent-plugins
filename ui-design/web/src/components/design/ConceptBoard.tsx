@@ -1,22 +1,21 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { BadgeCheck, Check, ImagePlus, Loader2, Send, Trash2, Undo2 } from 'lucide-react'
+import { BadgeCheck, Check, ImagePlus, Loader2, Plus, Trash2, Undo2 } from 'lucide-react'
 import { toast } from '@/lib/toast'
 import {
   hasMask,
   maskBox,
-  sendsMaskOnly,
   type Annotation,
   type AnnotationKind,
   type ConceptImage,
   type ConceptJob,
   type ConceptState,
-  type DesignLayout,
 } from '@shared/design'
+import type { PartsManifest } from '@shared/parts/schema'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { t } from '@shared/i18n'
 import { AnnotationLayer, AnnotationToolbar, isMarkTool, type Tool } from './Annotations'
-import { RegionEditor } from './RegionEditor'
+import { PartsOverlay, PartsStrip, type PartsAction } from './PartsStrip'
 import { readFile } from './ImagesPanel'
 
 /**
@@ -32,18 +31,15 @@ export function ConceptBoard({
   onApprove,
   onRemove,
   onUpload,
-  onSendMarks,
-  /** 这次发送会走「只重绘蒙版区域」：只发蒙版这一块，其余标注会留在图上 */
-  inpaint,
-  /** 当前生成方式支持局部重绘（只有本机 ComfyUI）：不支持时勾了也只整张重画，按钮不能写成「按蒙版重绘」 */
-  inpaintSupported,
+  onMore,
+  moreCount,
   progress,
   busy,
-  layout,
-  designSize,
-  onLayout,
-  onConfirmLayout,
-  onSkipLayout,
+  parts,
+  fileUrl,
+  onParts,
+  activePart,
+  onActivePart,
 }: {
   concept: ConceptState
   /** 原画的图片地址 */
@@ -57,24 +53,21 @@ export function ConceptBoard({
   onApprove: (id: string) => void
   onRemove: (id: string) => void
   onUpload: (data: string) => void
-  /** 把这张图上的标注直接发给 AI（不用再到对话框里手动点发送） */
-  onSendMarks?: () => void
-  /** 对话侧勾选了「只重绘蒙版区域」：这次只发蒙版那一块 */
-  inpaint?: boolean
-  /** 当前生图方式能不能真做局部重绘；不能时按钮文案不改成「按蒙版重绘」 */
-  inpaintSupported?: boolean
+  /** 缩略图条末尾的「再出几张」：照正在看的这张的描述再出一组 */
+  onMore?: () => void
+  moreCount: number
   /** 正在出原画的进度 */
   progress?: ConceptJob
   /** AI 正在处理：不能确认模板 */
   busy?: boolean
-  /** 版式拆解的区块（确认模板后 AI 先拆区块，用户在这里调整、确认） */
-  layout?: DesignLayout
-  designSize: { X: number; Y: number }
-  onLayout?: (layout: DesignLayout, key: string) => void
-  /** 确认区块，开始照区块搭界面 */
-  onConfirmLayout?: () => void
-  /** 不拆区块，直接搭界面 */
-  onSkipLayout?: () => void
+  /** 模板的拆件包（确认模板后 GPT 出拆解图、AI 切件对位，用户在这里看、确认） */
+  parts?: PartsManifest
+  /** 设计目录里文件的地址（件的 PNG） */
+  fileUrl: (file: string) => string
+  onParts: (a: PartsAction) => void
+  /** 选中的件：模板上的框和右侧拆件列表一起高亮，所以状态在页面上 */
+  activePart: string
+  onActivePart: (id: string) => void
 }) {
   const [tool, setTool] = useState<Tool>('select')
   const [kind, setKind] = useState<AnnotationKind>('change')
@@ -85,18 +78,17 @@ export function ConceptBoard({
   const img = useRef<HTMLImageElement>(null)
   const file = useRef<HTMLInputElement>(null)
   const [scale, setScale] = useState(0)
-  const [activeRegion, setActiveRegion] = useState('')
   const cur = concept.images.find((i) => i.id === concept.selected) ?? concept.images.at(-1)
   const size = { X: cur?.width || 1, Y: cur?.height || 1 }
   const target = cur ? `concept:${cur.id}` : ''
-  // 正在看的就是确认的模板：显示它的区块（只认这张模板拆出来的）
+  // 正在看的就是确认的模板：显示它的件（只认这张模板拆出来的）
   const isTemplate = !!cur && concept.approved === cur.id
-  const regions = isTemplate && layout?.concept === cur.id ? layout : undefined
-  // 拆出区块、等用户调整时切回「选择」：标注工具开着时区块拖不动，用户会以为坏了
-  const editingRegions = !!regions && !regions.confirmed
+  const tplParts = isTemplate && parts?.concept === cur.id ? parts : undefined
+  // 切完件等用户看时切回「选择」：标注工具开着时点不到件的框
+  const reviewing = tplParts?.status === 'review'
   useEffect(() => {
-    if (editingRegions) setTool('select')
-  }, [editingRegions])
+    if (reviewing) setTool('select')
+  }, [reviewing])
   const mine = marks.filter((m) => m.target === target)
   // 一张原画只有一个蒙版：后续的涂抹和橡皮擦都并到这一条里，撤销就是去掉最后一笔
   const maskMark = mine.find((m) => m.shape === 'mask')
@@ -131,16 +123,14 @@ export function ConceptBoard({
   const pending = progress ? Math.max(0, progress.want - progress.got) : 0
   const rounds = [...new Set(concept.images.map((i) => i.round))]
   const approved = !!cur && concept.approved === cur.id
-  // 三个条件用 shared 的同一个函数判：勾了、生图方式真能局部重绘、真有蒙版（测试里也是这份口径）
-  const maskOnly = sendsMaskOnly({ inpaint: !!inpaint, inpaintSupported: !!inpaintSupported, marks: mine })
 
   return (
     <div
       data-concept-board
       className="ud:absolute ud:inset-0 ud:z-20 ud:flex ud:flex-col ud:bg-canvas ud:text-canvas-fg"
     >
-      {/* 左边让出浮在上面的「画板 / 数据」切换（--board-switch-w 由 DesignPage 量好） */}
-      <div className="ud:flex ud:h-11 ud:shrink-0 ud:items-center ud:gap-2 ud:pr-3 ud:pl-[max(0.75rem,var(--board-switch-w,0px))] ud:text-footnote">
+      {/* 原画阶段没有「画板 / 数据」切换（阶段视图注册表），顶栏从最左边排 */}
+      <div className="ud:flex ud:h-11 ud:shrink-0 ud:items-center ud:gap-2 ud:px-3 ud:text-footnote">
         <span className="ud:shrink-0 ud:font-medium ud:whitespace-nowrap ud:text-canvas-strong">{t('原画')}</span>
         {cur && (
           <span className="ud:min-w-0 ud:truncate ud:font-mono ud:text-canvas-subtle">
@@ -247,17 +237,8 @@ export function ConceptBoard({
               draggable={false}
               className="ud:block ud:max-h-[calc(100cqh-2rem)] ud:max-w-[calc(100cqw-2rem)] ud:object-contain ud:shadow-canvas"
             />
-            {scale > 0 && isTemplate && regions && (
-              <RegionEditor
-                regions={regions.regions}
-                // 区块是设计稿像素：屏幕上的一个设计稿像素 = 原画像素的缩放 × 原画宽 / 设计稿宽
-                k={(scale * size.X) / designSize.X}
-                designSize={designSize}
-                editable={!regions.confirmed && tool === 'select' && !busy}
-                active={activeRegion}
-                onActive={setActiveRegion}
-                onChange={(list, key) => onLayout?.({ ...regions, regions: list }, key)}
-              />
+            {scale > 0 && tplParts && tool === 'select' && (
+              <PartsOverlay parts={tplParts} k={scale} active={activePart} onActive={onActivePart} />
             )}
             {scale > 0 && (
               <AnnotationLayer
@@ -325,101 +306,27 @@ export function ConceptBoard({
           </div>
         )}
       </div>
-      {/* 确认了模板：先拆区块，用户在图上调整好再开始搭界面（位置照区块来，不靠 AI 目测） */}
+      {/* 确认了模板：先拆件，用户看过件再拼界面（位置来自对位，不靠 AI 目测） */}
       {isTemplate && (
-        <div
-          className="ud:flex ud:flex-wrap ud:items-center ud:justify-center ud:gap-x-2 ud:gap-y-1 ud:px-3 ud:pb-1"
-          data-layout-bar
-        >
-          <p className="ud:text-center ud:text-caption ud:text-canvas-subtle">
-            {regions?.confirmed
-              ? t('区块已确认：搭界面时骨架照这些区块摆放')
-              : regions
-                ? t('调整区块：拖动移动，拖右下角改大小，点一下改名或删除；没问题就确认')
-                : busy
-                  ? t('AI 正在把模板拆成区块…')
-                  : t('先把模板拆成区块再搭界面，位置更准；也可以跳过')}
-          </p>
-          {regions && !regions.confirmed && (
-            <Button
-              size="sm"
-              variant="on-canvas"
-              disabled={busy}
-              onClick={() => {
-                const id = crypto.randomUUID()
-                const w = Math.round(designSize.X / 4)
-                const h = Math.round(designSize.Y / 4)
-                onLayout?.(
-                  {
-                    ...regions,
-                    regions: [
-                      ...regions.regions,
-                      {
-                        id,
-                        name: `Region${regions.regions.length + 1}`,
-                        x: Math.round((designSize.X - w) / 2),
-                        y: Math.round((designSize.Y - h) / 2),
-                        w,
-                        h,
-                        note: '',
-                      },
-                    ],
-                  },
-                  `layout:add:${id}`,
-                )
-                setActiveRegion(id)
-              }}
-            >
-              {t('新增区块')}
-            </Button>
-          )}
-          {regions && !regions.confirmed && (
-            <Button size="sm" disabled={busy || !regions.regions.length} onClick={onConfirmLayout}>
-              {t('确认区块，开始搭界面')}
-            </Button>
-          )}
-          {regions?.confirmed && (
-            <Button
-              size="sm"
-              variant="on-canvas"
-              disabled={busy}
-              onClick={() => onLayout?.({ ...regions, confirmed: false }, 'layout:reopen')}
-            >
-              {t('重新调整区块')}
-            </Button>
-          )}
-          {!regions && !busy && onSkipLayout && (
-            <Button size="sm" variant="on-canvas" onClick={onSkipLayout}>
-              {t('跳过，直接搭界面')}
-            </Button>
-          )}
-        </div>
+        <PartsStrip
+          parts={tplParts}
+          busy={!!busy}
+          fileUrl={fileUrl}
+          active={activePart}
+          onActive={onActivePart}
+          onAction={onParts}
+          thumbs={false}
+        />
       )}
-      {/* 标注完直接在这里发（在底部提示行右侧）：用户不一定知道要去右边对话框点发送 */}
-      <div className="ud:flex ud:flex-wrap ud:items-center ud:justify-center ud:gap-x-2 ud:gap-y-1 ud:px-3 ud:pb-1">
-        <p className="ud:text-center ud:text-caption ud:text-canvas-subtle">
-          {tool === 'mask'
+      <p className="ud:px-3 ud:pb-1 ud:text-center ud:text-caption ud:text-canvas-subtle">
+        {isTemplate
+          ? ''
+          : tool === 'mask'
             ? canUndoMask
-              ? t('涂出要重绘的区域；在右边勾选「只重绘蒙版区域」再发送，就是局部重绘')
+              ? t('涂出要重绘的区域；在对话框勾选「只重绘蒙版区域」再发送，就是局部重绘')
               : t('用笔刷涂出要重绘的区域，涂错了用橡皮擦或撤销')
-            : t('标注 → 发送给 AI → 出一张改过的原画，可以接着标；满意了点「用这张做模板」')}
-        </p>
-        {mine.length > 0 && onSendMarks && (
-          <Button
-            size="sm"
-            onClick={onSendMarks}
-            disabled={busy}
-            title={
-              maskOnly
-                ? t('对话侧勾了「只重绘蒙版区域」：只把蒙版这一块发给 AI，其余标注会留在图上')
-                : t('把这张图上的 {n} 处标注发给 AI，让它按标注改这张原画', { n: mine.length })
-            }
-          >
-            <Send className="ud:h-3.5 ud:w-3.5" />
-            {maskOnly ? t('按蒙版重绘（1）') : t('发送标注给 AI（{n}）', { n: mine.length })}
-          </Button>
-        )}
-      </div>
+            : t('框选、打点标出要改的地方，在右边写意见；满意了点「用这张做模板」')}
+      </p>
       <div className="ud:flex ud:shrink-0 ud:gap-3 ud:overflow-x-auto ud:bg-canvas-bar/60 ud:px-3 ud:py-2.5">
         {rounds.map((r) => (
           <div key={r} className="ud:flex ud:shrink-0 ud:flex-col ud:gap-1">
@@ -452,6 +359,20 @@ export function ConceptBoard({
             </div>
           </div>
         ))}
+        {onMore && !pending && !busy && (
+          <div className="ud:flex ud:shrink-0 ud:flex-col ud:gap-1">
+            <span className="ud:text-caption ud:text-canvas-subtle">&nbsp;</span>
+            <button
+              type="button"
+              onClick={onMore}
+              title={t('照正在看的这张的描述再出一组')}
+              className="ud:flex ud:h-16 ud:w-28 ud:cursor-pointer ud:items-center ud:justify-center ud:gap-1 ud:rounded-md ud:border ud:border-dashed ud:border-canvas-line ud:text-footnote ud:text-canvas-subtle ud:hover:bg-canvas-hover ud:hover:text-canvas-fg"
+            >
+              <Plus className="ud:h-3.5 ud:w-3.5" />
+              {t('再出 {n} 张', { n: moreCount })}
+            </button>
+          </div>
+        )}
         {pending > 0 && (
           <div className="ud:flex ud:shrink-0 ud:flex-col ud:gap-1">
             <span className="ud:text-caption ud:text-canvas-subtle">{t('正在出')}</span>

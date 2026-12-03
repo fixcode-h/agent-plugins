@@ -1,0 +1,128 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { blank, paste, type Img } from '../raster.ts'
+import { keySheet, sheetBlocks } from './blocks.ts'
+import { restoreFromParts } from './build.ts'
+import { cutFromSheet, unionBox } from './cut.ts'
+import { placeContext, placePart } from './place.ts'
+import { PartsManifest } from './schema.ts'
+import { sheetPrompt } from './prompt.ts'
+
+type C = [number, number, number, number]
+function frame(img: Img, x: number, y: number, w: number, h: number, edge: C, fill: C) {
+  paste(img, blank(w, h, edge), x, y)
+  paste(img, blank(w - 4, h - 4, fill), x + 2, y + 2)
+}
+const GOLD: C = [200, 160, 60, 255]
+const PANEL: C = [40, 30, 60, 255]
+const SLOT_EDGE: C = [120, 100, 170, 255]
+const SLOT: C = [16, 10, 26, 255]
+const GREEN: C = [0, 255, 0, 255]
+
+/** 原画：面板里一排三个空格子，面板下面一个按钮 */
+function screen(): Img {
+  const img = blank(400, 260, [18, 12, 30, 255])
+  frame(img, 40, 30, 320, 160, GOLD, PANEL)
+  for (const x of [70, 170, 270]) frame(img, x, 70, 60, 60, SLOT_EDGE, SLOT)
+  frame(img, 140, 205, 120, 40, GOLD, [110, 50, 40, 255])
+  return img
+}
+
+/** 中件拆解图：绿底，第一行格子的常态、选中态，第二行按钮；比原画画得大 */
+function sheet(): Img {
+  const img = blank(500, 300, GREEN)
+  frame(img, 30, 30, 90, 90, SLOT_EDGE, SLOT)
+  frame(img, 160, 30, 90, 90, [240, 220, 120, 255], SLOT)
+  frame(img, 30, 180, 180, 60, GOLD, [110, 50, 40, 255])
+  return img
+}
+
+test('切块建议：去绿底后按连通块切开，按行、行里从左到右编号', () => {
+  const blocks = sheetBlocks(keySheet(sheet()))
+  assert.equal(blocks.length, 3)
+  assert.deepEqual(
+    blocks.map((b) => [b.n, b.x, b.y]),
+    [
+      [1, 30, 30],
+      [2, 160, 30],
+      [3, 30, 180],
+    ],
+  )
+})
+
+test('切件：按块切下、收紧到不透明的范围，绿底变透明；几块的并集是一个框', () => {
+  const keyed = keySheet(sheet())
+  const img = cutFromSheet(keyed, { x: 20, y: 20, w: 110, h: 110 })!
+  assert.equal(img.width, 90)
+  assert.equal(img.height, 90)
+  assert.equal(img.data[3], 255, '格子的边是不透明的')
+  assert.equal(cutFromSheet(keyed, { x: 300, y: 150, w: 50, h: 50 }), undefined, '空的地方切不出东西')
+  assert.deepEqual(
+    unionBox([
+      { x: 0, y: 0, w: 10, h: 10 },
+      { x: 20, y: 5, w: 10, h: 10 },
+    ]),
+    { x: 0, y: 0, w: 30, h: 15 },
+  )
+})
+
+test('对位：拆解图里画大了的格子也能找回原画里的位置，三个格子一个是本体、两个是重复的位置', () => {
+  const art = screen()
+  const ctx = placeContext(art)
+  const keyed = keySheet(sheet())
+  const slot = cutFromSheet(keyed, { x: 30, y: 30, w: 90, h: 90 })!
+  const r = placePart(ctx, slot, { container: true })
+  assert.ok(r.box, '找到了位置')
+  assert.ok(r.score >= 0.6, `分数 ${r.score}`)
+  assert.equal(r.instances.length, 2)
+  assert.ok(Math.abs(r.box!.y - 70) <= 3)
+  const button = cutFromSheet(keyed, { x: 30, y: 180, w: 180, h: 60 })!
+  const b = placePart(ctx, button, { container: true })
+  assert.ok(b.box && Math.abs(b.box.x - 140) <= 3 && Math.abs(b.box.y - 205) <= 3, JSON.stringify(b))
+})
+
+test('件表变成还原的元素表：重复的位置展开成元素、各态当图层、没有背景件时补整屏背景', () => {
+  const m = PartsManifest.parse({
+    concept: 'c1_1',
+    art: { width: 400, height: 260 },
+    designSize: { X: 1920, Y: 1080 },
+    elements: [
+      {
+        id: 'slot',
+        name: 'Slot_Item',
+        kind: 'slot',
+        states: { normal: 'a.png', selected: 'b.png' },
+        box: { x: 70, y: 70, w: 60, h: 60 },
+        instances: [
+          { x: 170, y: 70 },
+          { x: 270, y: 70 },
+        ],
+      },
+      {
+        id: 'use',
+        name: 'Btn_Use',
+        kind: 'tab',
+        states: { normal: 'c.png', hover: 'd.png' },
+        box: { x: 140, y: 205, w: 120, h: 40 },
+      },
+      { id: 'title', kind: 'text', box: { x: 50, y: 35, w: 80, h: 20 }, text: { content: '背包' } },
+      { id: 'lost', kind: 'icon', states: { normal: 'e.png' } },
+    ],
+  })
+  const r = restoreFromParts(m, 'art.png')
+  const ids = r.elements.map((e) => e.id)
+  assert.deepEqual(ids, ['bg_main', 'slot', 'slot__2', 'slot__3', 'use', 'title'], '没对位的件跳过')
+  assert.equal(r.elements.find((e) => e.id === 'slot__3')?.layer, 'a.png')
+  assert.equal(r.elements.find((e) => e.id === 'use')?.kind, 'button', '页签按按钮编')
+  assert.equal(r.elements.find((e) => e.id === 'use')?.states?.hover, 'd.png')
+  assert.equal(r.groups.length, 1, '三个一样的格子排成一组')
+  assert.equal(r.source?.kind, 'concept')
+})
+
+test('拆解图需求单：纯绿底、容器画空、重复的只画一个、中件各态一行', () => {
+  const p = sheetPrompt('medium', {})
+  assert.match(p, /#00FF00/)
+  assert.match(p, /EMPTY/)
+  assert.match(p, /only ONCE/)
+  assert.match(p, /normal, hover, pressed, disabled/)
+})

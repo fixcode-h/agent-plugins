@@ -24,7 +24,8 @@ import { layoutNote, layoutReport, sessionLayout } from './design-layout.ts'
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { inspect } from './design-inspect.ts'
-import { compareTool, proposeLayout } from './design-compare.ts'
+import { compareTool } from './design-compare.ts'
+import { PARTS_TOOLS, PARTS_TOOL_NAMES, callPartsTool, type PartsSession } from './parts/tools.ts'
 import { describeTool } from '../shared/mcp-catalog/describe.ts'
 import { DESIGN_GUIDES, DESIGN_SUMMARY } from './design-tool-guides.ts'
 
@@ -58,10 +59,11 @@ export interface Session {
   views: number
   /** 「先出原画」阶段：只能出原画、提问、看图，不能改控件树和列切图 */
   conceptOnly: boolean
-  /** 「拆区块」阶段：模板确认了、区块还没确认，这一轮只能 propose_layout，不能搭界面、列切图 */
-  layoutOnly: boolean
-  /** 这一轮提交的区块（propose_layout），这一轮结束后存进设计 */
-  layout?: { name: string; x: number; y: number; w: number; h: number; note: string }[]
+  /**
+   * 拆件（模板确认以后）：cut 这一轮只切件、对位（parts_sheets / crop_parts / place_parts），不能搭界面；
+   * build 用户确认了件，这一轮先 build_from_parts 再照常改。件表改在 parts.manifest 上，这一轮结束后存进设计
+   */
+  parts?: PartsSession
   /** 「AI 分析」：只读，不能改设计、出原画或提问，只能用检查类的工具 */
   readOnly: boolean
   /** 这一轮要出的原画（generate_concepts），这一轮结束后生成 */
@@ -83,12 +85,19 @@ export interface Session {
   shots: string[]
 }
 
+import type { EditRegion } from '../shared/concept/direct.ts'
+
 export interface ConceptRequest {
   prompt: string
   negative: string
   count: number
   /** 在哪张原画的基础上改 */
   base?: string
+  /**
+   * 直接出图时图上的局部意见（相对坐标）：生图方式能在原图上改就局部改，不能就写进描述整张改。
+   * 设计 AI 的 generate_concepts 不写，只有「直接出图」用
+   */
+  regions?: EditRegion[]
 }
 
 /** 截图里每个控件的位置（设计稿像素） */
@@ -120,7 +129,7 @@ export function openDesignSession(
   design: Design,
   onChange: (s: Session) => void,
   files: DesignFiles,
-  opts: { conceptOnly?: boolean; conceptCount?: number; readOnly?: boolean; layoutOnly?: boolean } = {},
+  opts: { conceptOnly?: boolean; conceptCount?: number; readOnly?: boolean; parts?: PartsSession } = {},
 ) {
   const token = randomUUID()
   const s: Session = {
@@ -132,7 +141,7 @@ export function openDesignSession(
     files,
     views: 0,
     conceptOnly: !!opts.conceptOnly,
-    layoutOnly: !!opts.layoutOnly,
+    parts: opts.parts,
     readOnly: !!opts.readOnly,
     concepts: [],
     conceptCount: opts.conceptCount,
@@ -144,7 +153,7 @@ export function openDesignSession(
   // 拆成插件后走面板的插件 MCP（面板插件接口：/api/plugins/mcp/<令牌>，面板放行这个前缀、协议也由面板处理），
   // 服务名照旧叫 design，对话里的工具行和以前一样；单测仍走下面的 designMcpApi
   const mcp = openPluginMcp('ui-design', 'design', `design:${design.id}`, () =>
-    TOOLS.map((x) => ({
+    toolsFor(s).map((x) => ({
       ...x,
       call: (args: Record<string, unknown>) => callTool(s, x.name, args) as Promise<McpResult>,
     })),
@@ -184,7 +193,7 @@ const batch = (item: Record<string, unknown>, required: string[], extra: Record<
   obj({ items: { type: 'array', items: obj(item, required) }, ...extra }, ['items'])
 const NAMES = obj({ names: { type: 'array', items: { type: 'string' } }, in: IN }, ['names'])
 
-export const TOOLS = [
+const BASE_TOOLS = [
   {
     name: 'get_tree',
     description:
@@ -451,31 +460,6 @@ export const TOOLS = [
     ),
   },
   {
-    name: 'propose_layout',
-    description:
-      '确认模板后先拆区块：把模板界面拆成 4~12 个矩形区块一次提交（regions 里每项 name 英文 PascalCase、x/y/w/h 设计稿像素、note 一句话写这块放什么）。' +
-      '用户在原画面板里调整、确认后，搭界面时骨架照这些区块搭。再调用会整体替换上一次提交的。',
-    inputSchema: obj(
-      {
-        regions: {
-          type: 'array',
-          items: obj(
-            {
-              name: { type: 'string' },
-              x: { type: 'number' },
-              y: { type: 'number' },
-              w: { type: 'number' },
-              h: { type: 'number' },
-              note: { type: 'string' },
-            },
-            ['name', 'x', 'y', 'w', 'h'],
-          ),
-        },
-      },
-      ['regions'],
-    ),
-  },
-  {
     name: 'compare_template',
     description:
       '照着确认的效果图模板搭界面时用：截一张当前画布，和模板的同一块逐像素对比，返回相似度、截图要往哪边挪几像素才和模板对齐，以及左右对照图和差异热力图（文件，用读图的能力看）。' +
@@ -489,6 +473,19 @@ export const TOOLS = [
     inputSchema: obj({}),
   },
 ]
+
+export const TOOLS = [...BASE_TOOLS, ...PARTS_TOOLS]
+
+/** 拆件那一轮只给这些：切件、对位、看图、提问（工具少了模型选得准、说明也短） */
+const CUT_TOOLS = new Set(['parts_sheets', 'crop_parts', 'place_parts', 'view_image', 'inspect_image', 'ask_user'])
+
+/** 这一轮给 Agent 的工具：拆件轮只给切件那几个；拼界面轮多给 build_from_parts；平常不给拆件工具 */
+export function toolsFor(s: Pick<Session, 'parts'>) {
+  if (s.parts?.stage === 'cut') return TOOLS.filter((x) => CUT_TOOLS.has(x.name))
+  if (s.parts?.stage === 'build')
+    return TOOLS.filter((x) => !PARTS_TOOL_NAMES.has(x.name) || x.name === 'build_from_parts')
+  return [...BASE_TOOLS]
+}
 
 /** 以前的工具名（单个的）也认，免得 AI 照着旧习惯调用时报错 */
 const ALIASES: Record<string, string> = {
@@ -535,7 +532,15 @@ function tooBig(items: number, widgets: number) {
 }
 
 /** 只读分析时也要挡掉：会改设计、出原画或让用户回答的工具 */
-const READONLY_BLOCKED = new Set(['set_design', 'ask_user', 'generate_concepts', 'undo', 'propose_layout'])
+const READONLY_BLOCKED = new Set([
+  'set_design',
+  'ask_user',
+  'generate_concepts',
+  'undo',
+  'crop_parts',
+  'place_parts',
+  'build_from_parts',
+])
 
 const MUTATING = new Set([
   'add_widgets',
@@ -781,12 +786,32 @@ async function callTool(s: Session, raw: string, args: any) {
       '这一轮只做分析，不要修改设计、不要出原画或提问。用 get_design、get_tree、find_widgets、check、screenshot 这些只读工具确认，然后直接给出结论。',
       true,
     )
-  // 「先出原画」：用户确认模板之前不搭界面、不列切图
-  if (s.layoutOnly && MUTATING.has(name))
+  // 区块确认去掉了（2026-12-03 改成拆件）：旧习惯调用时说清楚改用什么
+  if (name === 'propose_layout')
     return text(
-      '现在是「拆区块」阶段：用户确认区块之前不能搭界面、不能列切图。用 propose_layout 提交区块，回复一两句后结束这一轮。',
+      '拆区块已经去掉了，改成拆件：模板确认后面板自动出拆解图，这一轮用 parts_sheets、crop_parts、place_parts 切件、对位，用户确认件以后再 build_from_parts 拼界面。',
       true,
     )
+  // 拆件轮：用户确认件之前不搭界面、不列切图
+  if (s.parts?.stage === 'cut' && (MUTATING.has(name) || name === 'generate_concepts'))
+    return text(
+      '现在是拆件这一轮：用户确认件之前不能搭界面、不能列切图、不能出原画。用 parts_sheets、crop_parts、place_parts 切件、对位，回复两三句后结束这一轮。',
+      true,
+    )
+  if (PARTS_TOOL_NAMES.has(name)) {
+    if (!s.parts) return text('现在不在拆件流程里：确认模板以后面板才出拆解图、给拆件工具', true)
+    if (name === 'build_from_parts') s.history.push(snapshot(s))
+    const r = await callPartsTool(s.parts, s.design, name, a)
+    if (r.out) {
+      s.state = { ...s.state, root: r.out.root, components: r.out.components }
+      s.data = r.out.data
+      // 切图直接进设计的图片列表：截图、画布马上要用它们；这一轮停掉了也只是多几张没引用的图
+      s.design.images = r.out.images
+      s.applied++
+      s.onChange(s)
+    } else if (name === 'build_from_parts') s.history.pop()
+    return text(r.result.text, !!r.result.isError)
+  }
   if (s.conceptOnly && MUTATING.has(name))
     return text(
       '现在是「先出原画」阶段：用户确认效果图模板之前不能搭界面、不能列切图。用 generate_concepts 出原画，回复一两句后结束这一轮。',
@@ -1085,10 +1110,6 @@ async function callTool(s: Session, raw: string, args: any) {
     case 'inspect_image':
     case 'view_image':
       return inspect(s, name === 'view_image', a)
-    case 'propose_layout': {
-      const r = proposeLayout(s, a)
-      return text(r.text, !!r.isError)
-    }
     case 'compare_template': {
       const r = await compareTool(s, a)
       return text(r.text, !!r.isError)
@@ -1108,8 +1129,8 @@ async function callTool(s: Session, raw: string, args: any) {
  * 交给 Agent 的工具列表：说明后面补上「什么时候用 / 不要用」（面板插件接口 8，和设置 →「MCP」显示的同一份）；
  * 旧面板没有 describeTool 时插件装不上（构建时登记了 hostModules），不用兼容
  */
-export function designTools() {
-  return TOOLS.map((x) => ({ ...x, description: describeTool(x.description, DESIGN_GUIDES[x.name]) }))
+export function designTools(s: Pick<Session, 'parts'> = {}) {
+  return toolsFor(s).map((x) => ({ ...x, description: describeTool(x.description, DESIGN_GUIDES[x.name]) }))
 }
 
 /** 一条 JSON-RPC 请求；通知（没有 id）返回 undefined */
@@ -1127,7 +1148,7 @@ async function handle(s: Session, msg: any) {
     case 'ping':
       return reply({})
     case 'tools/list':
-      return reply({ tools: designTools() })
+      return reply({ tools: designTools(s) })
     case 'tools/call':
       return reply(await callTool(s, String(msg.params?.name ?? ''), msg.params?.arguments ?? {}))
     default:

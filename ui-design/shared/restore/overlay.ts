@@ -32,7 +32,17 @@ export const KIND_COLOR: Record<ElementKind, [number, number, number]> = {
   other: [255, 255, 255],
 }
 
-function rect(img: Img, x: number, y: number, w: number, h: number, c: [number, number, number], fill = false, t = 2) {
+/** 画一个框（fill 时填满）；拆件的切块建议预览图也用它 */
+export function rect(
+  img: Img,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  c: [number, number, number],
+  fill = false,
+  t = 2,
+) {
   for (let j = Math.max(0, y); j < Math.min(img.height, y + h); j++)
     for (let i = Math.max(0, x); i < Math.min(img.width, x + w); i++) {
       if (!fill && i >= x + t && i < x + w - t && j >= y + t && j < y + h - t) continue
@@ -44,7 +54,8 @@ function rect(img: Img, x: number, y: number, w: number, h: number, c: [number, 
     }
 }
 
-function number(img: Img, n: number, x: number, y: number, s: number) {
+/** 白底黑字的点阵编号，左上角在 x、y */
+export function number(img: Img, n: number, x: number, y: number, s: number) {
   const str = String(n)
   rect(img, x, y, str.length * 4 * s + s, 7 * s, [255, 255, 255], true)
   ;[...str].forEach((ch, k) => {
