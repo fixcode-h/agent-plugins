@@ -599,11 +599,15 @@ function InpaintToggle({
 
 /** 每个设计各自记住「先出原画」；没选过时新的空白游戏界面默认打开，已经搭好的界面默认关着 */
 function useConceptFirst(designId: string, fallback: boolean) {
+  // 新设计按 fallback（还没搭界面就默认开），不沿用别的设计上次的开关：以前读的是「上次在任意设计里点的值」，
+  // 而且第一次打开就把当时的值记下，用户关过一次之后每个设计都默认关着（用户 2026-12-03）。
+  // 换了键名（-v2），已有设计也按现在的规则重新算一次
   return useScopedSetting<boolean>(
-    'design-concept',
+    'design-concept-v2',
     designId,
     (raw) => (raw === null ? fallback : raw === '1'),
     (v) => (v ? '1' : '0'),
+    () => fallback,
   )
 }
 

@@ -1,10 +1,11 @@
 import { t } from '@shared/i18n'
 
 /**
- * UI 设计的流程：风格 → 原画 → 模板 → 界面 → 切图 → 导出。按设计里已有的东西推出每一步的状态，
- * 第一个没做完的就是「当前」，并给一句下一步做什么。步骤顺序不强制：可以不出原画直接搭界面，这时原画、模板记为跳过
+ * UI 设计的流程条：原画 → 拆件 → 界面 → 导出（2026-12-03 重设计，原来是风格 / 原画 / 模板 / 界面 / 切图 / 导出六步：
+ * 风格并进原画（标题栏的风格按钮常驻），「用这张做模板」是原画里的动作，切图并进拆件）。
+ * 按设计里已有的东西推出每一步的状态，第一个没做完的就是「当前」。顺序不强制：不出原画直接搭界面时原画、拆件记为跳过
  */
-export type StageId = 'style' | 'concept' | 'template' | 'ui' | 'slices' | 'export'
+export type StageId = 'concept' | 'parts' | 'ui' | 'export'
 export type StageState = 'done' | 'current' | 'todo' | 'skipped' | 'busy'
 
 export interface Stage {
@@ -16,56 +17,67 @@ export interface Stage {
 }
 
 export interface StageInput {
-  style: string
   concepts: number
   approved: boolean
+  /** 模板的件表到哪一步了（没有件表不写） */
+  parts?: 'sheets' | 'review' | 'confirmed' | 'built'
   /** 控件树里有没有东西（根下面有子控件） */
   hasTree: boolean
-  images: { status: string; variants: number }[]
-  /** 正在出原画 / 搭界面 / 出图 */
-  running?: 'concepts' | 'design' | 'images'
+  /**
+   * 正在跑哪一步：concepts 出原画（直接出图，或设计 AI 在写原画描述），parts 出拆解图 / 切件对位，
+   * design 搭界面、改界面、出切图。以前设计 AI 的每一轮都算「界面」，出原画时界面一步也在转圈（用户 2026-12-03）
+   */
+  running?: 'concepts' | 'parts' | 'design'
+}
+
+/** 这一轮 AI 在做哪一步：页面按任务阶段和设计的进度推出来 */
+export function runningStage(o: {
+  phase?: string
+  running: boolean
+  approved: boolean
+  parts?: StageInput['parts']
+  hasTree: boolean
+}): StageInput['running'] {
+  if (!o.running) return undefined
+  if (o.phase === 'concepts') return 'concepts'
+  if (o.phase === 'parts') return 'parts'
+  if (o.phase === 'images') return 'design'
+  // 确认了模板、件还没确认：这一轮在切件对位（确认后那一轮是按件拼界面，算界面）
+  if (o.approved) return o.parts === 'confirmed' || o.parts === 'built' ? 'design' : 'parts'
+  // 没有模板也没搭界面：这一轮是在出原画
+  return o.hasTree ? 'design' : 'concepts'
 }
 
 export function designStages(i: StageInput): Stage[] {
-  const imgsDone = i.images.length > 0 && i.images.every((x) => x.variants > 0 && x.status !== 'failed')
-  const imgsBusy = i.images.some((x) => x.status === 'generating' || x.status === 'pending')
+  const partsDone = i.parts === 'confirmed' || i.parts === 'built'
   const base: { id: StageId; label: string; done: boolean; skipped?: boolean; busy?: boolean; hint: string }[] = [
-    {
-      id: 'style',
-      label: t('风格'),
-      done: !!i.style.trim(),
-      // 没定风格也能往下做（AI 会问），后面的步骤做了就不再把它当成当前步骤
-      skipped: !i.style.trim() && (i.concepts > 0 || i.hasTree),
-      hint: t('告诉 AI 想要什么风格，或者在风格按钮里选一个'),
-    },
     {
       id: 'concept',
       label: t('原画'),
-      done: i.concepts > 0,
-      skipped: !i.concepts && i.hasTree,
+      done: i.approved,
+      skipped: !i.approved && !i.concepts && i.hasTree,
       busy: i.running === 'concepts',
-      hint: t('在输入框打开「原画」再描述界面，AI 先画几张整屏原画给你挑'),
+      hint: i.concepts
+        ? t('在原画上标出要改的地方，满意了点「用这张做模板」')
+        : t('描述想要的界面，先出几张整屏原画给你挑'),
     },
     {
-      id: 'template',
-      label: t('模板'),
-      done: i.approved,
+      id: 'parts',
+      label: t('拆件'),
+      done: partsDone,
       skipped: !i.approved && i.hasTree,
-      hint: t('在原画里挑一张，标注要改的地方或点「用这张做模板」'),
+      busy: i.running === 'parts',
+      hint:
+        i.parts === 'review'
+          ? t('看一眼切好的件，没问题点「确认件，开始拼界面」')
+          : t('确认模板后 GPT 出拆解图，AI 切件、贴回原画对位'),
     },
     {
       id: 'ui',
       label: t('界面'),
       done: i.hasTree,
       busy: i.running === 'design',
-      hint: t('让 AI 照着模板或描述搭界面'),
-    },
-    {
-      id: 'slices',
-      label: t('切图'),
-      done: imgsDone,
-      busy: i.running === 'images' || imgsBusy,
-      hint: i.images.length ? t('在「图片」页签生成、重试或替换切图') : t('让 AI 列出要生成的切图'),
+      hint: t('让 AI 照着件或描述搭界面，之后在对话里改'),
     },
     { id: 'export', label: t('导出'), done: false, hint: t('点右上角的导出，给 UE 或网页用') },
   ]
