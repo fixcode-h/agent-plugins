@@ -8,9 +8,9 @@ user-invocable: true
 
 改完代码要确认功能对不对时，**有脚本就跑脚本**。脚本是按正常游戏流程走一遍、每步有断言的完整验证；`ue_lua` 调一下接口、看个返回值只能说明「这个函数能调」，说明不了玩家那条流程通了。
 
-## 子任务不跑（用户 2026-12-02 定）
+## 父对话不跑（用户 2026-12-03 定）
 
-你是子任务（子对话、父对话派出的任务）时，**GameTest 只在主对话跑**：`ue_gametest action=step` 会被拒。照样做第 1 步找脚本、写或改脚本、`validate`，然后直接 `ue_gametest action=run scenario=<脚本> expect=red|green why=<证明什么>`：面板把这次跑交给主对话（主对话的 AI 马上处理），跑完结论作为一条 `ue_gametest` 工具结果回到你的对话，你引用它写自证（Bug 报告的 quotes + selfChecks）。改代码前要改前红的话先请一次 `expect=red`，修完再请 `expect=green`。旧面板不支持转交时 run 也会被拒，这时在交回的结果里写明「请主对话跑：…」。不要换 `ue_lua`、`ue_gm`、`ue_console` 去做同样的验证。
+GameTest **在子对话里跑**，父对话（项目里的顶层对话）不跑：父对话里 `ue_gametest action=run` / `step` 会被拒。父对话要验证时，可以先 `look what=covers` 找出该跑哪份脚本，然后交给子对话——改这块代码的子对话还在就用 `send_to_conversation` 让它跑，没有就 `create_conversation` 开一个，写明 `ue_gametest action=run scenario=…` 和要看的结果。不要换 `ue_lua`、`ue_gm`、`ue_console` 在父对话里做同样的验证。子对话、派出的子任务、Bug 对话、工作流照下面的流程自己跑。
 
 ## 流程
 
