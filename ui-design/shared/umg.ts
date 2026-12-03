@@ -913,10 +913,10 @@ export function linearColor(hex: unknown) {
 export const fontPx = (size: number) => (size * 4) / 3
 
 /**
- * 画板运行时假数据的绑定属性（见 design-data.ts）：DataSet、DataField、States。
+ * 画板运行时假数据的绑定属性（见 design-data.ts）：DataSet、DataField、States、Bind。
  * 这些只在画板预览时生效，导出 UE / 网页时整组去掉。
  */
-export const DATA_PROPS = ['DataSet', 'DataField', 'States'] as const
+export const DATA_PROPS = ['DataSet', 'DataField', 'States', 'Bind'] as const
 
 /** 树里用到的图片 id */
 export function usedImages(roots: Widget[]) {

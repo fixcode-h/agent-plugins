@@ -210,6 +210,8 @@ function Designer({ id }: { id: string }) {
   const [view, setView] = useState<'ui' | 'concept' | 'restore'>('ui')
   /** 主区域显示画板还是数据面板：数据面板改的是画板用的运行时假数据 */
   const [board, setBoard] = useState<'canvas' | 'data'>('canvas')
+  /** 从属性面板跳到数据页时要打开的集合 */
+  const [dataFocus, setDataFocus] = useState('')
   const [overlay, setOverlay] = useState<false | CompareMode>(false)
   /**
    * 左上角「画板 / 数据」切换（和「对照模板」）浮在画布上：量出它的宽度，写成 --board-switch-w 给画布、原画、
@@ -1507,7 +1509,11 @@ function Designer({ id }: { id: string }) {
                 size="sm"
                 label={t('主区域显示')}
                 value={board}
-                onChange={setBoard}
+                // 手动切换时清掉跳转带来的集合，回到数据页停在上次看的那项
+                onChange={(b) => {
+                  setDataFocus('')
+                  setBoard(b)
+                }}
                 options={[
                   { id: 'canvas', label: t('画板'), icon: LayoutTemplate },
                   { id: 'data', label: t('数据'), icon: Database },
@@ -1515,6 +1521,26 @@ function Designer({ id }: { id: string }) {
                 // 段内留白收窄一点：画布窄时它和居中的标注工具栏挨得很近
                 className={cn('ud:[&>button]:px-2', board === 'canvas' && 'ud:shadow-pop')}
               />
+              {board === 'canvas' && view === 'ui' && !!doc.data?.presets?.length && (
+                // 预设：一键切换运行状态（满背包 / 空背包……），画板和 AI 截图都按它画
+                <Select
+                  size="xs"
+                  aria-label={t('画板用哪组数据')}
+                  title={t('画板用哪组数据：默认数据，或数据页里的某个预设')}
+                  className="ud:w-[140px] ud:bg-canvas-bar ud:shadow-pop"
+                  value={doc.data.presets.some((p) => p.id === doc.data?.active) ? doc.data.active! : ''}
+                  onChange={(e) =>
+                    ed.change(
+                      (d) => ({ ...d, data: { ...(d.data ?? emptyData()), active: e.target.value || undefined } }),
+                      'data:active',
+                    )
+                  }
+                  options={[
+                    { value: '', label: t('默认数据') },
+                    ...doc.data.presets.map((p) => ({ value: p.id, label: p.name })),
+                  ]}
+                />
+              )}
               {board === 'canvas' && view === 'ui' && compareUrl && !target && (
                 <Button
                   variant="on-canvas"
@@ -1557,6 +1583,14 @@ function Designer({ id }: { id: string }) {
                   images={doc.images}
                   imageUrl={imageUrl}
                   scope={id}
+                  focus={dataFocus}
+                  onPickWidget={(u) => {
+                    setDataFocus('')
+                    setBoard('canvas')
+                    setTarget(u.tree)
+                    setSelected(u.id)
+                    setTab('tree')
+                  }}
                   onChange={(next, key) => ed.change((d) => ({ ...d, data: next }), key)}
                   onBind={(where, key) =>
                     ed.change(
@@ -1863,6 +1897,11 @@ function Designer({ id }: { id: string }) {
                   anim={curAnim}
                   animTime={animTime}
                   onKey={pinKey}
+                  data={doc.data}
+                  onOpenData={(setId) => {
+                    setDataFocus(setId)
+                    setBoard('data')
+                  }}
                   onChange={(w, key) => editTree((r) => mapWidget(r, w.id, () => w), key)}
                 />
               ) : tab === 'images' && selImage ? (

@@ -17,7 +17,7 @@ import {
 import { WebNode } from './web-render'
 import type { Device } from '@shared/web'
 import { animKey } from '@shared/anim'
-import { dataRows, withRow, type DataRow, type DesignData } from '@shared/design-data'
+import { dataRows, scopeFor, withRow, type DataRow, type DesignData } from '@shared/design-data'
 
 /**
  * 用 HTML 近似 UMG 的布局，在设计器里预览。视觉都来自图片（画刷），HTML 只负责摆位置：
@@ -392,8 +392,11 @@ export function UmgNode({
   parent?: Widget
   ctx: RenderCtx
 }) {
+  // 能读到的字段由近到远：条目行 → 外层容器绑的单条 → 全局单条（见 design-data.ts 的 scopeFor）
+  const row = scopeFor(ctx.data, w, ctx.row)
+  if (row !== ctx.row) ctx = { ...ctx, row }
   // 套用当前数据行：状态覆盖和字段绑定只在渲染时生效，不改设计树
-  const ww = withRow(w, ctx.row)
+  const ww = withRow(w, row)
   // 网页 UI 的控件（以及放在 Frame 里的子控件引用）按网页的规则画
   if (isWebType(ww.Type) || slotType === 'FlexSlot') return <WebNode w={ww} parent={parent} ctx={ctx} />
   if (ww.Properties?.Visibility === 'Collapsed') return null
@@ -541,7 +544,7 @@ function UmgBody({
                     height: fy ? '100%' : comp.DesignSize.Y,
                   }}
                 >
-                  <UmgNode w={comp.Root} ctx={dataList ? { ...sub, row: dataList[i] } : sub} />
+                  <UmgNode w={comp.Root} ctx={dataList ? { ...sub, row: { ...ctx.row, ...dataList[i] } } : sub} />
                 </div>
               </div>
             )
@@ -904,7 +907,7 @@ function UmgBody({
           // 写 100% 会被压成 0，改成拉伸 + 看不见的占位块给出条目的设计尺寸（和 UserWidget 撑满时同一个办法）
           const stretchW = !tile && vertical && w.Type === 'ListView'
           const stretchH = !tile && !vertical && w.Type === 'ListView'
-          const node = <UmgNode w={comp.Root} ctx={rows ? { ...sub, row: rows[i] } : sub} />
+          const node = <UmgNode w={comp.Root} ctx={rows ? { ...sub, row: { ...ctx.row, ...rows[i] } } : sub} />
           return (
             <div
               key={i}

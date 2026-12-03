@@ -44,6 +44,8 @@ import {
   setPath,
 } from './fields'
 import { WIDGET_ICON } from './WidgetMenu'
+import { DataBindSection } from './DataBindSection'
+import type { DesignData } from '@shared/design-data'
 
 type Kind =
   | 'num'
@@ -516,7 +518,13 @@ export function Details({
   animTime = 0,
   onKey,
   device = 'desktop',
+  data,
+  onOpenData,
 }: {
+  /** 运行时假数据：「数据」分组按它列字段 */
+  data?: DesignData
+  /** 「数据」分组里点「到数据页改值」：切到数据页打开这个集合 */
+  onOpenData?: (setId: string) => void
   /** 网页 UI 正在按哪个宽度预览：平板、手机时外观的改动只写进这个宽度的断点 */
   device?: Device
   widget: Widget
@@ -988,6 +996,9 @@ export function Details({
           {HOVER[widget.Type]!.map((s) => field(s, (p) => getPath(widget.Properties, p), setProp))}
         </Section>
       )}
+      <Section title={t('数据')}>
+        <DataBindSection widget={widget} data={data} onChange={onChange} onOpenData={onOpenData} />
+      </Section>
       <Section title={t('通用')}>
         {/* 网页控件只有可见性和透明度；变换、提示文字这些是 UMG 的 */}
         {/* 平板、手机上也能单独隐藏（Visibility 选 Collapsed） */}

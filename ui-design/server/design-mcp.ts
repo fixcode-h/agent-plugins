@@ -16,7 +16,8 @@ import {
   type Design,
 } from '../shared/design.ts'
 import { applyOp, imageUseOps, type OpsState } from '../shared/design-ops.ts'
-import { DATA_TYPES, dataIssues, normalizeData, type DesignData } from '../shared/design-data.ts'
+import { DATA_TYPES, DataPreset, dataIssues, normalizeData, type DesignData } from '../shared/design-data.ts'
+import { bindBrief } from '../shared/data/binding.ts'
 import { ANIM_PROPS, ANIM_TRIGGERS, EASES, animationsBrief, presetCatalogText } from '../shared/anim.ts'
 import { compactTree, walk, type Widget } from '../shared/umg.ts'
 import { rectLine } from '../shared/umg-layout.ts'
@@ -343,7 +344,12 @@ const BASE_TOOLS = [
       '列表控件（UniformGridPanel / ListView / TileView / DynamicEntryBox）在 Properties 里写 DataSet="<集合 name>"，格子数按 rows 的数量渲染。' +
       '条目子控件里的控件写 DataField="<字段 key>" 显示这一行的值：TextBlock 换成文字，Image 换图（值写 "img:<图片 id>"，空字符串表示这个格子没有物品，控件隐藏），ProgressBar 换成百分比，CheckBox 换成勾选。' +
       '同一个控件在不同数据下要换样子时写 States：[{ "Name":"Selected", "When":{"Field":"selected","Equals":true}, "Properties":{…} }]，匹配到哪条就把 Properties 深合并到控件上（按顺序取第一条，不写 When 是默认状态）。状态图仍然用设计里的图片（"img:<id>"）。' +
-      '按 name 替换已有的同名集合，其他集合保留。',
+      'kind 写 "record" 是单条数据（只用第一行）：标题、金币、等级、头像、血量这种单个控件的值放这里，任何控件都能读，不用绑在列表上；某个容器的 DataSet 写单条的 name 时，这个容器里优先读它（条目行 → 外层容器绑的单条 → 其他单条）。' +
+      '控件要让多个属性跟着数据变时写 Properties.Bind = { "<属性>": "<字段 key>" }，例如按钮 {"WidgetStyle.Normal":"btnImg","IsEnabled":"canBuy"}、Border {"Background":"rarityFrame"}、TextBlock {"Text":"title","ColorAndOpacity":"rarityColor"}；图片字段的值写 "img:<id>"，空字符串表示隐藏。各控件能绑的属性（类型）：' +
+      bindBrief() +
+      '；所有 UMG 控件还能绑 Visibility(boolean)、RenderOpacity(number)。' +
+      'presets 是几组运行状态（满背包 / 空背包 / 选中某格 / 金币不足）：{ name, rows: { "<集合 name>": [行…] } }，只写要换掉的集合；active 写预设 name 让画板和截图按它画，空字符串回到默认数据。' +
+      '按 name 替换已有的同名集合和预设，其他保留。',
     inputSchema: obj(
       {
         sets: {
@@ -367,12 +373,24 @@ const BASE_TOOLS = [
                 ),
               },
               rows: { type: 'array', items: { type: 'object' }, description: '每项是 { 字段 key: 值 }' },
+              kind: { type: 'string', enum: ['list', 'record'], description: 'list 表（默认），record 单条' },
             },
             ['name', 'fields'],
           ),
         },
+        presets: {
+          type: 'array',
+          items: obj(
+            {
+              name: { type: 'string' },
+              rows: { type: 'object', description: '{ "<集合 name>": [行…] }' },
+            },
+            ['name', 'rows'],
+          ),
+        },
+        active: { type: 'string', description: '画板用哪个预设（name），空字符串是默认数据' },
       },
-      ['sets'],
+      [],
     ),
   },
   {
@@ -1026,7 +1044,9 @@ async function callTool(s: Session, raw: string, args: any) {
     }
     case 'set_data': {
       const list = Array.isArray(a.sets) ? a.sets : a.name ? [a] : []
-      if (!list.length) return text('sets 要写数据集合的数组，每项有 name、fields、rows', true)
+      const presetIn = Array.isArray(a.presets) ? a.presets : []
+      if (!list.length && !presetIn.length && typeof a.active !== 'string')
+        return text('sets 要写数据集合的数组，每项有 name、fields、rows；或者写 presets / active', true)
       // 整批校验：有一项不合法就都不改，但要逐条说清楚是哪个集合、哪一行、哪个字段
       const issues = dataIssues({ sets: list })
       if (issues.length)
@@ -1036,16 +1056,35 @@ async function callTool(s: Session, raw: string, args: any) {
           true,
         )
       const norm = normalizeData({ sets: list })
-      const existing = (s.data ?? s.design.data)?.sets ?? []
+      const cur = s.data ?? s.design.data
+      const existing = cur?.sets ?? []
       const sets = [...existing.filter((x) => !norm.sets.some((n) => n.name === x.name || n.id === x.id)), ...norm.sets]
+      const presetP = z
+        .array(DataPreset)
+        .safeParse(presetIn.map((p: any) => ({ ...p, id: String(p?.id || p?.name || '') })))
+      if (!presetP.success) return text(`presets 格式不对：${z.prettifyError(presetP.error)}`, true)
+      const presets = [
+        ...(cur?.presets ?? []).filter((x) => !presetP.data.some((n) => n.name === x.name || n.id === x.id)),
+        ...presetP.data,
+      ]
+      const want = typeof a.active === 'string' ? a.active : (cur?.active ?? '')
+      const active = presets.find((p) => p.id === want || p.name === want)?.id ?? ''
+      if (want && !active) return text(`没有叫 ${want} 的预设：先在 presets 里定义它`, true)
       s.history.push(snapshot(s))
-      s.data = { sets }
+      s.data = { sets, ...(presets.length ? { presets } : {}), ...(active ? { active } : {}) }
       s.applied++
       s.onChange(s)
       return text(
-        `已定义 ${norm.sets.length} 个数据集合：${norm.sets.map((x) => `${x.name}（${x.rows.length} 行）`).join('、')}。` +
-          `每个列表控件在自己的 Properties.DataSet 里写要用的集合 name，不同控件可以绑不同集合；` +
-          `条目子控件里的控件写 DataField="<字段 key>"。`,
+        [
+          norm.sets.length
+            ? `已定义 ${norm.sets.length} 个数据集合：${norm.sets.map((x) => `${x.name}（${x.kind === 'record' ? '单条' : `${x.rows.length} 行`}）`).join('、')}。`
+            : '',
+          presetP.data.length ? `已定义预设：${presetP.data.map((p) => p.name).join('、')}。` : '',
+          active ? `画板现在按预设 ${presets.find((p) => p.id === active)!.name} 画。` : '画板按默认数据画。',
+          '列表控件写 Properties.DataSet="<表 name>"；条目里的控件写 DataField，或者用 Bind 绑多个属性；单条数据任何控件都能直接读。',
+        ]
+          .filter(Boolean)
+          .join(''),
       )
     }
     case 'set_design': {
