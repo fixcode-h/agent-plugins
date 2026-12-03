@@ -5,7 +5,7 @@ import { op, ppost } from '../api.ts'
 import { h, t } from '../host.ts'
 import { mergeJobEvent } from '../sections/uekit/gt-batch.ts'
 import { RunReport } from '../sections/uekit/gt-debug/RunReport.tsx'
-import { loadRunReport, type GtJob } from '../sections/uekit/gt-run/types.ts'
+import { loadJob, loadRunReport, type GtJob } from '../sections/uekit/gt-run/types.ts'
 import { useExtEvents } from '../sections/uekit/ListCol.tsx'
 import { Badge, type Tone } from '../ui.tsx'
 import { gametestRoute, runSub } from './link.ts'
@@ -53,7 +53,7 @@ export function GtToolCard({ args, output, running, failed, projectId }: ToolCar
     if (!project || !res.runId) return
     let off = false
     const runId = res.runId
-    op<GtJob>(project, 'gt.job', { steps: LIVE_STEPS })
+    loadJob(project, LIVE_STEPS)
       .then(async (j) => {
         if (off) return
         if (j.runId === runId) return setJob(j)
@@ -141,7 +141,13 @@ export function GtToolCard({ args, output, running, failed, projectId }: ToolCar
           {superseded && <span className="ue:shrink-0 ue:text-subtle">{t('后面又跑过')}</span>}
           {total !== undefined && (live || job || tally) && (
             <span className="ue:shrink-0 ue:text-subtle">
-              {progress ?? (live ? t('第 {n}/{m} 步', { n: done, m: total }) : t('{n} 步', { n: done || total }))}
+              {progress ??
+                (live
+                  ? // 没有分段进度时 done 是记录条数：循环、子脚本、重试的记录会超过计划步数，超了就不写分母（不出现「第 107/51 步」）
+                    done > total
+                    ? t('第 {n} 步', { n: done })
+                    : t('第 {n}/{m} 步', { n: done, m: total })
+                  : t('{n} 步', { n: done || total }))}
               {/* 游戏被停时那一步是被打断的、不是失败，不报「失败 N 步」 */}
               {phase !== 'aborted' && !!failedSteps && ` · ${t('失败 {n} 步', { n: failedSteps })}`}
               {!live && tally?.ms !== undefined && ` · ${t('用时 {d}', { d: durText(tally.ms) })}`}
