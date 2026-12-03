@@ -53,7 +53,8 @@ test('covers 通配和 tags 猜：写了 covers 的排前面，场景根里的�
 
 const input = (over: Partial<HookInput>): HookInput => ({
   event: 'tool.after',
-  task: { id: 't1', title: '', parent: true },
+  // 默认是子对话：GameTest 在子对话里跑（父对话交给子对话，见下面单独的用例）
+  task: { id: 't1', title: '', parent: false },
   project: { id: 'p1', path: root },
   agent: { id: 'a', name: 'a' },
   cli: 'claude',
@@ -86,16 +87,16 @@ test('改到覆盖文件提示一次 → ue_lua 调业务函数拦一次 → 没
   assert.equal(coversBeforeEnd(end), undefined)
 })
 
-test('子任务：改到覆盖文件提醒照样 run（面板交给主对话跑），不拦收尾', async () => {
+test('父对话：改到覆盖文件提醒交给子对话跑，不拦收尾', async () => {
   const find = (_: HookInput, files: string[]) => findCovers(root, scen, files)
-  const child = { id: 'c1', title: '', parent: false }
+  const parent = { id: 'c1', title: '', parent: true }
   const edit = input({
-    task: child,
+    task: parent,
     tool: { kind: 'edit', name: 'Edit', input: { file_path: 'Content/Script/ClinkGlasses/A.lua' } },
   })
   const first = await coversAfterEdit(edit, find)
-  assert.match(first?.context ?? '', /子任务，不在自己这里跑 GameTest.*交给主对话跑/)
-  assert.equal(coversBeforeEnd(input({ task: child, event: 'turn.beforeEnd' })), undefined)
+  assert.match(first?.context ?? '', /你是父对话，不在这里跑 GameTest：交给子对话跑/)
+  assert.equal(coversBeforeEnd(input({ task: parent, event: 'turn.beforeEnd' })), undefined)
 })
 
 test('calledFns 认出调的函数名', () => {
