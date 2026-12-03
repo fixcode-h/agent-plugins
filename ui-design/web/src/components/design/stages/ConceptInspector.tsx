@@ -6,7 +6,8 @@ import type { Annotation, AnnotationKind, ConceptImage, ImageSource } from '@sha
 import type { PartsManifest } from '@shared/parts/schema'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
-import { Textarea } from '@/components/ui/input'
+import { Select, Textarea } from '@/components/ui/input'
+import { TEXT_LANGS, TEXT_LANG_NAMES } from '@shared/concept/text-lang'
 import { Segmented } from '@/components/ui/segmented'
 import { TabBar, TabItem } from '@/components/ui/tab-bar'
 import { SourceSelect } from '../DesignChat'
@@ -42,6 +43,8 @@ export function ConceptInspector({
   onSource,
   count,
   onCount,
+  textLang,
+  onTextLang,
   marks,
   onMarks,
   onSendMarks,
@@ -60,6 +63,9 @@ export function ConceptInspector({
   /** 每轮出几张 */
   count: number
   onCount: (n: number) => void
+  /** 图里文字的语言，空字符串是跟随面板界面语言 */
+  textLang: string
+  onTextLang: (v: string) => void
   /** 这张原画上的标注 */
   marks: Annotation[]
   onMarks: (list: Annotation[]) => void
@@ -120,6 +126,21 @@ export function ConceptInspector({
                 value={String(count)}
                 onChange={(v) => onCount(Number(v))}
                 options={['1', '2', '3', '4'].map((n) => ({ id: n, label: n }))}
+              />
+            </div>
+            <div className="ud:flex ud:items-center ud:gap-2">
+              <span className="ud:w-10 ud:shrink-0 ud:text-footnote ud:text-subtle">{t('文字')}</span>
+              <Select
+                aria-label={t('图里文字的语言')}
+                title={t('生成和修改原画时，图里的标题、按钮等文字用哪种语言')}
+                value={textLang}
+                onChange={(e) => onTextLang(e.target.value)}
+                options={[
+                  { value: '', label: t('跟随面板语言') },
+                  ...TEXT_LANGS.map((l) => ({ value: l, label: TEXT_LANG_NAMES[l] })),
+                ]}
+                // 和上面「来源」同一种轻量样式
+                className="ud:h-7 ud:w-auto ud:max-w-[200px] ud:min-w-16 ud:justify-start ud:rounded-md ud:border-transparent ud:bg-transparent ud:px-2 ud:text-footnote ud:text-muted ud:hover:bg-sel"
               />
             </div>
           </section>

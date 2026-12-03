@@ -1327,9 +1327,10 @@ function ChatMessage({
       <>
         <SystemNote
           text={msg.text}
-          error={msg.error}
+          // 收尾检查的问题（fixable）不是执行失败：旧消息存成了 error，显示时也按普通提示
+          error={msg.error && !msg.fixable}
           indent
-          conversation={msg.error ? conversationAround(msgs, msgs.indexOf(msg)) : ''}
+          conversation={msg.error && !msg.fixable ? conversationAround(msgs, msgs.indexOf(msg)) : ''}
           cwd={dir}
         />
         {/* 检查没通过：不再自动重跑一轮，由用户决定要不要让 AI 接着修（只在它还是最后一条时给按钮） */}

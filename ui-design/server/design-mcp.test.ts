@@ -11,6 +11,7 @@ const design = (): Design => ({
   title: 'T',
   designSize: { X: 1920, Y: 1080 },
   style: '',
+  textLang: '',
   root: emptyRoot('game'),
   components: [],
   images: [],

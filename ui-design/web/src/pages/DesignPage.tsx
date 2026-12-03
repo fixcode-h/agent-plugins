@@ -1704,6 +1704,8 @@ function Designer({ id }: { id: string }) {
             onSource={setSource}
             count={conceptN}
             onCount={setConceptN}
+            textLang={doc?.textLang ?? ''}
+            onTextLang={(v) => ed.change((d) => ({ ...d, textLang: v }), 'textLang')}
             marks={curConcept ? conceptMarksOf(curConcept.id) : []}
             onMarks={(list) => curConcept && setConceptMarks(curConcept.id, list)}
             onSendMarks={() => {

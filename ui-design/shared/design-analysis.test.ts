@@ -31,6 +31,7 @@ const design = (over: Partial<Design> = {}): Design => ({
   title: '背包',
   designSize: { X: 1920, Y: 1080 },
   style: '',
+  textLang: '',
   root: widget('CanvasPanel', 'Root', [widget('Image', 'PanelBg'), widget('TextBlock', 'Title', [], { Text: '' })]),
   components: [],
   images: [],
