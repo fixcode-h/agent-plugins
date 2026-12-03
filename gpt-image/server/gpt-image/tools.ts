@@ -43,6 +43,12 @@ const BRIEF = {
   text: str('图里要出现的文字（逐字照写）。不填则要求图中不出现任何文字和水印。'),
   count: num('同一需求一次要几张不同方案（1–4，默认 1）。ChatGPT 有时会少出，结果的 notes 里会注明。'),
   transparent_background: bool('要透明背景（图标、贴花、UI 元素）。保存后会核对 PNG 是不是真透明。'),
+  transparent_mode: {
+    type: 'string',
+    enum: ['native', 'green'],
+    description:
+      '透明背景怎么做（只在 transparent_background=true 时有效）：native 让 ChatGPT 直接出透明 PNG；green 让它画纯绿底，保存时自动抠成透明（边缘常常更干净，主体里不能有纯绿色）。不填按插件设置（默认 native）。',
+  },
   avoid: str('不要出现的东西，如「文字、水印、边框」。'),
   extra: str('其他技术约束：四周留边、可平铺、多视图一致等。'),
   reference_images: strs(
@@ -81,7 +87,7 @@ const GENERATE_SCHEMA = {
     items: {
       type: 'array',
       description:
-        '批量：一组内容不同的图（一套图标、多个道具），最多 12 项，单项失败不影响其余项。每项是字符串（只写画面）或对象 { prompt, details?, text?, purpose?, surface?, background?, name?, style?, aspect_ratio?, count?, avoid?, extra?, transparent_background?, reference_images?, output_path? }，项里的同名参数覆盖公共值。给了 items 就不填 prompt。',
+        '批量：一组内容不同的图（一套图标、多个道具），最多 12 项，单项失败不影响其余项。每项是字符串（只写画面）或对象 { prompt, details?, text?, purpose?, surface?, background?, name?, style?, aspect_ratio?, count?, avoid?, extra?, transparent_background?, transparent_mode?, reference_images?, output_path? }，项里的同名参数覆盖公共值。给了 items 就不填 prompt。',
       items: {
         anyOf: [
           { type: 'string' },

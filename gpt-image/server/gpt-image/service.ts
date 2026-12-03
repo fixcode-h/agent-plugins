@@ -3,6 +3,8 @@
  * 工具（tools.ts）和给别的插件用的提供方（provider.ts）都走这里，排队、并发、对话归属只有一份。
  */
 import path from 'node:path'
+import { decodePng, encodePng } from '../image.ts'
+import { chromaKey } from '../../shared/raster.ts'
 import type { ImageFile, ImageJob, ImageResult } from '../../shared/gpt-image/types.ts'
 import {
   buildPrompt,
@@ -34,6 +36,17 @@ export interface ServiceDeps {
   host: BridgeHost
   convs: ConvBook
   bundledVersion: () => string
+  /** 插件设置里透明背景的默认做法（调用时传了 transparent_mode 以调用为准） */
+  transparentMode?: () => 'native' | 'green'
+}
+
+/** 绿幕出的图抠成透明：不是 PNG、四角不是绿的原样留着（chromaKey 自己判断） */
+function keyGreen(images: WireImage[]): WireImage[] {
+  return images.map((img) => {
+    const dec = decodePng(Buffer.from(img.base64, 'base64'))
+    if (!dec) return img
+    return { ...img, mime: 'image/png', base64: encodePng(chromaKey(dec)).toString('base64') }
+  })
 }
 
 export interface GenerateArgs extends BriefArgs {
@@ -95,7 +108,10 @@ function metaOf(tool: string, prompt: string, a: Record<string, unknown>, r: any
 export function createService(d: ServiceDeps) {
   const report = (env: CallEnv) => (m: string, job: ImageJob) => env.onProgress?.(m, job)
 
-  async function generate(a: GenerateArgs, env: CallEnv): Promise<ImageResult & { images: WireImage[] }> {
+  async function generate(given: GenerateArgs, env: CallEnv): Promise<ImageResult & { images: WireImage[] }> {
+    const a: GenerateArgs = given.transparent_background
+      ? { ...given, transparent_mode: given.transparent_mode ?? d.transparentMode?.() ?? 'native' }
+      : given
     // 照参考图出图时 prompt 只写与参考图不同的地方，可以不填
     if (!String(a.prompt ?? '').trim() && (a.raw || referenceMode(a) !== 'match'))
       throw new BridgeError('prompt 不能为空：写画面描述（批量用 items；照参考图出图时传 reference_images）', 'bad-arg')
@@ -125,6 +141,7 @@ export function createService(d: ServiceDeps) {
       },
     )
     if (!r?.images?.length) throw new BridgeError('没有取到图片：ChatGPT 可能只回了文字，看页签里的回复')
+    if (a.transparent_background && a.transparent_mode === 'green') r.images = keyGreen(r.images)
     const conv = d.convs.remember(env.owner, r, a.name || String(a.prompt))
     const files = saveImages(r.images, {
       dir: env.outDir,

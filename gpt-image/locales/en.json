@@ -85,5 +85,9 @@
   "{n} 个技能已装到 {dir}，新开的 Claude Code 会话就能用": "{n} skills installed to {dir}; new Claude Code sessions can use them",
   "面板里的对话会自动带上这些技能，不用装。要在面板外直接用 Claude Code 时，装到 Claude Code 的技能目录：": "Panel conversations get these skills automatically. To use them with Claude Code outside the panel, install them to Claude Code's skills folder:",
   "插件包里没有这个技能": "This skill isn't in the plugin package",
-  "改图要给修改要求或至少一条局部意见": "Editing needs an instruction or at least one region note"
+  "改图要给修改要求或至少一条局部意见": "Editing needs an instruction or at least one region note",
+  "透明背景做法": "Transparent background",
+  "要透明背景时：直接让 ChatGPT 出透明 PNG；或者让它画纯绿底，保存时自动抠成透明（边缘常常更干净，主体里不能有纯绿色）。Agent 调用时可以单张指定": "For transparent backgrounds: ask ChatGPT for a transparent PNG directly, or have it paint a flat pure green backdrop that is keyed out when saving (edges are often cleaner; the subject must not contain pure green). Agents can override per image",
+  "直接透明": "Native transparency",
+  "绿幕抠图": "Green screen + key"
 }
