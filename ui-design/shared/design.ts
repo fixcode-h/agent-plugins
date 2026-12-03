@@ -22,8 +22,8 @@ import { DesignAnalysis } from './design-analysis.ts'
 import { DesignData, checkData, dataBrief, normalizeData } from './design-data.ts'
 import { RestoreState } from './restore/schema.ts'
 import { PartsManifest } from './parts/schema.ts'
-import { partsImagesSection, partsWhiteSection } from './parts/prompt.ts'
-import { PartRef } from './parts/schema.ts'
+import { partsImagesSection, partsPlanSection, partsWhiteSection } from './parts/prompt.ts'
+import { MAX_PART_SHEETS, MAX_PARTS_PER_SHEET, PartRef } from './parts/schema.ts'
 import {
   DESIGN_KINDS,
   PROMPT_CATEGORIES,
@@ -1038,7 +1038,7 @@ export interface ConceptContext {
   /** 用户在输入框选的这一轮出几张 */
   count?: number
   /** 五步流程：white 照部件图搭白模（搭好停下）；images 用户确认了白模，这一轮生图；built 生图出完了 */
-  parts?: { stage: 'white' | 'images' | 'built'; manifest: PartsManifest }
+  parts?: { stage: 'plan' | 'white' | 'images' | 'built'; manifest: PartsManifest }
 }
 
 function conceptSection(c: ConceptContext, d: Design) {
@@ -1047,6 +1047,7 @@ function conceptSection(c: ConceptContext, d: Design) {
     `- ${i.id}（第 ${i.round} 轮，${i.width}×${i.height}${i.base ? `，在 ${i.base} 上改的` : ''}）：${i.prompt.slice(0, 400)}${i.negative ? `\n  negative：${i.negative.slice(0, 200)}` : ''}`
   if (c.mode === 'template') {
     const tpl = c.state.images.find((i) => i.id === c.state.approved)!
+    if (c.parts?.stage === 'plan') return partsPlanSection(tpl, size, MAX_PARTS_PER_SHEET, MAX_PART_SHEETS)
     if (c.parts?.stage === 'white') return partsWhiteSection(c.parts.manifest, tpl, size)
     if (c.parts?.stage === 'images') return partsImagesSection(c.parts.manifest, tpl, size)
     return `## 已确认的效果图模板

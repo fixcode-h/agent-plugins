@@ -36,8 +36,32 @@ export type PartState = (typeof PART_STATES)[number]
 export const SHEET_CATEGORIES = ['background', 'parts'] as const
 export type SheetCategory = (typeof SHEET_CATEGORIES)[number]
 const ALL_SHEET_CATEGORIES = [...SHEET_CATEGORIES, 'large', 'medium', 'icon'] as const
-/** 零部件图最多几张：出图工具一直说还有时也到此为止 */
+/** 零部件图最多几张 */
 export const MAX_PART_SHEETS = 6
+/** 一张零部件图最多几件（用户 2026-12-03：一张别放太多） */
+export const MAX_PARTS_PER_SHEET = 8
+
+/**
+ * 部件清单（用户 2026-12-03：先把要出的部件一起列出来，再顶着生图的并发上限同时出）：
+ * 设计 AI 看原画列出所有部件、按类分成几张，面板照清单每张一个请求并发出图，背景图一起出。
+ * look 是英文描述，原样写进给图片模型的需求单
+ */
+export const PartsPlan = z.object({
+  sheets: z
+    .array(
+      z.object({
+        title: z.string().trim().max(40).default(''),
+        parts: z
+          .array(z.object({ name: z.string().trim().min(1).max(60), look: z.string().trim().max(400).default('') }))
+          .min(1)
+          .max(MAX_PARTS_PER_SHEET),
+      }),
+    )
+    .min(1)
+    .max(MAX_PART_SHEETS),
+  background: z.string().trim().max(600).default(''),
+})
+export type PartsPlan = z.infer<typeof PartsPlan>
 
 /** 面板按连通块算出的切块建议：编号从 1 开始，坐标是拆解图像素 */
 export const PartsBlock = Box.extend({

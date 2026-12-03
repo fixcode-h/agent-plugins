@@ -23,12 +23,14 @@ export function sheetLabel(s: PartsSheet, list: PartsSheet[]) {
 export function partsHint(parts: PartsManifest | undefined, busy: boolean) {
   const status = parts?.status
   if (busy)
-    return !parts || parts.source.sheets === 'live'
-      ? t('生图在出部件图（零部件图 + 背景图），出好后 AI 照它搭白模')
-      : status === 'confirmed'
-        ? t('正在生图：每个图片位照部件图那一块重画')
-        : t('AI 在照部件图搭白模，搭完会停下来等你看')
-  if (!parts) return t('确认模板后先出部件图：生图把原画拆成零部件图（透明底、不带字）和一张背景图')
+    return !parts
+      ? t('AI 在看原画列部件清单，列好后生图同时出几张零部件图和背景图')
+      : parts.source.sheets === 'live'
+        ? t('生图在同时出部件图（零部件图 + 背景图），出好后 AI 照它搭白模')
+        : status === 'confirmed'
+          ? t('正在生图：每个图片位照部件图那一块重画')
+          : t('AI 在照部件图搭白模，搭完会停下来等你看')
+  if (!parts) return t('确认模板后 AI 先列部件清单，生图再照清单同时出几张零部件图（透明底、不带字）和一张背景图')
   if (status === 'review') return t('白模搭好了：在画布上看看、直接改或在对话里说，没问题点「白模好了，开始生图」')
   if (status === 'confirmed') return t('白模已确认，下一轮生图')
   if (status === 'built') return t('生图出完了，之后在对话里接着改')

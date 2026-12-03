@@ -849,7 +849,8 @@ export function DesignChat(props: DesignChatProps) {
   }, [request?.id, taskId])
 
   const TaskView = uiDesignHost()?.ui.TaskView as
-    ComponentType<{ taskId: string; pane?: boolean; toolbarSlot?: HTMLElement | null }> | undefined
+    | ComponentType<{ taskId: string; pane?: boolean; toolbarSlot?: HTMLElement | null }>
+    | undefined
   if (error)
     return (
       <p className="ud:m-4 ud:rounded-lg ud:bg-danger/10 ud:px-3 ud:py-2 ud:text-footnote ud:text-danger">{error}</p>

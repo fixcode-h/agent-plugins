@@ -39,7 +39,7 @@ function sheet(): Img {
   return img
 }
 
-function setup(stage: 'white' | 'images', manifest?: PartsManifest) {
+function setup(stage: 'plan' | 'white' | 'images', manifest?: PartsManifest) {
   const dir = mkdtempSync(path.join(tmpdir(), 'parts-mcp-'))
   const write = (name: string, img: Img) => {
     writeFileSync(path.join(dir, name), encodePng(img))
@@ -117,6 +117,35 @@ function setup(stage: 'white' | 'images', manifest?: PartsManifest) {
   const names = async () => ((await post('tools/list', {})).result.tools as { name: string }[]).map((x) => x.name)
   return { call, names, parts, session: s.session, close: s.close }
 }
+
+test('列清单轮：parts_sheets 收 plan 记在会话上，格式不对说清楚；不能搭控件、不能出图', async () => {
+  const { call, close, parts } = setup('plan')
+  const bad = await call('parts_sheets', { plan: { sheets: [{ title: 'x', parts: [] }] } })
+  assert.ok(bad.error)
+  assert.match(bad.text, /清单格式不对/)
+  const tree = await call('add_widgets', { items: [{ parent: 'RootCanvas', widget: { Type: 'Image', Name: 'A' } }] })
+  assert.ok(tree.error)
+  assert.match(tree.text, /列部件清单这一轮/)
+  const plan = {
+    sheets: [
+      { title: '按钮', parts: [{ name: '主按钮', look: 'gold button; states: normal / hover' }] },
+      {
+        title: '格子',
+        parts: [
+          { name: '格子底框', look: 'dark slot' },
+          { name: '选中框', look: 'glow' },
+        ],
+      },
+    ],
+    background: 'blurred castle hall',
+  }
+  const ok = await call('parts_sheets', { plan })
+  assert.ok(!ok.error, ok.text)
+  assert.match(ok.text, /2 张零部件图、3 件/)
+  assert.equal(parts.plan?.sheets.length, 2)
+  assert.equal(parts.changed, true)
+  close()
+})
 
 test('白模轮：照常给搭界面的工具和 parts_sheets，不能出图；旧的拆件工具说清楚改用什么', async () => {
   const { call, names, close } = setup('white')

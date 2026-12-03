@@ -40,6 +40,7 @@ test('转圈的是这一轮真正在做的那一步', () => {
   assert.equal(r({ phase: 'design' }), 'concepts')
   assert.equal(r({ phase: 'concepts' }), 'concepts')
   assert.equal(r({ phase: 'parts', approved: true }), 'parts')
+  assert.equal(r({ phase: 'design', approved: true }), 'parts', '还没有部件图：AI 在列部件清单')
   assert.equal(r({ phase: 'design', approved: true, parts: 'sheets' }), 'ui')
   assert.equal(r({ phase: 'design', approved: true, parts: 'confirmed' }), 'images')
   assert.equal(r({ phase: 'images', approved: true, parts: 'confirmed' }), 'images')

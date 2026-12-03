@@ -3,7 +3,7 @@ import path from 'node:path'
 import type { ConceptImage, Design } from '../../shared/design.ts'
 import { t } from '../../shared/i18n.ts'
 import { keySheet, sheetBlocks } from '../../shared/parts/blocks.ts'
-import { PartsManifest, type PartRef, type PartsSheet } from '../../shared/parts/schema.ts'
+import { PartsManifest, type PartRef, type PartsPlan, type PartsSheet } from '../../shared/parts/schema.ts'
 import { cutFromSheet, unionBox } from '../../shared/parts/cut.ts'
 import type { RestoreThresholds } from '../../shared/restore/thresholds.ts'
 import { decodePng, encodePng, type Img } from '../image.ts'
@@ -17,12 +17,12 @@ import type { PartsSession } from './tools.ts'
  * 件表存在设计里（Design.parts），同时写一份 manifest.json 到设计目录 parts/<模板 id>/
  */
 
-export type PartsStage = 'white' | 'images' | 'built'
+export type PartsStage = 'plan' | 'white' | 'images' | 'built'
 
-/** 这张模板现在到五步流程的哪一步（还没有部件图也算 white：发消息前先出部件图） */
+/** 这张模板现在到五步流程的哪一步（还没有部件图：plan，这一轮 AI 先列部件清单，面板照清单并发出部件图） */
 export function partsStageOf(d: Design, concept: string): PartsStage {
   const p = d.parts
-  if (!p || p.concept !== concept) return 'white'
+  if (!p || p.concept !== concept) return 'plan'
   return p.status === 'confirmed' ? 'images' : p.status === 'built' ? 'built' : 'white'
 }
 
@@ -59,8 +59,10 @@ export async function ensureSheets(
     templateFile: string
     /** 生图方式能不能带参考图（能才出部件图） */
     canRefer: boolean
-    /** 生图方式记得住同一个对话（GPT 网页版）：零部件图由它决定出几张 */
-    conversational: boolean
+    /** 设计 AI 列的部件清单（没有就不出，比如生图方式带不了参考图） */
+    plan?: PartsPlan
+    /** 同时出几张 */
+    concurrency: number
     generate: (
       prompt: string,
       refs: string[],
@@ -82,11 +84,11 @@ export async function ensureSheets(
     designSize: d.designSize,
     source: { sheets: 'none', at: deps.now() },
   })
-  if (!o.canRefer) {
+  if (!o.canRefer || !o.plan) {
     m.warnings.push(t('现在的生图方式带不了参考图，没有出部件图：白模和生图都照原画做'))
   } else {
     let conversation: string | undefined
-    o.progress.want = 2
+    o.progress.want = o.plan.sheets.length + 1
     const src = sheetSource('generated')!
     const sheets = await src.sheets({
       template: o.templateFile,
@@ -97,7 +99,8 @@ export async function ensureSheets(
       onItem: o.onItem,
       onSheet: o.onSheet,
       store: (buf) => deps.storeImage(d, buf),
-      conversational: o.conversational,
+      plan: o.plan,
+      concurrency: o.concurrency,
       onProgress: (text) => {
         o.progress.got++
         o.progress.text = text
@@ -132,12 +135,20 @@ export async function ensureSheets(
 export function partsSession(
   deps: PartsDeps,
   d: Design,
-  stage: 'white' | 'images' | 'built',
-  o: { templateFile: string; dir: string; thresholds: RestoreThresholds },
+  stage: PartsStage,
+  o: { templateFile: string; dir: string; thresholds: RestoreThresholds; tpl: ConceptImage },
 ): PartsSession {
   return {
     stage,
-    manifest: PartsManifest.parse(structuredClone(d.parts)),
+    // 列清单轮还没有件表：先给一张空的，清单记在会话上（plan），这一轮结束面板照它出部件图
+    manifest:
+      d.parts?.concept === o.tpl.id
+        ? PartsManifest.parse(structuredClone(d.parts))
+        : PartsManifest.parse({
+            concept: o.tpl.id,
+            art: { width: o.tpl.width || d.designSize.X, height: o.tpl.height || d.designSize.Y },
+            designSize: d.designSize,
+          }),
     conceptPath: o.templateFile,
     read: (file) => readImg(deps, d.id, file),
     store: (img: Img) => deps.storeImage(d, encodePng(img)),
@@ -151,7 +162,8 @@ export function partsSession(
 
 /** 这一轮结束：白模轮改了控件树就记成「白模搭好了，等用户确认」；改了件表的存回设计 */
 export function finishParts(d: Design, p: PartsSession | undefined, treeChanged: boolean) {
-  if (!p) return false
+  // 列清单轮的件表是空的占位：清单由 endTurn 交给出部件图，出好才存件表
+  if (!p || p.stage === 'plan') return false
   const m = p.manifest
   if (p.stage === 'white' && treeChanged && m.status !== 'review') {
     m.status = 'review'

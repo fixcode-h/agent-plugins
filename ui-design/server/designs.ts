@@ -113,7 +113,7 @@ import { clipTranscript, saveTextUpload } from './uploads.ts'
 import { withAttachments } from '../shared/task.ts'
 import { buildDesignAnalysisPrompt } from '../shared/design-analysis.ts'
 import { imageSize } from './zip.ts'
-import { PartsManifest } from '../shared/parts/schema.ts'
+import { PartsManifest, type PartsPlan } from '../shared/parts/schema.ts'
 import { designPusher } from './design-push.ts'
 import { ImageProcessInput } from '../shared/image-tools/schema.ts'
 import { processDesignImage } from './image-tools/design-image.ts'
@@ -332,7 +332,7 @@ export function designsApi(deps: {
    * 白模轮开始前：这张模板还没有部件图就先出（零部件图若干张 + 背景图，同一个出图对话里一张张出），算好每块的框。
    * 出图进度和出原画一样显示在对话里；某一张失败不卡流程，那一类让设计 AI 从原画抠
    */
-  async function prepareSheets(d: Design, tpl: ConceptImage, source: ImageSource, job: Job) {
+  async function prepareSheets(d: Design, tpl: ConceptImage, source: ImageSource, job: Job, plan: PartsPlan) {
     const cur = cache.get(d.id)!
     if (cur.parts?.concept === tpl.id) return
     const progress = { want: 0, got: 0, text: undefined as string | undefined }
@@ -354,7 +354,8 @@ export function designsApi(deps: {
       await ensureSheets(partsDeps, cur, tpl, {
         templateFile: conceptFile(cur, tpl.id)!,
         canRefer: refersImages(source),
-        conversational: isWebSource(source),
+        plan,
+        concurrency: await imageConcurrency(source),
         onItem: (id, name, patch) => {
           let it = items.find((x) => x.id === id)
           if (!it) {
@@ -804,6 +805,12 @@ export function designsApi(deps: {
     return []
   }
 
+  /** 这个生图方式同时能出几张：设置里的并发数；只能一张张来的提供方、本机 ComfyUI（一块显卡排队画，一次交一张进度看得清）是 1 */
+  async function imageConcurrency(source: ImageSource) {
+    if ((isWebSource(source) && !webParallel(source)) || source.kind === 'local') return 1
+    return Math.max(1, (await getSettings()).imageGen.concurrency)
+  }
+
   async function generateImages(
     d: Design,
     ids: string[],
@@ -823,10 +830,7 @@ export function designsApi(deps: {
     job.images = items
     const style = await projectStyle(d)
     // 每张图单独一个会话（CLI 进程或浏览器里的新对话），同时跑的个数在设置里调；旧版扩展只能一张张来
-    const settings = await getSettings()
-    // 本机只有一块显卡，ComfyUI 也是排队一张张画：一次交一张，进度看得清楚
-    const width =
-      (isWebSource(source) && !webParallel(source)) || source.kind === 'local' ? 1 : settings.imageGen.concurrency
+    const width = await imageConcurrency(source)
     // 失败的图：图片 id → 原因；点了重试、重新生成成功的从这里去掉
     const failed = new Map<string, string>()
     await preparePartCrops(d, list, source, job)
@@ -1098,22 +1102,23 @@ export function designsApi(deps: {
       const extra = extrasText(d, input)
       return extra ? { text: input.text ? `${input.text}\n\n${extra}` : extra } : {}
     }
-    // 模板确认后：这张模板还没有部件图就先出（进度在运行区），出好再把这句话发出去（AI 照部件图搭白模）。
-    // 出部件图要好几分钟，不能放在 tools(run) 里等（面板只等几秒）
+    // 模板确认后还没有部件图：这一轮 AI 先列部件清单（parts_sheets plan），这一轮结束面板照清单并发出部件图，
+    // 出好再自动让 AI 搭白模（用户 2026-12-03）。生图方式带不了参考图的直接记一句、跳过部件图
     const tpl = conceptOf(d).approved ? conceptOf(d).images.find((i) => i.id === conceptOf(d).approved) : undefined
     if (input.mode !== 'analyze' && tpl && d.parts?.concept !== tpl.id) {
       if (input.source.kind === 'none') throw new Error(t('出部件图要先在对话框下面选生成图片的方式'))
-      turnInputs.set(d.id, input)
-      await deps.tasks!.note(taskId, {
-        text: t('先出这张模板的部件图，出好后接着把你这句话交给 AI 搭白模'),
-        error: false,
-      })
-      startJob(d, async (job) => {
-        await prepareSheets(d, tpl, input.source, job)
-        const r = await deps.tasks!.send(taskId, withAttachments(input.text || t('照部件图搭白模'), input.attachments))
-        if (!r.ok) throw new Error(t('部件图出好了，但你那句话没发出去：{error}。请重新发送', { error: r.info }))
-      })
-      return { handled: true }
+      if (!refersImages(input.source)) {
+        const cur = cache.get(d.id)!
+        await ensureSheets(partsDeps, cur, tpl, {
+          templateFile: conceptFile(cur, tpl.id)!,
+          canRefer: false,
+          concurrency: 1,
+          generate: async () => Buffer.alloc(0),
+          progress: { want: 0, got: 0 },
+          signal: new AbortController().signal,
+        })
+        await save(cur)
+      }
     }
     turnInputs.set(d.id, input)
     return {}
@@ -1214,9 +1219,10 @@ export function designsApi(deps: {
       )
     ).filter(Boolean)
     const partsSess =
-      mode === 'template' && partsStage && d.parts?.concept === approved?.id
+      mode === 'template' && partsStage && approved && (partsStage === 'plan' || d.parts?.concept === approved.id)
         ? partsSession(partsDeps, d, partsStage, {
-            templateFile: conceptFile(d, approved!.id)!,
+            tpl: approved,
+            templateFile: conceptFile(d, approved.id)!,
             dir: path.join(cwd, 'parts'),
             thresholds: settings.designRestore,
           })
@@ -1436,6 +1442,17 @@ export function designsApi(deps: {
         job.status = 'done'
         return
       }
+      // 列清单轮：照 AI 列的清单并发出部件图，出好自动让它搭白模（用户 2026-12-03）
+      if (o.partsSess?.stage === 'plan') {
+        const plan = o.partsSess.plan
+        if (!plan) {
+          await note(t('AI 这一轮没有列出部件清单，部件图还没出：让它「先列部件清单」再试一次'))
+          job.status = 'done'
+          return
+        }
+        await sheetsFromPlan(d, plan, input, job)
+        return
+      }
       // 原画、切图：不经 AI 的活，作为对话的作业接着做
       // 这一轮开始时已经确认了模板：AI 顺手出的原画不能把模板作废
       const hadTemplate = o.hadTemplate
@@ -1465,6 +1482,29 @@ export function designsApi(deps: {
     } catch (e) {
       await failJob(d, job, e)
     }
+  }
+
+  /** 照清单出部件图（这一轮的作业接着跑，进度在对话里按张列），出好让 AI 照部件图搭白模 */
+  async function sheetsFromPlan(d: Design, plan: PartsPlan, input: DesignTurnInput, job: Job) {
+    const cur = cache.get(d.id)!
+    const tpl = conceptOf(cur).images.find((i) => i.id === conceptOf(cur).approved)
+    if (!tpl) {
+      job.status = 'done'
+      return
+    }
+    watchBusy(d, job)
+    await prepareSheets(cur, tpl, input.source, job, plan)
+    if (job.abort.signal.aborted) return
+    job.status = 'done'
+    const taskId = cur.taskId
+    if (!taskId || !deps.tasks) return
+    // 发给 Agent 的话不翻译
+    const r = await deps.tasks.send(taskId, '部件图出好了，照部件图和原画搭白模。')
+    if (!r.ok)
+      systemNote(
+        d.id,
+        t('部件图出好了，但没能让 AI 接着搭白模：{error}。在对话里说「照部件图搭白模」就行', { error: r.info }),
+      )
   }
 
   /**

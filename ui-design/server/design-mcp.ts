@@ -863,6 +863,11 @@ async function callToolInner(s: Session, raw: string, args: any) {
       true,
     )
   // 白模轮：用户确认白模之前不出图（白模可能要调整，图片花钱）
+  if (s.parts?.stage === 'plan' && (MUTATING.has(name) || name === 'generate_concepts'))
+    return text(
+      '现在是列部件清单这一轮：只看原画、调 parts_sheets 写 plan，不搭控件、不出图。清单交上去后面板出部件图，出好会自动让你搭白模。',
+      true,
+    )
   if (s.parts?.stage === 'white' && (name === 'add_images' || name === 'generate_concepts'))
     return text(
       '现在是白模这一轮：搭正式布局（控件、文字样式和颜色），图片位先不挂图、不出图、不出原画。搭完截一次全图、回复两三句就停下，等用户确认白模后下一轮再生图。',
@@ -870,7 +875,7 @@ async function callToolInner(s: Session, raw: string, args: any) {
     )
   if (PARTS_TOOL_NAMES.has(name) || RETIRED_PARTS_TOOLS[name]) {
     if (!s.parts) return text(RETIRED_PARTS_TOOLS[name] ?? '现在没有部件图：确认模板以后面板才出部件图', true)
-    const r = await callPartsTool(s.parts, name)
+    const r = await callPartsTool(s.parts, name, a)
     return text(r.text, !!r.isError)
   }
   if (s.conceptOnly && MUTATING.has(name))

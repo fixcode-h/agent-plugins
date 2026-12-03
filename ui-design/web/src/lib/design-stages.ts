@@ -42,6 +42,8 @@ export function runningStage(o: {
   if (o.phase === 'concepts') return 'concepts'
   if (o.phase === 'parts') return 'parts'
   if (o.phase === 'images') return 'images'
+  // 确认了模板还没有部件图：这一轮 AI 在列部件清单，算部件图这一步
+  if (o.approved && !o.parts) return 'parts'
   // 确认了模板：白模确认后这一轮在列切图（生图），之前是在搭白模
   if (o.approved) return o.parts === 'confirmed' ? 'images' : 'ui'
   // 没有模板也没搭界面：这一轮是在出原画
