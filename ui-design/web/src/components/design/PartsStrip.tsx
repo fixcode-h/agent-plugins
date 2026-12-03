@@ -75,6 +75,7 @@ export function PartsStrip({
   active,
   onActive,
   onAction,
+  thumbs = true,
 }: {
   parts?: PartsManifest
   /** AI 正在跑（出拆解图、切件或拼界面） */
@@ -83,6 +84,8 @@ export function PartsStrip({
   active: string
   onActive: (id: string) => void
   onAction: (a: PartsAction) => void
+  /** 下面列缩略图；原画面板右侧有拆件列表时不列，只留说明和按钮 */
+  thumbs?: boolean
 }) {
   const [onlyLook, setOnlyLook] = useState(false)
   const list = [...(parts?.elements ?? [])].sort((a, b) => Number(partNeedsLook(b)) - Number(partNeedsLook(a)))
@@ -137,13 +140,13 @@ export function PartsStrip({
             {t('重出拆解图')}
           </Button>
         )}
-        {look > 0 && (
+        {thumbs && look > 0 && (
           <Button size="sm" variant="on-canvas" aria-pressed={onlyLook} onClick={() => setOnlyLook((x) => !x)}>
             {onlyLook ? t('显示全部') : t('只看要看的（{n}）', { n: look })}
           </Button>
         )}
       </div>
-      {shown.length > 0 && (
+      {thumbs && shown.length > 0 && (
         <div className="ud:flex ud:gap-1.5 ud:overflow-x-auto ud:pb-1">
           {shown.map((e) => {
             const file = e.states.normal

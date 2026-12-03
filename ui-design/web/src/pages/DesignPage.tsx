@@ -106,7 +106,9 @@ import { StageSteps } from '@/components/design/StageSteps'
 import { ComponentsPanel } from '@/components/design/ComponentsPanel'
 import { VersionCompare, VersionsButton } from '@/components/design/Versions'
 import { DEVICE_WIDTH, webExport, webReactExport, type Device } from '@shared/web'
-import { DesignChat, parseSource, sourceKey } from '@/components/design/DesignChat'
+import { DesignChat, parseSource, sourceKey, type DesignRequest } from '@/components/design/DesignChat'
+import { ConceptInspector } from '@/components/design/stages/ConceptInspector'
+import { stageView } from '@/components/design/stages/registry'
 import { ConceptBoard } from '@/components/design/ConceptBoard'
 import type { PartsAction } from '@/components/design/PartsStrip'
 import type { CompareMode } from '@/components/design/CompareOverlay'
@@ -223,9 +225,21 @@ function Designer({ id }: { id: string }) {
     return () => ro.disconnect()
   }, [boardSwitch])
   /** 只重绘原画上蒙版涂过的区域（对话侧勾选）：原画面板的发送按钮也要按它换文案 */
+  // 一次出几张原画：每个设计各自记住；第一次打开沿用「每张几版」（原画面板和对话框的原画按钮都改它）
+  const [conceptN, setConceptN] = useScopedSetting<number>(
+    'design-concept-count',
+    id,
+    (raw) => Math.max(1, Math.min(4, Number(raw) || 3)),
+    String,
+    () => count,
+  )
   const [inpaint, setInpaint] = useState(false)
-  /** 替用户发的一条：id 变了就发一次。带 text 是固定发这句话（确认模板后开始搭界面）；`kind: 'send'` 是「发送标注给 AI」，按输入框发送 */
-  const [request, setRequest] = useState<{ id: string; text?: string; kind?: 'send' }>()
+  // 选中的件：模板上的框和右侧拆件列表一起高亮
+  const [activePart, setActivePart] = useState('')
+  // 原画阶段的右侧面板单独记宽度：和控件树检查器要的宽度不一样
+  const conceptPane = usePaneWidth('design-concept', 300, 240, 560)
+  /** 替用户发的一条：id 变了就发一次。带 text 是固定发这句话（确认模板后开始搭界面）；`kind: 'send'` 是原画面板的「按标注改这张」，`kind: 'more'` 是「再出几张」，按输入框发送 */
+  const [request, setRequest] = useState<DesignRequest>()
   /** 动画面板（时间轴）开着没有，以及它让画布停在哪一刻 */
   const [animOpen, setAnimOpenState] = useState(() => {
     try {
@@ -349,6 +363,16 @@ function Designer({ id }: { id: string }) {
   }, [conceptCount, conceptsRunning])
   // 确认了模板：件确认了（开始拼界面）才切回界面；还在拆件、等用户看件时留在原画面板上，件画在模板图上
   const parts = server?.parts
+  // 这一阶段要哪些区域（阶段视图注册表）：原画阶段只有原画和右侧原画面板，没有动画、控件树
+  const stage = stageView(view === 'concept' && !(conceptCount > 0 || conceptsRunning) ? 'ui' : view)
+  const curConcept = concept.images.find((i) => i.id === concept.selected) ?? concept.images.at(-1)
+  const conceptMarksOf = (cid: string) => (doc?.annotations ?? []).filter((a) => a.target === `concept:${cid}`)
+  const setConceptMarks = (cid: string, list: Annotation[]) =>
+    ed.change(
+      (d) => ({ ...d, annotations: [...d.annotations.filter((a) => a.target !== `concept:${cid}`), ...list] }),
+      `ann:concept:${cid}`,
+    )
+  const sidePane = stage.inspector === 'concept' ? conceptPane : treePane
   const partsDone =
     !!concept.approved &&
     parts?.concept === concept.approved &&
@@ -1127,6 +1151,9 @@ function Designer({ id }: { id: string }) {
             inpaint={inpaint}
             onInpaint={setInpaint}
             conceptDefault={server.kind === 'game' && !doc.root.Children?.length && !server.messages.length}
+            hasConcepts={conceptCount > 0}
+            conceptCount={conceptN}
+            onConceptCount={setConceptN}
           />
         </aside>
       )}
@@ -1438,25 +1465,19 @@ function Designer({ id }: { id: string }) {
                 concept={concept}
                 url={conceptUrl}
                 marks={doc.annotations.filter((a) => a.target.startsWith('concept:'))}
-                onMarks={(cid, list) =>
-                  ed.change(
-                    (d) => ({
-                      ...d,
-                      annotations: [...d.annotations.filter((a) => a.target !== `concept:${cid}`), ...list],
-                    }),
-                    `ann:concept:${cid}`,
-                  )
-                }
+                onMarks={setConceptMarks}
                 onSelect={(cid) => void conceptAction('select', cid)}
-                onSendMarks={() => {
-                  // 对话栏收起时 DesignChat 没挂载，request 没人消费：先打开对话栏再发，
-                  // 不然点了看着像没反应（标注不消失、不出新原画）
-                  setChatOpen(true)
-                  setRequest({ id: crypto.randomUUID(), kind: 'send' })
-                }}
-                inpaint={inpaint}
-                // 只有本机 ComfyUI 能真做局部重绘；别的生图方式勾了也是整张重画、全部标注都发
-                inpaintSupported={source.kind === 'local'}
+                onMore={
+                  curConcept
+                    ? () => {
+                        setChatOpen(true)
+                        setRequest({ id: crypto.randomUUID(), kind: 'more', text: curConcept.prompt || undefined })
+                      }
+                    : undefined
+                }
+                moreCount={conceptN}
+                activePart={activePart}
+                onActivePart={setActivePart}
                 onApprove={(cid) => void approve(cid)}
                 onRemove={(cid) => void conceptAction('remove', cid)}
                 onUpload={async (data) => {
@@ -1477,7 +1498,7 @@ function Designer({ id }: { id: string }) {
               ref={setBoardSwitch}
               className={cn(
                 'ud:absolute ud:top-3 ud:left-3 ud:z-50 ud:flex ud:items-center ud:gap-2',
-                view === 'restore' && 'ud:hidden',
+                !stage.boardSwitch && 'ud:hidden',
               )}
             >
               <Segmented
@@ -1628,7 +1649,7 @@ function Designer({ id }: { id: string }) {
               ) : null
             })()}
           </div>
-          {animOpen && (
+          {animOpen && stage.animation && (
             <AnimationPanel
               key={`${id}:${target}`}
               animations={doc.animations ?? []}
@@ -1664,189 +1685,222 @@ function Designer({ id }: { id: string }) {
 
       <aside
         aria-label={t('检查器')}
-        style={{ width: treePane.width }}
+        style={{ width: sidePane.width }}
         // 还原工作区自带右边的决策卡，检查器先收起来
         className={cn(
           'ud:panel ud:relative ud:flex ud:shrink-0 ud:flex-col ud:bg-card',
-          view === 'restore' && 'ud:hidden',
+          stage.inspector === 'none' && 'ud:hidden',
         )}
       >
-        <ResizeHandle pane={treePane} label={t('拖动调整控件树的宽度')} />
-        {/* 和对话页、右栏同一套页签条（照 Proma）：选中只画底部指示条 */}
-        <TabBar
-          label={t('检查器')}
-          className="ud:bg-card"
-          trailing={
-            tab === 'tree' && (
-              <Palette kind={server.kind} components={doc.components.map((c) => c.Name)} onAdd={addWidget} />
-            )
-          }
-        >
-          {(['tree', 'images', 'widgets'] as const).map((k) => (
-            <TabItem key={k} fill active={tab === k} onSelect={() => setTab(k)}>
-              {k === 'tree' ? t('控件树') : k === 'images' ? t('图片 {n}', { n: doc.images.length }) : t('控件')}
-            </TabItem>
-          ))}
-        </TabBar>
-        {tab === 'tree' && (doc.components.length > 0 || target) && (
-          <div className="ud:flex ud:shrink-0 ud:items-center ud:gap-1.5 ud:border-b ud:px-2 ud:py-1.5">
-            <Puzzle className="ud:h-3.5 ud:w-3.5 ud:shrink-0 ud:text-subtle" />
-            <Select
-              aria-label={t('正在编辑')}
-              value={target}
-              onChange={(e) => {
-                setTarget(e.target.value)
-                setSelected('')
-              }}
-              options={[
-                { value: '', label: t('主界面') },
-                ...doc.components.map((c) => ({ value: c.Name, label: c.Name, group: t('子控件') })),
-              ]}
-              className="ud:h-7 ud:rounded-md ud:px-2 ud:text-footnote"
-            />
-            {target && (
-              <Button
-                size="icon-sm"
-                variant="ghost"
-                aria-label={t('删除这个子控件')}
-                title={t('删除这个子控件')}
-                onClick={() => {
-                  ed.change((d) => ({ ...d, components: d.components.filter((c) => c.Name !== target) }))
-                  setTarget('')
-                }}
-              >
-                <Trash2 className="ud:h-3.5 ud:w-3.5" />
-              </Button>
+        <ResizeHandle
+          pane={sidePane}
+          label={stage.inspector === 'concept' ? t('拖动调整原画面板的宽度') : t('拖动调整控件树的宽度')}
+        />
+        {stage.inspector === 'concept' ? (
+          <ConceptInspector
+            cur={curConcept}
+            kind={server.kind === 'web' ? 'web' : 'game'}
+            source={source}
+            onSource={setSource}
+            count={conceptN}
+            onCount={setConceptN}
+            marks={curConcept ? conceptMarksOf(curConcept.id) : []}
+            onMarks={(list) => curConcept && setConceptMarks(curConcept.id, list)}
+            onSendMarks={() => {
+              // 对话栏收起时 DesignChat 没挂载，request 没人消费：先打开对话栏再发，
+              // 不然点了看着像没反应（标注不消失、不出新原画）
+              setChatOpen(true)
+              setRequest({ id: crypto.randomUUID(), kind: 'send' })
+            }}
+            busy={ed.running}
+            parts={
+              curConcept && concept.approved === curConcept.id && parts?.concept === curConcept.id ? parts : undefined
+            }
+            fileUrl={(file) => designFileUrl(id, file)}
+            activePart={activePart}
+            onActivePart={setActivePart}
+            onParts={(a) => void partsAction(a)}
+          />
+        ) : (
+          <>
+            {/* 和对话页、右栏同一套页签条（照 Proma）：选中只画底部指示条 */}
+            <TabBar
+              label={t('检查器')}
+              className="ud:bg-card"
+              trailing={
+                tab === 'tree' && (
+                  <Palette kind={server.kind} components={doc.components.map((c) => c.Name)} onAdd={addWidget} />
+                )
+              }
+            >
+              {(['tree', 'images', 'widgets'] as const).map((k) => (
+                <TabItem key={k} fill active={tab === k} onSelect={() => setTab(k)}>
+                  {k === 'tree' ? t('控件树') : k === 'images' ? t('图片 {n}', { n: doc.images.length }) : t('控件')}
+                </TabItem>
+              ))}
+            </TabBar>
+            {tab === 'tree' && (doc.components.length > 0 || target) && (
+              <div className="ud:flex ud:shrink-0 ud:items-center ud:gap-1.5 ud:border-b ud:px-2 ud:py-1.5">
+                <Puzzle className="ud:h-3.5 ud:w-3.5 ud:shrink-0 ud:text-subtle" />
+                <Select
+                  aria-label={t('正在编辑')}
+                  value={target}
+                  onChange={(e) => {
+                    setTarget(e.target.value)
+                    setSelected('')
+                  }}
+                  options={[
+                    { value: '', label: t('主界面') },
+                    ...doc.components.map((c) => ({ value: c.Name, label: c.Name, group: t('子控件') })),
+                  ]}
+                  className="ud:h-7 ud:rounded-md ud:px-2 ud:text-footnote"
+                />
+                {target && (
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label={t('删除这个子控件')}
+                    title={t('删除这个子控件')}
+                    onClick={() => {
+                      ed.change((d) => ({ ...d, components: d.components.filter((c) => c.Name !== target) }))
+                      setTarget('')
+                    }}
+                  >
+                    <Trash2 className="ud:h-3.5 ud:w-3.5" />
+                  </Button>
+                )}
+              </div>
             )}
-          </div>
-        )}
-        <div className="ud:min-h-[120px] ud:flex-1 ud:overflow-y-auto">
-          {tab === 'tree' ? (
-            <>
-              {live && (
-                <p className="ud:flex ud:items-center ud:gap-1.5 ud:border-b ud:bg-accent-soft/40 ud:px-3 ud:py-1.5 ud:text-caption ud:text-accent-text">
-                  <Loader2 className="ud:h-3 ud:w-3 ud:animate-spin" />
-                  {t('AI 正在修改，已经改了 {n} 处', { n: live.applied })}
+            <div className="ud:min-h-[120px] ud:flex-1 ud:overflow-y-auto">
+              {tab === 'tree' ? (
+                <>
+                  {live && (
+                    <p className="ud:flex ud:items-center ud:gap-1.5 ud:border-b ud:bg-accent-soft/40 ud:px-3 ud:py-1.5 ud:text-caption ud:text-accent-text">
+                      <Loader2 className="ud:h-3 ud:w-3 ud:animate-spin" />
+                      {t('AI 正在修改，已经改了 {n} 处', { n: live.applied })}
+                    </p>
+                  )}
+                  <Hierarchy
+                    root={shownTree ?? tree}
+                    selected={selected}
+                    actions={actions}
+                    extra={extra.filter((x) => x !== selected)}
+                    onPick={pick}
+                    renameRequest={renameRequest}
+                  />
+                </>
+              ) : tab === 'widgets' ? (
+                <ComponentsPanel
+                  projectId={server.projectId}
+                  designId={id}
+                  kind={server.kind}
+                  own={doc.components.map((c) => c.Name)}
+                  onOpen={(name) => {
+                    setTarget(name)
+                    setSelected('')
+                    setTab('tree')
+                  }}
+                  onImport={async (from, name) => {
+                    try {
+                      // 先保存本地的修改，服务端在保存的内容上加
+                      ed.absorb(await api.saveDesign(id, doc))
+                      ed.absorb(await api.importComponent(id, { from, name }))
+                      toast.success(t('已把 {name} 加进这个设计', { name }))
+                    } catch (e) {
+                      toast.error((e as Error).message)
+                    }
+                  }}
+                />
+              ) : (
+                <ImagesPanel
+                  images={doc.images}
+                  url={imageUrl}
+                  selected={imageSel}
+                  onSelect={setImageSel}
+                  onUpload={(f) => void upload(f)}
+                  onPreview={setPreview}
+                  onDragImage={setDragImage}
+                  usedIds={used}
+                  canGenerate={source.kind !== 'none' && (!ed.running || server.job?.phase === 'images')}
+                  onGenerateAll={async (ids) => {
+                    try {
+                      ed.absorb(await api.saveDesign(id, doc))
+                      ed.absorb(await api.generateDesignImages(id, { ids, source, count }))
+                    } catch (e) {
+                      toast.error((e as Error).message)
+                    }
+                  }}
+                />
+              )}
+            </div>
+            <div
+              className={cn(
+                'ud:min-h-[160px] ud:flex-[1.3] ud:overflow-y-auto ud:border-t',
+                tab === 'widgets' && 'ud:hidden',
+              )}
+            >
+              {tab === 'tree' && selWidget ? (
+                <Details
+                  key={selWidget.id}
+                  device={server.kind === 'web' ? device : 'desktop'}
+                  widget={selWidget}
+                  parent={selParent}
+                  slotType={selParent ? WIDGETS[selParent.Type].slot : undefined}
+                  parentSize={() => {
+                    const el =
+                      selParent && document.querySelector<HTMLElement>(`[data-wid="${CSS.escape(selParent.id)}"]`)
+                    return { w: el?.offsetWidth ?? designSize.X, h: el?.offsetHeight ?? designSize.Y }
+                  }}
+                  images={doc.images}
+                  url={imageUrl}
+                  components={doc.components.map((c) => c.Name)}
+                  anim={curAnim}
+                  animTime={animTime}
+                  onKey={pinKey}
+                  onChange={(w, key) => editTree((r) => mapWidget(r, w.id, () => w), key)}
+                />
+              ) : tab === 'images' && selImage ? (
+                <ImageDetails
+                  key={selImage.id}
+                  image={selImage}
+                  url={fileUrl}
+                  onChange={setImage}
+                  onGenerate={() => void generate(selImage)}
+                  onRefine={approvedConcept && selImage.ref ? () => void generate(selImage, true) : undefined}
+                  onUpload={(f) => void upload([f], selImage.id)}
+                  onDelete={() => {
+                    ed.change((d) => ({ ...d, images: d.images.filter((i) => i.id !== selImage.id) }))
+                    setImageSel('')
+                  }}
+                  // 正在生成别的图时也能点：排进这一轮的队列；AI 还在改设计时不行
+                  canGenerate={source.kind !== 'none' && (!ed.running || server.job?.phase === 'images')}
+                  sourceLabel={sourceLabel}
+                  marks={doc.annotations.filter((a) => a.target === imgTarget(selImage.id))}
+                  onPreview={() => setPreview(selImage.id)}
+                  users={imageUsers(trees, selImage.id)}
+                  candidates={imageSlots}
+                  onJump={jumpTo}
+                  onAssign={(w) => {
+                    ed.change(
+                      (d) =>
+                        setTree(
+                          d,
+                          w.target,
+                          mapWidget(treeOf(d, w.target)!, w.id, (x) => assignImage(x, selImage)),
+                        ),
+                      `assign:${selImage.id}`,
+                    )
+                    jumpTo(w)
+                  }}
+                />
+              ) : (
+                <p className="ud:px-4 ud:py-6 ud:text-center ud:text-footnote ud:leading-relaxed ud:text-subtle">
+                  {tab === 'tree' ? t('选中一个控件查看和修改它的属性') : t('选中一张图片查看它的每一版和生成设置')}
                 </p>
               )}
-              <Hierarchy
-                root={shownTree ?? tree}
-                selected={selected}
-                actions={actions}
-                extra={extra.filter((x) => x !== selected)}
-                onPick={pick}
-                renameRequest={renameRequest}
-              />
-            </>
-          ) : tab === 'widgets' ? (
-            <ComponentsPanel
-              projectId={server.projectId}
-              designId={id}
-              kind={server.kind}
-              own={doc.components.map((c) => c.Name)}
-              onOpen={(name) => {
-                setTarget(name)
-                setSelected('')
-                setTab('tree')
-              }}
-              onImport={async (from, name) => {
-                try {
-                  // 先保存本地的修改，服务端在保存的内容上加
-                  ed.absorb(await api.saveDesign(id, doc))
-                  ed.absorb(await api.importComponent(id, { from, name }))
-                  toast.success(t('已把 {name} 加进这个设计', { name }))
-                } catch (e) {
-                  toast.error((e as Error).message)
-                }
-              }}
-            />
-          ) : (
-            <ImagesPanel
-              images={doc.images}
-              url={imageUrl}
-              selected={imageSel}
-              onSelect={setImageSel}
-              onUpload={(f) => void upload(f)}
-              onPreview={setPreview}
-              onDragImage={setDragImage}
-              usedIds={used}
-              canGenerate={source.kind !== 'none' && (!ed.running || server.job?.phase === 'images')}
-              onGenerateAll={async (ids) => {
-                try {
-                  ed.absorb(await api.saveDesign(id, doc))
-                  ed.absorb(await api.generateDesignImages(id, { ids, source, count }))
-                } catch (e) {
-                  toast.error((e as Error).message)
-                }
-              }}
-            />
-          )}
-        </div>
-        <div
-          className={cn(
-            'ud:min-h-[160px] ud:flex-[1.3] ud:overflow-y-auto ud:border-t',
-            tab === 'widgets' && 'ud:hidden',
-          )}
-        >
-          {tab === 'tree' && selWidget ? (
-            <Details
-              key={selWidget.id}
-              device={server.kind === 'web' ? device : 'desktop'}
-              widget={selWidget}
-              parent={selParent}
-              slotType={selParent ? WIDGETS[selParent.Type].slot : undefined}
-              parentSize={() => {
-                const el = selParent && document.querySelector<HTMLElement>(`[data-wid="${CSS.escape(selParent.id)}"]`)
-                return { w: el?.offsetWidth ?? designSize.X, h: el?.offsetHeight ?? designSize.Y }
-              }}
-              images={doc.images}
-              url={imageUrl}
-              components={doc.components.map((c) => c.Name)}
-              anim={curAnim}
-              animTime={animTime}
-              onKey={pinKey}
-              onChange={(w, key) => editTree((r) => mapWidget(r, w.id, () => w), key)}
-            />
-          ) : tab === 'images' && selImage ? (
-            <ImageDetails
-              key={selImage.id}
-              image={selImage}
-              url={fileUrl}
-              onChange={setImage}
-              onGenerate={() => void generate(selImage)}
-              onRefine={approvedConcept && selImage.ref ? () => void generate(selImage, true) : undefined}
-              onUpload={(f) => void upload([f], selImage.id)}
-              onDelete={() => {
-                ed.change((d) => ({ ...d, images: d.images.filter((i) => i.id !== selImage.id) }))
-                setImageSel('')
-              }}
-              // 正在生成别的图时也能点：排进这一轮的队列；AI 还在改设计时不行
-              canGenerate={source.kind !== 'none' && (!ed.running || server.job?.phase === 'images')}
-              sourceLabel={sourceLabel}
-              marks={doc.annotations.filter((a) => a.target === imgTarget(selImage.id))}
-              onPreview={() => setPreview(selImage.id)}
-              users={imageUsers(trees, selImage.id)}
-              candidates={imageSlots}
-              onJump={jumpTo}
-              onAssign={(w) => {
-                ed.change(
-                  (d) =>
-                    setTree(
-                      d,
-                      w.target,
-                      mapWidget(treeOf(d, w.target)!, w.id, (x) => assignImage(x, selImage)),
-                    ),
-                  `assign:${selImage.id}`,
-                )
-                jumpTo(w)
-              }}
-            />
-          ) : (
-            <p className="ud:px-4 ud:py-6 ud:text-center ud:text-footnote ud:leading-relaxed ud:text-subtle">
-              {tab === 'tree' ? t('选中一个控件查看和修改它的属性') : t('选中一张图片查看它的每一版和生成设置')}
-            </p>
-          )}
-        </div>
+            </div>
+          </>
+        )}
       </aside>
       <ConfirmDialog
         open={deleting}

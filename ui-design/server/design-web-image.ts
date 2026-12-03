@@ -64,3 +64,36 @@ export function webGenerate(
     signal,
   })
 }
+
+/** 提供方能不能在原图上局部改（GPT 生图在原图所在的对话里改，没标的地方不动） */
+export const webCanEdit = (s: ImageSource) => s.kind === 'provider' && !!imageProvider(s.id)?.caps?.edit
+
+/** 在原图上局部改：只有提供方声明了 edit 能力才走这里（调用方先用 webCanEdit 判断） */
+export function webEdit(
+  s: WebSource,
+  o: {
+    image: string
+    instruction: string
+    regions: { x: number; y: number; note: string }[]
+    owner: string
+    conversation?: string
+    onConversation?: (id: string) => void
+    onProgress?: (text: string) => void
+    onImage?: (img: Buffer) => void
+  },
+  signal: AbortSignal,
+): Promise<Buffer[]> {
+  const p = s.kind === 'provider' ? imageProvider(s.id) : undefined
+  if (!p?.edit || !p.caps?.edit) return Promise.reject(new Error(t('这个图片来源不支持在原图上改')))
+  return p.edit({
+    image: o.image,
+    instruction: o.instruction,
+    regions: o.regions.length ? o.regions : undefined,
+    owner: o.owner,
+    conversation: o.conversation,
+    onConversation: o.onConversation,
+    onProgress: o.onProgress,
+    onImage: o.onImage,
+    signal,
+  })
+}

@@ -120,7 +120,7 @@ export function AnnotationToolbar({
     tool === 'mask'
       ? ''
       : count
-        ? t('已经有 {n} 处标注，点「发送标注给 AI」就按标注改这张原画', { n: count })
+        ? t('已经有 {n} 处标注，在右边写好意见，点「按标注改这张」', { n: count })
         : (TOOL_HINTS[tool] ?? t('选一种标注工具，在图上标出要改的地方'))
   return (
     // 外层 pointer-events-none：这个容器在画布上盖满一条，不能拦住下面的点击；只有工具栏本身吃指针

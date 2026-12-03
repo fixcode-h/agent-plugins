@@ -85,12 +85,19 @@ export interface Session {
   shots: string[]
 }
 
+import type { EditRegion } from '../shared/concept/direct.ts'
+
 export interface ConceptRequest {
   prompt: string
   negative: string
   count: number
   /** 在哪张原画的基础上改 */
   base?: string
+  /**
+   * 直接出图时图上的局部意见（相对坐标）：生图方式能在原图上改就局部改，不能就写进描述整张改。
+   * 设计 AI 的 generate_concepts 不写，只有「直接出图」用
+   */
+  regions?: EditRegion[]
 }
 
 /** 截图里每个控件的位置（设计稿像素） */

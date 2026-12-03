@@ -77,7 +77,16 @@ import { agentRun, cliSettings, defaultCli } from '../shared/settings.ts'
 import { migrateGrids, normalizeTree, uniqueName } from '../shared/umg.ts'
 import { t } from '../shared/i18n.ts'
 import { askSession, askingScopes, setAskUser } from './asks.ts'
-import { isWebSource, recordKind, refersImages, webGenerate, webParallel } from './design-web-image.ts'
+import {
+  isWebSource,
+  recordKind,
+  refersImages,
+  webCanEdit,
+  webEdit,
+  webGenerate,
+  webParallel,
+} from './design-web-image.ts'
+import { directPlan, regionsText } from '../shared/concept/direct.ts'
 import { imageProviders } from './image-gen/providers.ts'
 import { localGenerate } from './comfy.ts'
 import { imageUse, type WorkflowUse } from '../shared/local-image.ts'
@@ -1394,6 +1403,9 @@ export function designsApi(deps: {
       startJob(d, async (job) => {
         // 这一轮开始时已经确认了模板（照着模板搭界面）：AI 顺手出的原画不能把模板作废，同轮的切图还要拿它当参考
         const hadTemplate = !!conceptOf(cache.get(d.id) ?? d).approved
+        // 原画阶段「直接出图」：不起设计 AI，话直接交给生图（没有模板、不是分析时才走）
+        // 确认了模板也能直接改别的候选（原画面板上点的），模板保留
+        if (input.direct && input.mode !== 'analyze') return directConcepts(d, input, job, hadTemplate)
         const { ids, concepts } = await chat(d, input, job, id, before?.id)
         // 分析只出结论，不出原画和切图
         if (input.mode === 'analyze') return
@@ -1415,6 +1427,50 @@ export function designsApi(deps: {
       drainTurns(d)
     }
     return d
+  }
+
+  /**
+   * 原画「直接出图」：按这句话出新的一组，或在正在看的那张上改（标注变成局部意见），出完在对话里记一句。
+   * 不经设计 AI，所以没有回复，只有这条说明
+   */
+  async function directConcepts(d: Design, input: z.infer<typeof DesignChatInput>, job: Job, keepApproved: boolean) {
+    if (input.source.kind === 'none') throw new Error(t('出原画要先在对话框下面选生成图片的方式'))
+    const plan = directPlan(conceptOf(cache.get(d.id) ?? d), {
+      text: input.text,
+      count: input.conceptCount,
+      marks: input.annotations,
+      fresh: input.direct === 'new',
+    })
+    const before = conceptOf(cache.get(d.id) ?? d).images.length
+    await generateConcepts(
+      d,
+      [
+        {
+          prompt: plan.prompt,
+          negative: '',
+          count: plan.count,
+          base: plan.base,
+          regions: plan.base ? plan.regions : undefined,
+        },
+      ],
+      input.source,
+      job,
+      keepApproved,
+    )
+    const got = conceptOf(cache.get(d.id) ?? d).images.length - before
+    systemNote(
+      d.id,
+      plan.base
+        ? plan.regions.length
+          ? t('直接交给生图按 {n} 处标注改了 {id}，出了 {m} 张新的候选（没经过设计 AI）', {
+              n: plan.regions.length,
+              id: plan.base,
+              m: got,
+            })
+          : t('直接交给生图在 {id} 上改，出了 {m} 张新的候选（没经过设计 AI）', { id: plan.base, m: got })
+        : t('直接交给生图出了 {m} 张原画（没经过设计 AI）', { m: got }),
+      false,
+    )
   }
 
   /** 这一轮结束了：有排队的要求就接着开下一轮（消息已经记进对话了） */
@@ -1471,7 +1527,19 @@ export function designsApi(deps: {
       const cur = cache.get(d.id)!
       const round = Math.max(0, ...conceptOf(cur).images.map((i) => i.round)) + 1
       const ref = req.base && refersImages(source) ? conceptFile(cur, req.base) : undefined
-      const prompt = conceptPrompt(req, cur.designSize, cur.style, style, cur.kind, !!ref)
+      // 在哪张上改：接着它所在的网页生图对话（GPT 生图在同一个对话里改，画风不跑）
+      const baseImg = req.base ? conceptOf(cur).images.find((i) => i.id === req.base) : undefined
+      // 直接出图带了局部意见：能在原图上改就局部改，不能就把意见写进描述整张改
+      const editHere = !!req.regions && !!ref && webCanEdit(source)
+      const regionNote = req.regions && !editHere ? regionsText(req.regions) : ''
+      const prompt = conceptPrompt(
+        { ...req, prompt: regionNote ? `${req.prompt}\n${regionNote}` : req.prompt },
+        cur.designSize,
+        cur.style,
+        style,
+        cur.kind,
+        !!ref,
+      )
       // 画布上已经有文字 / 带描述的图片时，把它们的位置一起交给布局工作流；
       // 还没搭控件树、或者控件不在 CanvasPanel 里量不出位置时为空，自动退化成普通文生图
       const items = designLayoutItems(cur.root, cur.images, cur.designSize)
@@ -1531,23 +1599,39 @@ export function designsApi(deps: {
                 undefined,
                 layout,
               )
-            : isWebSource(source)
-              ? await webGenerate(
+            : editHere && isWebSource(source)
+              ? await webEdit(
                   source,
                   {
-                    prompt,
-                    count: req.count,
-                    chroma: false,
-                    concurrency: (await getSettings()).imageGen.concurrency,
-                    references: ref ? [ref] : undefined,
+                    image: ref!,
+                    instruction: req.prompt,
+                    regions: req.regions ?? [],
                     owner: `ui-design:${cur.id}`,
+                    conversation: baseImg?.conversation,
                     onConversation: (id) => (conversation = id),
                     onProgress: (text) => (progress.text = text),
                     onImage: add,
                   },
                   job.abort.signal,
                 )
-              : await cliGenerate(prompt, req.count, job, add, ref ? [ref] : [])
+              : isWebSource(source)
+                ? await webGenerate(
+                    source,
+                    {
+                      prompt,
+                      count: req.count,
+                      chroma: false,
+                      concurrency: (await getSettings()).imageGen.concurrency,
+                      references: ref ? [ref] : undefined,
+                      owner: `ui-design:${cur.id}`,
+                      conversation: baseImg?.conversation,
+                      onConversation: (id) => (conversation = id),
+                      onProgress: (text) => (progress.text = text),
+                      onImage: add,
+                    },
+                    job.abort.signal,
+                  )
+                : await cliGenerate(prompt, req.count, job, add, ref ? [ref] : [])
         for (const b of rest) add(b)
       } catch (e) {
         if (job.abort.signal.aborted) throw e

@@ -557,6 +557,11 @@ export const DesignChatInput = z.object({
     .optional(),
   /** 「先出原画」开关：没有确认的模板时，这一轮只出整屏的效果图给用户挑，不搭界面 */
   concept: z.boolean().default(false),
+  /**
+   * 原画阶段「直接出图」：话不经设计 AI，直接交给生图出 / 改原画（原画阶段默认，快）。
+   * new 出新的一组（还没有原画、点了「再出几张」），edit 在正在看的那张上改（图上的标注变成局部意见）
+   */
+  direct: z.enum(['new', 'edit']).optional(),
   /** analyze：点「AI 分析」发起的只读分析，不修改设计、不生成图片；不写就是普通对话 */
   mode: z.enum(['chat', 'analyze']).optional(),
 })
