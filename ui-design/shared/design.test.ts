@@ -258,3 +258,28 @@ test('模板确认后先拆件：切件轮只切件、对位，确认后的一�
   const built = buildDesignPrompt(d, [], '做', [], [], undefined, [], ctx('built'))
   assert.match(built, /已经按用户确认的件拼好了/)
 })
+
+test('设计还没选美术风格时先问风格；项目里有画风时「沿用项目风格」排第一个选项', () => {
+  const d = {
+    id: 'd',
+    kind: 'game',
+    title: 'T',
+    designSize: { X: 1920, Y: 1080 },
+    style: '',
+    root: emptyRoot('game'),
+    components: [],
+    images: [],
+    animations: [],
+    annotations: [],
+    messages: [],
+  } as unknown as Design
+  const project = {
+    prompts: [{ id: 'p', category: 'style' as const, zh: '赛博朋克', en: 'cyberpunk', enabled: true }],
+    images: [],
+  }
+  const ask = buildDesignPrompt(d, [], '做一个背包', [], [], project)
+  assert.match(ask, /整体风格还没定/)
+  assert.match(ask, /画风：赛博朋克.*沿用项目风格/)
+  const done = buildDesignPrompt({ ...d, style: 'same as the project art style' } as Design, [], '做', [], [], project)
+  assert.doesNotMatch(done, /整体风格还没定/)
+})

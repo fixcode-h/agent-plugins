@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { TabBar, TabItem } from '@/components/ui/tab-bar'
 import { toast } from '@/lib/toast'
+import { saveText } from '@/lib/save-file'
+import { copyText } from '@/lib/copy-text'
+import { designChatMarkdown } from '@shared/chat/export'
 import {
   ChevronDown,
   Clapperboard,
@@ -9,6 +12,8 @@ import {
   Settings2,
   Workflow,
   Download,
+  Copy,
+  FileText,
   Layers,
   FileJson,
   FileArchive,
@@ -1088,6 +1093,48 @@ function Designer({ id }: { id: string }) {
           <div className="ud:flex ud:h-[46px] ud:shrink-0 ud:items-center ud:gap-1.5 ud:border-b ud:pr-2 ud:pl-2">
             {titleField}
             <span className="ud:shrink-0 ud:text-caption ud:text-subtle">{t('AI 对话')}</span>
+            {/* 和普通对话一样，对话头部「…」里导出整段对话（用户 2026-12-03） */}
+            <Menu>
+              <MenuTrigger asChild>
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label={t('对话更多操作')}
+                  title={t('导出对话')}
+                  className="ud:shrink-0"
+                >
+                  <MoreHorizontal className="ud:h-4 ud:w-4" />
+                </Button>
+              </MenuTrigger>
+              <MenuContent align="end">
+                <MenuItem
+                  disabled={!server.messages.length}
+                  onSelect={() =>
+                    saveText(
+                      `${doc.title || 'design'}-AI对话.md`,
+                      designChatMarkdown(doc.title, server.messages, server.job),
+                      'text/markdown;charset=utf-8',
+                    )
+                  }
+                  title={t('导出成一份 Markdown：每一轮的思考、工具调用和说明都在里面')}
+                >
+                  <FileText className="ud:h-4 ud:w-4" />
+                  {t('导出 Markdown')}
+                </MenuItem>
+                <MenuItem
+                  disabled={!server.messages.length}
+                  onSelect={() =>
+                    void copyText(designChatMarkdown(doc.title, server.messages, server.job), {
+                      done: t('对话已复制'),
+                      fail: (e) => t('复制对话失败：{msg}', { msg: e }),
+                    })
+                  }
+                >
+                  <Copy className="ud:h-4 ud:w-4" />
+                  {t('复制对话')}
+                </MenuItem>
+              </MenuContent>
+            </Menu>
             {/* 收起按钮放在对话栏自己的标题行：画板标题行夹在两栏中间，位置要留给阶段条和导出 */}
             <Button
               size="icon-sm"
@@ -1158,6 +1205,7 @@ function Designer({ id }: { id: string }) {
             // 还没搭界面就默认先出原画（游戏和网页都一样，用户 2026-12-03）
             conceptDefault={!doc.root.Children?.length && !doc.components.length}
             hasConcepts={conceptCount > 0}
+            styled={!!doc.style.trim()}
             conceptCount={conceptN}
             onConceptCount={setConceptN}
           />

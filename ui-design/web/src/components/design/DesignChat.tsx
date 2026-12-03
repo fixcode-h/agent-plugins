@@ -676,6 +676,7 @@ export function DesignChat({
   onInpaint,
   conceptDefault = false,
   hasConcepts = false,
+  styled = true,
   conceptCount,
   onConceptCount: setConceptCount,
 }: {
@@ -726,6 +727,8 @@ export function DesignChat({
   conceptDefault?: boolean
   /** 已经有原画：直接出图时是在正在看的那张上改，没有就出新的一组 */
   hasConcepts?: boolean
+  /** 这个设计定了美术风格没有：没定时先交给设计 AI 问风格，不直接出图（用户 2026-12-03） */
+  styled?: boolean
   /** 一次出几张原画（页面的原画面板也要改它，所以状态在页面上） */
   conceptCount: number
   onConceptCount: (n: number) => void
@@ -751,11 +754,12 @@ export function DesignChat({
   const [pick, setPick] = useStoredRun(designId)
   const [askUser, setAskUserState] = useAskUser(designId)
   const [concept, setConcept] = useConceptFirst(designId, conceptDefault)
-  // 原画阶段默认直接出图（话直接交给生图，不经设计 AI，快）；想先和 AI 商量时切到「设计 AI」
+  // 原画阶段默认先交给设计 AI（用户 2026-12-03 改回：先问风格、写细描述再出图）；想快时切到「直出」。
+  // 换了键名：旧键在第一次打开时已经记成「直出」，沿用会让老设计改不回新的默认
   const [directPref, setDirectPref] = useScopedSetting<boolean>(
-    'design-concept-direct',
+    'design-concept-mode',
     designId,
-    (raw) => raw !== 'false',
+    (raw) => raw === 'true',
     String,
   )
   const { run } = useChatRun(pick)
@@ -766,7 +770,8 @@ export function DesignChat({
   const conceptRound = concept && !hasTemplate
   // 这次发的是原画：开着「原画」，或者在原画上标了（标注就是改原画的意见）
   const conceptMarked = annotations.some((a) => a.target.startsWith('concept:'))
-  const directOn = directPref && source.kind !== 'none'
+  // 还没选美术风格时第一轮总是先交给设计 AI：它先问风格，选好以后才按「直出」走
+  const directOn = directPref && styled && source.kind !== 'none'
   // explicit：原画面板上点的「按标注改这张」「再出几张」，确认了模板也是在改原画候选（模板保留）
   const directMode = (fresh = false, explicit = false): 'new' | 'edit' | undefined =>
     (explicit || (!hasTemplate && (concept || conceptMarked))) && directOn
@@ -1125,18 +1130,20 @@ export function DesignChat({
                   <Select
                     aria-label={t('原画交给谁')}
                     title={
-                      directPref
-                        ? t(
-                            '话直接交给生图出 / 改原画，不经过设计 AI，最快；想先和 AI 商量风格、写描述时换成「设计 AI」',
-                          )
-                        : t('先交给设计 AI，由它写描述再出原画')
+                      !styled
+                        ? t('还没选美术风格：这一轮先交给 AI 问你要什么风格，选好以后再按这里的设置出图')
+                        : directPref
+                          ? t(
+                              '你的话原样发给生图去出 / 改原画，最快；想让 AI 先帮你把风格、细节写清楚再出图时换成「AI 先写细」',
+                            )
+                          : t('AI 先把你的话扩写成详细的出图描述，再去出原画；慢一些，适合想法还比较粗的时候')
                     }
                     value={directPref ? 'direct' : 'ai'}
                     onChange={(e) => setDirectPref(e.target.value === 'direct')}
                     options={[
                       // 框里只写两个字：对话栏窄，和出图方式、发送按钮挤在一行
-                      { value: 'direct', label: t('直出'), short: t('直接出图（不经设计 AI）') },
-                      { value: 'ai', label: t('AI'), short: t('先交给设计 AI') },
+                      { value: 'direct', label: t('直出'), short: t('你的话原样去出图（快）') },
+                      { value: 'ai', label: t('AI'), short: t('AI 先写细描述再出图') },
                     ]}
                     className="ud:h-7 ud:w-auto ud:shrink-0 ud:justify-start ud:rounded-md ud:border-transparent ud:bg-transparent ud:px-2 ud:text-footnote ud:text-muted ud:hover:bg-sel"
                   />
@@ -1413,7 +1420,9 @@ function JobProgress({ job, onRetry }: { job: DesignJob; onRetry?: (imageId: str
     return () => clearInterval(timer)
   }, [])
   const sec = Math.round((Date.now() - job.startedAt) / 1000)
-  const items = job.phase === 'images' ? (job.images ?? []) : []
+  // 拆解图也按张列（大件、中件、图标各一行），和生成切图同一套进度列表
+  const items = job.phase === 'images' || job.phase === 'parts' ? (job.images ?? []) : []
+  const detail = job.phase === 'concepts' || job.phase === 'parts' ? job.concepts?.text : undefined
   const done = items.filter((i) => i.status === 'done' || i.status === 'failed').length
   const want = items.reduce((n, i) => n + i.want, 0)
   const got = items.reduce((n, i) => n + Math.min(i.got, i.want), 0)
@@ -1439,7 +1448,7 @@ function JobProgress({ job, onRetry }: { job: DesignJob; onRetry?: (imageId: str
               : job.phase === 'concepts'
                 ? t('正在出原画 {i}/{n}', { i: job.concepts?.got ?? 0, n: job.concepts?.want ?? 0 })
                 : job.phase === 'parts'
-                  ? t('正在出拆解图 {i}/{n}', { i: job.concepts?.got ?? 0, n: job.concepts?.want ?? 0 })
+                  ? t('正在出拆解图 {i}/{n}', { i: done, n: items.length || (job.concepts?.want ?? 0) })
                   : job.mode === 'analyze'
                     ? t('正在分析设计')
                     : t('正在设计')}
@@ -1465,6 +1474,12 @@ function JobProgress({ job, onRetry }: { job: DesignJob; onRetry?: (imageId: str
             style={{ width: `${want ? Math.max(4, (got / want) * 100) : 0}%` }}
           />
         </div>
+      )}
+      {/* 出原画、出拆解图时生图那边报回来的进度（排队、生成中、取图），不用干等 */}
+      {running && detail && !items.length && (
+        <p className="ud:truncate ud:text-caption ud:text-subtle" title={detail}>
+          {detail}
+        </p>
       )}
       {open && items.length > 0 && (
         <ul className="ud:flex ud:max-h-36 ud:flex-col ud:gap-1 ud:overflow-y-auto">
@@ -1500,7 +1515,7 @@ function JobProgress({ job, onRetry }: { job: DesignJob; onRetry?: (imageId: str
                   {i.got}/{i.want}
                 </span>
               )}
-              {i.status === 'failed' && onRetry && (
+              {i.status === 'failed' && onRetry && job.phase === 'images' && (
                 <Button
                   variant="link"
                   disabled={!!retrying}

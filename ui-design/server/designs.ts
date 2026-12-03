@@ -101,6 +101,8 @@ import { cliGenerate } from './design-cli-image.ts'
 import { restoreRoutes } from './design-restore.ts'
 import { restoreRunning, unstick } from '../shared/restore/schema.ts'
 import { ensureSheets, finishParts, partsSession, partsStageOf, writeManifest, type PartsDeps } from './parts/flow.ts'
+import { sheetName } from './parts/sources.ts'
+import { SHEET_CATEGORIES } from '../shared/parts/schema.ts'
 import { BUILTIN_STYLES } from '../shared/styles.ts'
 import { childEnv } from './exec/process.ts'
 import { log } from './log.ts'
@@ -320,12 +322,28 @@ export function designsApi(deps: {
     const progress = { want: 0, got: 0, text: undefined as string | undefined }
     job.phase = 'parts'
     job.concepts = progress
+    // 每一张拆解图一行进度（和生成切图一样列在对话里）：大件、中件、图标各自在出、出好、失败了
+    const items: ImageJobItem[] = SHEET_CATEGORIES.map((c) => ({
+      id: `sheet-${c}`,
+      name: sheetName(c),
+      status: 'waiting',
+      got: 0,
+      want: 1,
+    }))
+    job.images = refersImages(source) ? items : undefined
     try {
       await ensureSheets(partsDeps, cur, tpl, {
         templateFile: conceptFile(cur, tpl.id)!,
         canRefer: refersImages(source),
         parallel: isWebSource(source) ? webParallel(source) : false,
-        generate: async (prompt, refs, signal, onConversation) => {
+        onItem: (c, patch) => {
+          const it = items.find((x) => x.id === `sheet-${c}`)
+          if (!it) return
+          it.status = patch.status
+          if (patch.text !== undefined) it.text = patch.text || undefined
+          if (patch.status === 'done') it.got = 1
+        },
+        generate: async (prompt, refs, signal, onConversation, onText) => {
           let got: Buffer | undefined
           const rest = isWebSource(source)
             ? await webGenerate(
@@ -338,7 +356,10 @@ export function designsApi(deps: {
                   references: refs,
                   owner: `ui-design:${cur.id}`,
                   onConversation,
-                  onProgress: (text) => (progress.text = text),
+                  onProgress: (text) => {
+                    progress.text = text
+                    onText?.(text)
+                  },
                   onImage: (b) => (got ??= b),
                 },
                 signal,
@@ -365,6 +386,7 @@ export function designsApi(deps: {
     } finally {
       job.phase = 'design'
       job.concepts = undefined
+      job.images = undefined
     }
   }
   /**

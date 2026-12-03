@@ -6,7 +6,7 @@ import { keySheet, sheetBlocks } from '../../shared/parts/blocks.ts'
 import { PartsManifest, type PartsSheet } from '../../shared/parts/schema.ts'
 import type { RestoreThresholds } from '../../shared/restore/thresholds.ts'
 import { decodePng, encodePng, type Img } from '../image.ts'
-import { sheetSource } from './sources.ts'
+import { sheetSource, type SheetCtx } from './sources.ts'
 import type { PartsSession } from './tools.ts'
 
 /**
@@ -64,8 +64,10 @@ export async function ensureSheets(
       refs: string[],
       signal: AbortSignal,
       onConversation: (id: string) => void,
+      onText?: (text: string) => void,
     ) => Promise<Buffer>
     progress: { want: number; got: number; text?: string }
+    onItem?: SheetCtx['onItem']
     signal: AbortSignal
     note?: string
   },
@@ -87,7 +89,9 @@ export async function ensureSheets(
       template: o.templateFile,
       web: d.kind === 'web',
       note: o.note,
-      generate: (prompt, refs, signal) => o.generate(prompt, refs, signal, (id) => (conversation ??= id)),
+      generate: (prompt, refs, signal, onText) =>
+        o.generate(prompt, refs, signal, (id) => (conversation ??= id), onText),
+      onItem: o.onItem,
       store: (buf) => deps.storeImage(d, buf),
       parallel: o.parallel,
       onProgress: (text) => {
