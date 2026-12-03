@@ -15,12 +15,16 @@ interface Pending {
   reject: (e: Error) => void
   /** 已经交给页面；页面可能正在截图，也可能已经切走 */
   delivered: boolean
+  /** 能不能交给后台标签页：拉起了无头浏览器时先等它，等不到再给后台页 */
+  bgOk: boolean
   grace: ReturnType<typeof setTimeout>
   timeout: ReturnType<typeof setTimeout>
 }
 
 interface Page {
   designId: string
+  /** 后台标签页：浏览器把它的定时器节流到一秒甚至一分钟一次，截图常常超时 */
+  bg: boolean
   take: (capture: CaptureRequest) => void
   close: () => void
 }
@@ -78,9 +82,9 @@ export class DesignCaptures {
     this.launchGraceMs = opts.launchGraceMs ?? 15_000
   }
 
-  /** 这个设计现在有没有页面挂着长轮询 */
-  hasPage(designId: string) {
-    return !!this.pages.get(designId)?.size
+  /** 这个设计现在有没有页面挂着长轮询；fg 只算前台的 */
+  hasPage(designId: string, fg = false) {
+    return [...(this.pages.get(designId) ?? [])].some((p) => !fg || !p.bg)
   }
 
   /**
@@ -88,17 +92,25 @@ export class DesignCaptures {
    * 拉不起来（或者拉起来也没连上）宽限结束就报「页面没打开」
    */
   request(designId: string, view: CaptureRequest): Promise<CaptureShot> {
-    const launched = !this.hasPage(designId) && !!this.onNoPage?.(designId)
+    // 只有后台标签页开着时也拉无头浏览器：后台页截图会被节流到超时（用户 2026-12-03 遇到「要切回设计页」）
+    const launched = !this.hasPage(designId, true) && !!this.onNoPage?.(designId)
     const grace = launched ? this.launchGraceMs : this.graceMs
     return new Promise<CaptureShot>((resolve, reject) => {
-      const p = {
+      const p: Pending = {
         designId,
         view,
         resolve,
         reject,
         delivered: false,
+        bgOk: !launched,
         grace: setTimeout(() => {
           if (!this.isCurrent(designId, view.id) || p.delivered) return
+          // 无头浏览器没连上：还有后台标签页就交给它，慢一点总比失败好
+          if (!p.bgOk && this.hasPage(designId)) {
+            p.bgOk = true
+            this.flush(designId)
+            if (p.delivered) return
+          }
           this.settle(p, launched ? captureNoHeadless() : captureNoPage())
         }, grace),
         timeout: setTimeout(
@@ -114,13 +126,14 @@ export class DesignCaptures {
   }
 
   /** 页面长轮询：有请求立刻给，没有就挂到 askMs 或页面离开 */
-  wait(designId: string, signal?: AbortSignal): Promise<CaptureRequest | null> {
-    const ready = this.take(designId)
+  wait(designId: string, signal?: AbortSignal, bg = false): Promise<CaptureRequest | null> {
+    const ready = this.take(designId, bg)
     if (ready) return Promise.resolve(ready)
     if (signal?.aborted) return Promise.resolve(null)
     return new Promise<CaptureRequest | null>((resolve) => {
       const page: Page = {
         designId,
+        bg,
         take: (view) => {
           cleanup()
           resolve(view)
@@ -175,9 +188,9 @@ export class DesignCaptures {
     return !!p && p.designId === designId
   }
 
-  private take(designId: string): CaptureRequest | null {
+  private take(designId: string, bg: boolean): CaptureRequest | null {
     for (const p of this.pending.values()) {
-      if (p.designId !== designId || p.delivered) continue
+      if (p.designId !== designId || p.delivered || (bg && !p.bgOk)) continue
       p.delivered = true
       clearTimeout(p.grace)
       return p.view
@@ -187,10 +200,11 @@ export class DesignCaptures {
 
   /** 把还没下发的请求配给在等的页面 */
   private flush(designId: string) {
-    for (const page of [...(this.pages.get(designId) ?? [])]) {
-      const view = this.take(designId)
-      if (!view) return
-      page.take(view)
+    // 前台页先领
+    const pages = [...(this.pages.get(designId) ?? [])].sort((a, b) => Number(a.bg) - Number(b.bg))
+    for (const page of pages) {
+      const view = this.take(designId, page.bg)
+      if (view) page.take(view)
     }
   }
 

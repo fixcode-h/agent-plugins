@@ -1,5 +1,7 @@
 import {
+  IMAGE_SLOT,
   WIDGETS,
+  assignImage,
   type SlotType,
   allNames,
   cloneWidget,
@@ -40,6 +42,32 @@ export type DesignOp =
   | { op: 'resizeComponent'; name: string; size: { X: number; Y: number } }
   | { op: 'setAnimation'; animation: unknown }
   | { op: 'removeAnimation'; in?: string; name: string }
+  | { op: 'useImage'; in?: string; target: string; image: UseImage }
+
+/** 挂到控件上的图：id 和尺寸、九宫格（和 assignImage 要的一样） */
+export interface UseImage {
+  id: string
+  width: number
+  height: number
+  nineSlice?: { Left: number; Top: number; Right: number; Bottom: number }
+}
+
+/**
+ * 列图时写了 widgets（要用这张图的控件名）就直接生成挂图操作：
+ * 以前列图和挂图是两步，AI 常常只列不挂，图生成好了却不在画布上（用户 2026-12-03 要求生成一张就用上一张）。
+ * 子控件里的写成「子控件名/控件名」
+ */
+export function imageUseOps(images: (UseImage & { widgets?: string[] })[]): DesignOp[] {
+  return images.flatMap((img) =>
+    (img.widgets ?? []).map((ref): DesignOp => {
+      const i = ref.indexOf('/')
+      const image = { id: img.id, width: img.width, height: img.height, nineSlice: img.nineSlice }
+      return i > 0
+        ? { op: 'useImage', in: ref.slice(0, i), target: ref.slice(i + 1), image }
+        : { op: 'useImage', target: ref, image }
+    }),
+  )
+}
 
 export interface OpsState {
   root: Widget
@@ -651,6 +679,15 @@ function applyOpInner(s: OpsState, raw: unknown): { state: OpsState; note?: stri
       const r = wrapWidget(root, w.id, type, names)
       if (r.root === root) return { error: `${type} 不能用来包裹控件` }
       return done(op.name ? mapWidget(r.root, r.id, (x) => ({ ...x, Name: op.name! })) : r.root)
+    }
+    case 'useImage': {
+      const w = need(op.target)
+      if (typeof w === 'string') return { error: w }
+      if (!IMAGE_SLOT[w.Type])
+        return {
+          error: `${w.Name} 是 ${w.Type}，不能直接放图：换成 Image、Border 或 Button，或者在它里面加一个 Image`,
+        }
+      return done(mapWidget(root, w.id, (x) => assignImage(x, op.image)))
     }
     default:
       return { error: `不认识的操作 ${(op as any).op}` }

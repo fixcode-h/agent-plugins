@@ -16,7 +16,7 @@ import {
 } from './umg.ts'
 import { Attachment, type ToolUse } from './schema.ts'
 import { promptLangWord } from './prompt-lang.ts'
-import { applyOps } from './design-ops.ts'
+import { applyOps, imageUseOps } from './design-ops.ts'
 import { UiAnimation, animationsBrief, checkAnimations, presetCatalogText } from './anim.ts'
 import { DesignAnalysis } from './design-analysis.ts'
 import { DesignData, checkData, dataBrief, normalizeData } from './design-data.ts'
@@ -300,6 +300,8 @@ export const DesignDoc = z.object({
   style: z.string().max(2000).default(''),
   /** 图里文字的语言（shared/concept/text-lang.ts 的 TEXT_LANGS）；空字符串是跟随面板的界面语言 */
   textLang: z.string().max(20).default(''),
+  /** 透明图怎么出：alpha 让模型直接出透明 PNG（默认），green 让它画纯绿底再抠掉（用户 2026-12-03 要能切） */
+  imageBg: z.enum(['alpha', 'green']).optional(),
   root: z.any(),
   components: z.array(ComponentSchema).default([]),
   images: z.array(DesignImage).default([]),
@@ -714,6 +716,8 @@ export const AiImage = z.object({
   nineSlice: MarginSchema.optional(),
   /** 反向提示词：这张图里不能出现的东西（英文） */
   negative: z.string().max(2000).optional(),
+  /** 用这张图的控件名（子控件里的写「子控件名/控件名」）：列图时一起挂上，图一出来画布上就是它 */
+  widgets: z.array(z.string().min(1)).max(100).optional(),
   /**
    * 尺寸统一的小图标（背包物品、技能、货币…，边长不超过 SHEET_MAX_SIDE）写成同一个 sheet：
    * 面板让图片模型在一张干净的底色上把它们等间距排成整齐的格子，再按格子切开，比一张张生成快很多。
@@ -913,7 +917,7 @@ ${concept ? conceptSection(concept, d) : ''}## 用 design 工具改设计
 - 运行时数据：set_data 可以一次定义多个数据结构（name、fields、rows），每个列表控件在自己的 DataSet 里绑对应的集合（可以不同控件绑不同集合、同一集合给多个控件用），条目里的控件写 DataField、状态写 States；搭列表、背包、商店、排行榜这类界面时要在同一轮里给出，用户打开「数据」面板就能直接改这些示例行
 - 改错了：undo 撤回这一轮最近几次调用
 - 子控件：create_components、resize_components、delete_components；往子控件里加控件时 in 写子控件名
-- 图片：add_images 列出要生成的图片（prompt 写正向描述，negative 写反向提示词），再用 update_widgets 设到控件上（"img:<图片 id>"）。需要 1080p 以上的背景直接按 2048×1152 出图，提交前自检 width、height 都 ≤ 2048；所有工具的数组、对象参数（images、items、slot、questions 等）都按原生 JSON 传，不要字符串化。
+- 图片：先搭好控件，再用 add_images 列出要生成的图片（prompt 写正向描述，negative 写反向提示词），每张图写 widgets（用它的控件名），面板当场挂好画刷，图一出来画布上就显示；只给预览数据行用的图标不写 widgets。需要 1080p 以上的背景直接按 2048×1152 出图，提交前自检 width、height 都 ≤ 2048；所有工具的数组、对象参数（images、items、slot、questions 等）都按原生 JSON 传，不要字符串化。
 - 图集（sheet）只用于尺寸统一的小图标：同一类、同样大小（边长 ${SHEET_MIN_SIDE}~${SHEET_MAX_SIDE} 像素，例如 96×96 的背包物品、技能、货币、状态图标）、3 个以上，只是画的内容不同时，给它们写同一个 sheet（例如 "items"）。面板让图片模型在一张干净的底色上把它们按相同间距排成整齐的格子（不重叠、不拼成一幅画），再按格子切开，每个图标按各自的 width、height 精确输出，比一张张生成快得多。底框、按钮、面板、进度条、头图、插图这些大图和尺寸各不相同的图不要写 sheet，一张张生成。小图标的 width、height 按在界面上的显示尺寸写准，prompt 写清楚轮廓简洁、主体占满画面、小尺寸下也清晰可辨
 - 看图量尺寸：inspect_image 量图的精确像素尺寸、主要颜色和任意位置的颜色；view_image 生成带坐标格的图或放大一块区域，再用读图的能力看这个文件。照着参考图做界面、或要看设计里已有的图时先用它们量准位置、大小和颜色，不要目测
 - 看效果：screenshot 截一张当前画布（就是用户左边看到的样子），返回图片文件和每个控件在画布上的位置；搭完一块或改完后截图看一眼，有重叠、跑出画面、比例不对的地方接着改
@@ -1043,6 +1047,17 @@ export function resolveDesignResult(
     after = applied.state.components
     animations = applied.state.animations
   }
+  // 列图时写了 widgets 的，顺手挂到这些控件上（MCP 的 add_images 已经挂过，再挂一次结果一样）。
+  // 挂不上的（控件后来改名、删了）不算这一轮的错误：MCP 列图时已经报过，没挂上的图「检查」会列成没用到
+  const useOps = imageUseOps(r.images)
+  if (useOps.length) {
+    const applied = applyOps(
+      { root: root ?? d.root, components: after ?? d.components, animations: animations ?? d.animations ?? [] },
+      useOps,
+    )
+    root = applied.state.root
+    after = applied.state.components
+  }
   const compNames = (after ?? d.components).map((c) => c.Name)
   errors.push(
     ...(root ? checkTree(root, compNames, imageIds) : []),
@@ -1091,7 +1106,7 @@ export function resolveDesignResult(
   const unused = r.images.filter((i) => !used.has(i.id)).map((i) => i.id)
   if (unused.length)
     errors.push(
-      `这些图片没有被任何控件用到：${unused.join('、')}。在对应控件的画刷里写 "ResourceObject":"img:<图片 id>"（Image 的 Brush、Border 的 Background、Button 的 WidgetStyle.Normal；网页是 Picture 的 Src、Frame / WebButton 的 BackgroundImage），用 update_widgets 设上`,
+      `这些图片没有被任何控件用到：${unused.join('、')}。在对应控件的画刷里写 "ResourceObject":"img:<图片 id>"（Image 的 Brush、Border 的 Background、Button 的 WidgetStyle.Normal；网页是 Picture 的 Src、Frame / WebButton 的 BackgroundImage），用 update_widgets 设上；或者用 add_images 带 widgets 重新提交这张图`,
     )
   // 动画引用的控件要在：控件删了、改名了，动画里的轨道要跟着改
   const finalRoot = root ?? d.root
@@ -1254,7 +1269,7 @@ export function imagePrompt(
     img.transparent || img.nineSlice
       ? chroma
         ? 'Background: perfectly flat pure green #00FF00 everywhere outside the element (chroma key), no shadows or gradients on the background, do not use green inside the element.'
-        : 'Transparent background (alpha), nothing outside the element.'
+        : 'Transparent background: output a real transparent PNG (alpha channel), nothing outside the element, do not draw a checkerboard. Only if you truly cannot output transparency, use one perfectly flat pure green #00FF00 background instead.'
       : '',
     negativeLine(kind === 'web' ? WEB_NEGATIVE : GAME_NEGATIVE, img.negative),
   ]
@@ -1369,7 +1384,7 @@ export function sheetPrompt(
     transparent
       ? chroma
         ? 'Background: perfectly flat pure green #00FF00 everywhere outside the icons (chroma key), no shadows, gradients or texture on the background, do not use green inside any icon.'
-        : 'Transparent background (alpha), nothing outside the icons.'
+        : 'Transparent background: output a real transparent PNG (alpha channel), nothing outside the icons, no checkerboard. Only if you truly cannot output transparency, use one perfectly flat pure green #00FF00 background instead.'
       : 'Background: plain flat neutral color, identical in every cell.',
     `Icons in order, row by row starting at the top-left, left to right:\n${imgs.map((i, k) => `${k + 1}. ${i.prompt.trim()}`).join('\n')}`,
     imgs.length < cols * rows ? 'Leave the unused cells at the end empty (background only).' : '',

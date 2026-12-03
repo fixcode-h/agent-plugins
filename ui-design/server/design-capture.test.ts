@@ -122,3 +122,27 @@ test('找不到浏览器时和以前一样快速报「页面没有打开」', as
   const c = new DesignCaptures({ graceMs: 10, timeoutMs: 5_000, onNoPage: () => false })
   await assert.rejects(c.request('d1', view('c1')), { message: captureNoPage().message })
 })
+
+test('只有后台标签页时先拉无头浏览器，无头页连上就交给它', async () => {
+  let launched = 0
+  const c = new DesignCaptures({ graceMs: 20, timeoutMs: 500, launchGraceMs: 200, onNoPage: () => (launched++, true) })
+  let bgGot: CaptureRequest | null | undefined
+  void c.wait('d1', undefined, true).then((r) => (bgGot = r))
+  const shot = c.request('d1', view('c1'))
+  assert.equal(launched, 1)
+  const head = await c.wait('d1')
+  assert.equal(head?.id, 'c1')
+  assert.equal(bgGot, undefined, '后台页不该领走')
+  c.deliver('d1', 'c1', { png: Buffer.from('x'), rects: [] })
+  await shot
+  c.stop('d1', new Error('end'))
+})
+
+test('无头浏览器没连上时，宽限结束交给后台标签页', async () => {
+  const c = new DesignCaptures({ graceMs: 20, timeoutMs: 500, launchGraceMs: 30, onNoPage: () => true })
+  const bg = c.wait('d1', undefined, true)
+  const shot = c.request('d1', view('c1'))
+  assert.equal((await bg)?.id, 'c1')
+  c.deliver('d1', 'c1', { png: Buffer.from('x'), rects: [] })
+  await shot
+})

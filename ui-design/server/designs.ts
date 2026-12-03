@@ -485,6 +485,9 @@ export function designsApi(deps: {
     const ref = templateRef(d, source)
     // 九宫格图按透明处理：四周的圆角/花纹外面必须能抠掉，白底会被边距放大出来
     const transparent = img.transparent || !!img.nineSlice
+    // 生图（GPT 网页版、提供方、图片 CLI）按设计里选的底色出：默认直接要透明 PNG，选了纯绿底才让它画绿底；
+    // 两种出来都会经 normalizeGenerated 抠一遍（透明的不动，画成绿底的抠掉）。本机 ComfyUI 出不了透明，照旧用绿底
+    const chroma = transparent && cache.get(d.id)!.imageBg === 'green'
     // 写了它在模板里的位置：从确认的模板裁下这一块做参考（图片 CLI 当参考图，本机 ComfyUI 从它图生图）
     const tplId = conceptOf(cache.get(d.id) ?? d).approved
     const approvedFile = tplId ? conceptFile(cache.get(d.id) ?? d, tplId) : undefined
@@ -566,11 +569,11 @@ export function designsApi(deps: {
                 source,
                 {
                   prompt: withRevision(
-                    imagePrompt(img, cache.get(d.id)!.style, transparent, style, d.kind, !!ref || !!cropFile),
+                    imagePrompt(img, cache.get(d.id)!.style, chroma, style, d.kind, !!ref || !!cropFile),
                     revision,
                   ),
                   count,
-                  chroma: transparent,
+                  chroma,
                   concurrency: (await getSettings()).imageGen.concurrency,
                   // 裁下来的那一块放在前面：模型主要照它画，整张模板只看风格（和图片 CLI 一样）
                   references: [...(cropFile ? [cropFile] : []), ...(ref ? [ref] : [])],
@@ -581,9 +584,9 @@ export function designsApi(deps: {
                 job.abort.signal,
               )
             : await cliGenerate(
-                // 透明的图让模型画纯绿底，面板自己抠：比模型自己出透明图可靠
+                // 底色按设计里选的（见上面的 chroma）；出来的图面板再抠一遍
                 withRevision(
-                  imagePrompt(img, cache.get(d.id)!.style, transparent, style, d.kind, !!ref || !!cropFile),
+                  imagePrompt(img, cache.get(d.id)!.style, chroma, style, d.kind, !!ref || !!cropFile),
                   revision,
                 ),
                 count,
@@ -632,7 +635,8 @@ export function designsApi(deps: {
       width: Math.max(...imgs.map((i) => i.width)),
       height: Math.max(...imgs.map((i) => i.height)),
     })
-    const chroma = imgs.some((i) => i.transparent)
+    // 底色按设计里选的；本机 ComfyUI 出不了透明，照旧绿底
+    const chroma = imgs.some((i) => i.transparent) && (source.kind === 'local' || cache.get(d.id)!.imageBg === 'green')
     const ref = templateRef(d, source)
     const prompt = withRevision(sheetPrompt(imgs, cache.get(d.id)!.style, chroma, style, d.kind, !!ref), revision)
     imgs.forEach((img, i) => {
@@ -1953,6 +1957,7 @@ export function designsApi(deps: {
         annotations: doc.annotations,
         // 只影响之后出的图，AI 改树时也照收
         textLang: doc.textLang,
+        imageBg: doc.imageBg,
         ...(keepStructure
           ? {}
           : {
@@ -2346,7 +2351,7 @@ export function designsApi(deps: {
     .get('/:id/capture/wait', async (c) => {
       const d = await get(c.req.param('id'))
       if (!d) return bad(c, t('设计不存在'), 404)
-      return c.json({ capture: await captures.wait(d.id, c.req.raw.signal) })
+      return c.json({ capture: await captures.wait(d.id, c.req.raw.signal, c.req.query('bg') === '1') })
     })
     // 页面交回 AI 要的画布截图（screenshot 工具）；画不出来时交回原因
     .post('/:id/capture/:cid', async (c) => {
