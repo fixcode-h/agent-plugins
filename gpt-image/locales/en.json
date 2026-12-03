@@ -84,5 +84,6 @@
   "全部装到 Claude Code": "Install all to Claude Code",
   "{n} 个技能已装到 {dir}，新开的 Claude Code 会话就能用": "{n} skills installed to {dir}; new Claude Code sessions can use them",
   "面板里的对话会自动带上这些技能，不用装。要在面板外直接用 Claude Code 时，装到 Claude Code 的技能目录：": "Panel conversations get these skills automatically. To use them with Claude Code outside the panel, install them to Claude Code's skills folder:",
-  "插件包里没有这个技能": "This skill isn't in the plugin package"
+  "插件包里没有这个技能": "This skill isn't in the plugin package",
+  "改图要给修改要求或至少一条局部意见": "Editing needs an instruction or at least one region note"
 }
