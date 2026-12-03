@@ -154,22 +154,51 @@ $blender = "<Blender 的安装路径>\blender.exe"
 
 ## UE 怎么做（用户指定时）
 
-下表是一个 UE 项目的布局示例：这些脚本在那个项目里，不随本技能带。你的项目里有对应的脚本和目录就照用；没有的话按同样的分工自己建（母材质只在脚本里定义、贴图配置集中在一个 JSON），路径换成项目自己的。
+整条 UE 流水线的脚本都在技能的 `tools/ue/` 里，换工程也能带走：
 
-| 内容 | 位置 |
-| --- | --- |
-| 参考图、生图原图、烘焙结果 | `SourceArt/Environment/StylizedMaterials/{Reference,Textures/BaseColor,Textures/Height,Textures/Final}` |
-| 贴图与实例的配置 | `SourceArt/Environment/StylizedMaterials/Scripts/materials.json` |
-| 烘焙脚本 | `build_maps.py`（单层）、`build_composite.py`（多层合成），同目录 |
-| 导入贴图、建材质实例 | `ue_build_materials.py`（编辑器内执行） |
-| 预览关卡与截图 | `ue_preview.py`（圆柱 + 墙，环境变量 `STYLIZED_PREVIEW` 选材质） |
-| 母材质 | `SourceArt/Rendering/Scripts/build_env_surface.py` → `/Game/Rendering/Materials/M_EnvSurface` |
-| 场景灯光与后期 | `SourceArt/Rendering/Scripts/tune_scene_style_stylized.py` |
-| 规范 | `docs/rendering/material-standard.md` |
+| 脚本 | 做什么 | 在哪跑 |
+| --- | --- | --- |
+| `build_maps.py` | 单层材质：从生图的基础色 + 高度图烘出 `_BC / _H / _N / _ORM`（另有填砂浆、块面朝向、颜色校正） | 命令行 |
+| `build_composite.py` | 多层材质：按遮罩把几层材料合成一张统一高度图再烘焙（灰泥剥落露砖这类） | 命令行 |
+| `materials.example.json` | 上面两个脚本和 UE 实例的配置示例（本项目红砖、灰泥砖的实际配置） | — |
+| `build_env_surface.py` | 母材质 `M_EnvSurface`：世界坐标铺贴图、视差遮蔽 + 自阴影、大尺度变化、Toon 明暗 | 编辑器（被下面的脚本 import） |
+| `style_lib.py` | 建材质节点的小工具和统一调色 / Toon 明暗（`build_env_surface.py` 依赖它） | 编辑器 |
+| `ue_build_materials.py` | 导入贴图、重建母材质、按配置建材质实例 | 编辑器 |
+| `ue_preview.py` | 导入 + 建实例 + 摆圆柱和墙的预览关卡 + 截两张图后退出 | 独立编辑器进程 |
+| `tune_scene_style_stylized.py` | 预览场景的灯光、天光、曝光、后期（场景风格预设） | 编辑器（`ue_preview.py` 自动调用） |
+
+配置（环境变量）：
+
+| 变量 | 作用 | 默认（本项目） |
+| --- | --- | --- |
+| `MATERIAL_KIT` | 材料目录：下面有 `Textures/{BaseColor,Height,Final}` 和 `materials.json`（或 `Scripts/materials.json`） | `SourceArt/Environment/StylizedMaterials` |
+| `MATERIAL_CONTENT` | 贴图和材质实例放在哪个内容目录 | `/Game/Environment/StylizedMaterials` |
+| `MATERIAL_DEFAULT` | 母材质的默认贴图组 | 配置里第一个实例的 `maps` |
+| `MATERIAL_PREVIEW_MAP` | 预览关卡 | `/Game/Maps/StylizedMaterials/L_StylizedPreview` |
+| `STYLIZED_PREVIEW` | 预览哪个实例 | 配置里第一个 |
+
+```powershell
+$ue = "<本技能目录>/tools/ue"
+python "$ue/build_maps.py" RedBrick                    # 烘焙单层材质（在工程根目录跑）
+python "$ue/build_composite.py" PlasterBrick           # 烘焙多层材质
+$env:STYLIZED_PREVIEW = "RedBrick"                      # 预览：起一个独立编辑器，截图后自动退出
+& "<UE>/Engine/Binaries/Win64/UnrealEditor.exe" <工程名>.uproject -ExecCmds="py <tools/ue/ue_preview.py 的绝对路径>"
+```
+
+截图在 `Saved/Screenshots/WindowsEditor/StylizedPreview_<名>_{Cylinder,Overview}.png`。本项目要先拉起 ZenServer（`Tools/StartEditor.ps1 -ZenOnly`），并用 `-ExecCmds` 而不是 `-ExecutePythonScript`（后者跑完脚本立即退出，等不到截图）。
+
+换到别的工程要先有的东西（`build_env_surface.py` 开头也写了）：
+
+- 渲染设置开 Substrate（Toon BSDF 是 Substrate 节点）
+- `style_lib.py` 用到的调色函数 `MF_StyleGrade` 和全局参数 `MPC_Style`（本项目由 `SourceArt/Rendering/Scripts/build_stylized_materials.py` 建，规范见 `docs/rendering/material-standard.md`）
+- 一张可平铺的块状噪声贴图（`build_env_surface.py` 的 `MACRO_NOISE`）
+- 场景风格（`TkSceneStyleActor` 和 `DA_SceneStyle_Playground`）可选：没有时 `ue_preview.py` 只摆太阳、天空、天光、雾，用引擎默认值；地面材质找不到时用引擎的基础材质
+
+本项目在 `SourceArt/` 下还有这几个脚本的工程副本（`SourceArt/Environment/StylizedMaterials/Scripts/`、`SourceArt/Rendering/Scripts/`），功能相同，区别只是路径写死在本工程。改了一边要同步另一边；新工程只用技能里这一份。
 
 UE 的约束：不手改 `Content/` 下的二进制资产；母材质只在脚本里定义；数值都做成实例参数或配置；贴图和 `.uasset` 走 LFS。
 
-两个软件共用的部分（参考图、生图原图、烘焙结果、`materials.json`、`build_maps.py`、`build_composite.py`）就是上表前三行。生图用 `gpt-image` 技能（GPT 生图插件的 `gptimage_generate` 工具），耗的是用户的额度，只出需要的。
+两个软件共用的部分（参考图、生图原图、烘焙结果、`materials.json`、`build_maps.py`、`build_composite.py`）放在材料目录里；Blender 直接读 `Textures/Final` 下烘好的贴图。生图用 `gpt-image` 技能（GPT 生图插件的 `gptimage_generate` 工具），耗的是用户的额度，只出需要的。
 
 ## 参考资料
 

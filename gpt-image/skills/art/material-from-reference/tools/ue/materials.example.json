@@ -1,0 +1,150 @@
+{
+  "_说明": "每个风格化材质的贴图来源与烘焙参数。base_color / height 是 GPT 生成的原图（Textures/BaseColor、Textures/Height 下的文件名）；其余贴图由 build_maps.py 从高度图算出。normal_strength：法线强度；roughness：[最低, 最高]，高处取最低值、凹处取最高值；metallic：0–1；ao_strength：缝隙 AO 的深浅。 macro_normal：{floor, blur, strength} 加强每块砖 / 石板的整体朝向（见 build_maps.py）。normal_strength 按「视差深度 × 1024」填，法线和材质里的视差才一致。",
+  "size": 1024,
+  "materials": {
+    "WoodPlanks": {
+      "base_color": "20261202_234016_T_Stylized_WoodPlanks_BC.png",
+      "height": "20261202_234111_T_Stylized_WoodPlanks_H.png",
+      "normal_strength": 6.0,
+      "roughness": [
+        0.62,
+        0.85
+      ],
+      "metallic": 0.0,
+      "ao_strength": 1.0
+    },
+    "RedBrick": {
+      "base_color": "20261203_010453_T_Stylized_RedBrick3_BC.png",
+      "height": "20261203_010325_T_Stylized_RedBrick2_H.png",
+      "normal_strength": 26.0,
+      "macro_normal": {
+        "floor": 0.45,
+        "blur": 9.0,
+        "strength": 50.0
+      },
+      "roughness": [
+        0.78,
+        0.95
+      ],
+      "metallic": 0.0,
+      "ao_strength": 0.7,
+      "color": "#B47C73"
+    },
+    "PlasterRough": {
+      "base_color": "20261203_002427_T_Stylized_PlasterRough_BC.png",
+      "height": "20261203_002545_T_Stylized_PlasterRough_H.png",
+      "normal_strength": 4.0,
+      "roughness": [
+        0.85,
+        0.97
+      ],
+      "metallic": 0.0,
+      "ao_strength": 0.8
+    },
+    "PlasterCream": {
+      "base_color": "20261202_235445_T_Stylized_PlasterCream_BC.png",
+      "height": "20261202_235643_T_Stylized_PlasterCream_H.png",
+      "normal_strength": 2.0,
+      "roughness": [
+        0.78,
+        0.92
+      ],
+      "metallic": 0.0,
+      "ao_strength": 0.4
+    }
+  },
+  "_composites说明": "多层离线合成（build_composite.py）：几层材料按剥落遮罩叠成一张统一高度场，输出一套 BC / H / N / ORM。字段含义见 build_composite.py 文件头。颜色是从参考图量出来的固有色。",
+  "composites": {
+    "PlasterBrick": {
+      "size": 2048,
+      "mask": "20261203_001138_T_Stylized_PlasterPeel2_Mask.png",
+      "layers": [
+        {
+          "material": "RedBrick",
+          "tiling": 1,
+          "base": 0.17,
+          "amp": 0.3,
+          "color": "#A26A61",
+          "color_low": "#B9A78F",
+          "roughness": [
+            0.8,
+            0.95
+          ]
+        },
+        {
+          "material": "PlasterRough",
+          "tiling": 2,
+          "base": 0.58,
+          "amp": 0.1,
+          "color": "#CDBBA2",
+          "roughness": [
+            0.9,
+            0.97
+          ]
+        },
+        {
+          "material": "PlasterCream",
+          "tiling": 1,
+          "base": 0.9,
+          "amp": 0.035,
+          "color": "#E6D7C0",
+          "color_variation": 0.6,
+          "roughness": [
+            0.82,
+            0.9
+          ]
+        }
+      ],
+      "thresholds": [
+        0.25,
+        0.75
+      ],
+      "edge_width": 0.05,
+      "chip": 0.05,
+      "rim": [
+        0.03,
+        0.05
+      ],
+      "depth": 0.035,
+      "ao_strength": 1.0
+    }
+  },
+  "_instances说明": "UE 里的材质实例，由 ue_build_materials.py 建在 /Game/Environment/StylizedMaterials/Materials，母材质 M_EnvSurface。maps：贴图组名（T_Stylized_<名>_{BC,N,ORM,H}）；scalars / vectors / switches 覆盖母材质参数。ParallaxDepth 要和 composites 的 depth 一致。",
+  "instances": {
+    "RedBrick": {
+      "maps": "RedBrick",
+      "scalars": {
+        "TileSize": 100.0,
+        "ParallaxDepth": 0.025,
+        "AOStrength": 0.85,
+        "ShadowStrength": 0.6,
+        "Saturation": 0.66
+      },
+      "vectors": {
+        "ShadowTint": [
+          0.55,
+          0.42,
+          0.36
+        ],
+        "MacroTint": [
+          0.8,
+          0.74,
+          0.72
+        ]
+      },
+      "switches": {}
+    },
+    "PlasterBrick": {
+      "maps": "PlasterBrick",
+      "scalars": {
+        "TileSize": 300.0,
+        "ParallaxDepth": 0.035,
+        "AOStrength": 0.8,
+        "ShadowStrength": 0.6,
+        "Saturation": 0.72
+      },
+      "vectors": {},
+      "switches": {}
+    }
+  }
+}
