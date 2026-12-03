@@ -228,6 +228,40 @@ test('循环里的块（如果）每轮合进同一行，块里的步骤也合�
   )
 })
 
+test('循环里写了 id 的如果：没走分支的轮次和走了分支的轮次合成一行（用户 2026-12-03）', () => {
+  const skip = () => [
+    r({ path: 'steps.0.do.0', title: '读剧情玩家状态' }),
+    r({ path: 'steps.0.do.1', id: 'onLine', action: 'if', block: true, message: '条件都不成立，没有 else' }),
+  ]
+  const take = () => [
+    r({ path: 'steps.0.do.0', title: '读剧情玩家状态' }),
+    r({ path: 'steps.0.do.1.then.0' }),
+    r({ path: 'steps.0.do.1', id: 'onLine', action: 'if', block: true, message: '走了 then' }),
+  ]
+  const rows = callTree([...skip(), ...skip(), ...skip(), ...skip(), ...take(), ...take()])
+  assert.deepEqual(
+    rows.map((x) => [x.key, x.depth, x.times]),
+    [
+      ['steps.0', 0, undefined],
+      ['steps.0.do.0', 1, 6],
+      ['onLine', 1, 6],
+      ['steps.0.do.1.then.0', 2, 2],
+    ],
+  )
+  assert.equal((rows[2].step as unknown as { message: string }).message, '走了 then')
+  // 先走分支、后面几轮没走：同样合进一行
+  const back = callTree([...take(), ...skip(), ...skip()])
+  assert.deepEqual(
+    back.map((x) => [x.key, x.depth, x.times]),
+    [
+      ['steps.0', 0, undefined],
+      ['steps.0.do.0', 1, 3],
+      ['steps.0.do.1', 1, 3],
+      ['steps.0.do.1.then.0', 2, undefined],
+    ],
+  )
+})
+
 test('循环还在跑：合并后的行照样挂在块的占位行下面', () => {
   const rows = callTree([r({ path: 'steps.0.do.0' }), r({ path: 'steps.0.do.0' })])
   assert.deepEqual(
