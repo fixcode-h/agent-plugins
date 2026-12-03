@@ -18,6 +18,12 @@ export const isWebSource = (s: ImageSource): s is WebSource => s.kind === 'brows
 export const recordKind = (s: ImageSource): 'browser' | 'local' | 'cli' =>
   isWebSource(s) ? 'browser' : s.kind === 'local' ? 'local' : 'cli'
 
+/**
+ * 这个来源能不能带参考图：图片 CLI 和网页生图提供方（GPT 生图把参考图作为附件上传）能，
+ * 面板自带扩展的 Gemini 标签页不能。以前只认图片 CLI，走 GPT 生图时原画、模板都没带上（2026-12-03）
+ */
+export const refersImages = (s: ImageSource) => s.kind === 'cli' || s.kind === 'provider'
+
 /** 能不能几张同时出：旧版扩展只能一张张来，提供方自己说 */
 export const webParallel = (s: WebSource) =>
   s.kind === 'browser' ? browserParallel() : !!imageProvider(s.id)?.parallel
@@ -29,6 +35,8 @@ export function webGenerate(
     count: number
     chroma: boolean
     concurrency: number
+    /** 参考图的本机路径（确认的模板、要改的那张原画、模板里裁下的那块），提供方作为附件上传 */
+    references?: string[]
     /** 谁在用：提供方按它区分对话归属、在自己的界面上显示 */
     owner: string
     onProgress?: (text: string) => void
@@ -43,6 +51,7 @@ export function webGenerate(
     prompt: o.prompt,
     count: o.count,
     chroma: o.chroma,
+    references: o.references?.length ? o.references : undefined,
     owner: o.owner,
     onProgress: o.onProgress,
     onImage: o.onImage,
