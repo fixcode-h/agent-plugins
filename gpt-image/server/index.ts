@@ -30,10 +30,12 @@ const activate: ActivateServer = (ctx) => {
   const bundled = bundledExtVersion(ctx.dir)
   let lastOpen = 0
 
+  // 同时生成的对话数上限：本机服务排队和提供方的对话池共用
+  const maxParallel = () => Math.min(Math.max(Math.round(num('maxParallel', 5)), 1), 8)
   const host = new BridgeHost({
     port,
     token,
-    maxParallel: () => Math.min(Math.max(Math.round(num('maxParallel', 5)), 1), 8),
+    maxParallel,
     workerIdleMin: () => Math.max(0, num('workerIdleMin', 30)),
     bundledVersion: () => bundled,
     // 扩展没连上：浏览器多半没开，按设置打开 ChatGPT（两分钟内最多一次，免得一排任务开一排窗口）
@@ -51,7 +53,7 @@ const activate: ActivateServer = (ctx) => {
   void host.listen()
   const convs = new ConvBook(ctx.dataDir)
   const service = createService({ host, convs, bundledVersion: () => bundled })
-  const unregister = registerProvider({ host, t: ctx.t })
+  const unregister = registerProvider({ host, t: ctx.t, maxParallel })
 
   /** 默认存哪：插件参数「保存目录」（相对路径按对话的工作目录算），空时是对话目录下的 images/ */
   const outDirFor = (taskId: string, cwd: string) => {
@@ -71,7 +73,7 @@ const activate: ActivateServer = (ctx) => {
       extensionDir,
       browsers: installedBrowsers(),
       tabs: [],
-      maxParallel: Math.min(Math.max(Math.round(num('maxParallel', 5)), 1), 8),
+      maxParallel: maxParallel(),
       running: host.running,
       jobs: host.jobs,
       quota: host.quota && host.quota.until > Date.now() ? host.quota : undefined,
