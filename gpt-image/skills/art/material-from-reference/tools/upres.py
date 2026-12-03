@@ -13,11 +13,14 @@
   --bevel 0.006          倒角宽度（占贴图边长的比例）；越大边越圆
   --tilt 0.05 --offset 0.05  每块的倾斜、高低差（0–1 高度），风格化可以拉大
   --sculpt 0.6           保留生图高度图里块面大起伏和缺口的比例（0 = 完全平）
+  --form-scale 10        保留生图高度图里多大尺度以内的形状（原图像素）：默认 10 只留凹坑缺口；瓦的拱形、整片的倾斜这类大形状要调大（约块宽的 1/3）
   --smooth 1.2           去掉生图高度图颗粒的模糊半径（原图像素），越大越平滑
   --surface 0.0015       块面细微起伏（目标分辨率下）的幅度，0 = 镜面般平
   --outline 1.8          块轮廓的平滑半径（原图像素）：越大轮廓越圆顺、小缺口和小孔越少
+  --min-unit 0.6         宽度不到典型块宽这个比例的短块，和同一行隔壁的块合并（接缝处被截短的块排成一列会看出重复）；0 = 不合并
   --color '#A35E50'      块的平均固有色（不填就用生图的颜色）
   --unit-color-var 0.7   保留生图里块内颜色深浅变化的比例
+  --unit-spread 1.0      块与块之间深浅、冷暖差别的倍数（1 = 照生图；打分「大形状」偏弱、每块颜色太接近时调大到 1.5–2.5）
   --edge-wear 0.05       块的棱角提亮（磨损掉色）
   --mortar-level 0.30    缝里填充的高度（0–1）
   --mortar-color '#C9BBA8'   填充的颜色；不填就取生图里缝的平均色
@@ -114,10 +117,94 @@ def label_units(mask):
     return inv, int(inv.max()) + 1
 
 
+def find_units(h_s, outline):
+    """从（归一化的）源高度图认块：返回 块的软遮罩、每像素的块编号（缝 = -1）、块数。全部按环绕边界处理。"""
+    hb = blur(h_s, 1.5)
+    thr = (np.percentile(hb, 10) + np.percentile(hb, 90)) / 2
+    raw = hb > thr
+    raw = blur(raw.astype(np.float32), 2.0) > 0.65                    # 开运算：先收再放，去掉伸进缝里的细长突起
+    raw = blur(raw.astype(np.float32), 2.0) > 0.35
+    unit_soft_s = blur(raw.astype(np.float32), outline)            # 块的软遮罩：轮廓平滑，大的缺口保留，小孔填上
+    core = unit_soft_s > 0.75                                      # 收紧一点再编号，保证相邻块分得开
+    lab_s, count = label_units(core)
+    for _ in range(16):  # 编号是在收紧的范围里做的：把它向外扩到整块（含边缘），否则边上会落到「无编号」
+        grow = lab_s
+        for ax, sh in ((0, 1), (0, -1), (1, 1), (1, -1)):
+            grow = np.maximum(grow, np.roll(lab_s, sh, ax))
+        lab_s = np.where((lab_s < 0) & (unit_soft_s > 0.2), grow, lab_s)
+    return unit_soft_s, lab_s, count
+
+
+def circ_span(cols, n):
+    """一组列号（环绕）占的连续区间：返回 (起点, 长度)，起点可以在右边、跨过边界接到左边"""
+    c = np.sort(np.unique(cols))
+    gaps = np.diff(np.concatenate([c, [c[0] + n]]))
+    k = int(np.argmax(gaps))
+    start = int(c[(k + 1) % len(c)])
+    return start, int(n - gaps[k] + 1)
+
+
+def merge_short_units(h_s, bc_s, lab_s, count, min_unit, edge=3):
+    """把太短的块和同一行相邻的块合成一块：填掉中间的竖缝，高度和颜色从两块里面向缝里线性过渡。
+
+    生图的原图左右本来接不上，seamfix 裁切只有两个自由度，对不齐每一行的竖缝，接缝处总会留下被截短的块；
+    这些短块在每张贴图的同一个位置排成一列，平铺后一眼看出重复。合并后接缝处是正常长度的块。
+    返回 (h_s, bc_s, 合并了几块, 典型块宽)。"""
+    n = h_s.shape[0]
+    h_s, bc_s = h_s.copy(), bc_s.copy()
+    spans = {}
+    for u in range(count):
+        ys, xs = np.nonzero(lab_s == u)
+        if xs.size:
+            spans[u] = (ys, xs, circ_span(xs, n)[1])
+    widths = np.array([s[2] for s in spans.values()])
+    typ = float(np.median(widths[widths < n * 0.9])) if widths.size else 0.0
+    if typ <= 0:
+        return h_s, bc_s, 0, typ
+    reach = int(0.35 * typ)  # 竖缝最宽算到典型块宽的 35%，再远就不是「隔壁那块」
+    h_ref = blur(h_s, 2.0)
+    bc_ref = np.stack([blur(bc_s[..., c], 2.0) for c in range(3)], -1)
+    done, merged = set(), 0
+    for u in sorted(spans, key=lambda k: spans[k][2]):
+        ys, xs, w = spans[u]
+        if w >= min_unit * typ or u in done:
+            continue
+        votes = {}
+        rows = {}
+        for y in np.unique(ys):
+            s0, ln = circ_span(xs[ys == y], n)
+            for side, edge_x, step in (("r", s0 + ln - 1, 1), ("l", s0, -1)):
+                for k in range(1, reach + 2):
+                    v = lab_s[y, (edge_x + step * k) % n]
+                    if v >= 0 and v != u:
+                        votes[(side, v)] = votes.get((side, v), 0) + 1
+                        rows.setdefault((side, v), []).append((y, edge_x, step, k))
+                        break
+        if not votes:
+            continue
+        # 选在最多行里挨着的那块；行数差不多时选更短的那块，合起来不至于太长
+        best = max(votes, key=lambda key: (votes[key], -spans.get(key[1], (0, 0, n))[2]))
+        cedge = max(edge, int(0.12 * typ))  # 颜色过渡带更宽：两块原来的颜色不同，窄了会在合成的块中间看出一条分界
+        for y, edge_x, step, k in rows[best]:
+            # 端点从模糊过的图里取：单个像素带着生图的颗粒，逐行取会在过渡区拉出横条纹
+            for arr, ref, e in ((h_s, h_ref, edge), (bc_s, bc_ref, cedge)):
+                a = (edge_x - step * e) % n            # 本块里面 e 像素处
+                b = (edge_x + step * (k + e)) % n      # 隔壁块里面 e 像素处
+                m = k + 2 * e
+                t = np.arange(1, m, dtype=np.float32) / m
+                xs_fill = (a + step * np.arange(1, m)) % n
+                if arr.ndim == 3:
+                    t = t[:, None]
+                arr[y, xs_fill] = ref[y, a] * (1 - t) + ref[y, b] * t
+        done.update((u, best[1]))
+        merged += 1
+    return h_s, bc_s, merged, typ
+
+
 def options(argv):
     d = dict(bc=None, height=None, out_dir=None, name=None, size="8192", tile="1.0", depth="0.025", bevel="0.006",
-             tilt="0.05", offset="0.05", sculpt="0.6", smooth="1.2", surface="0.0015", unit_color_var="0.7", edge_wear="0.05",
-             color=None, mortar_level="0.30", mortar_color=None, mortar_grain="1.0", rough="0.70,0.93", ao="0.7", seed="11", outline="1.8")
+             tilt="0.05", offset="0.05", sculpt="0.6", form_scale="10", smooth="1.2", surface="0.0015", unit_color_var="0.7", edge_wear="0.05",
+             min_unit="0.6", unit_spread="1.0", color=None, mortar_level="0.30", mortar_color=None, mortar_grain="1.0", rough="0.70,0.93", ao="0.7", seed="11", outline="1.8")
     i = 0
     while i < len(argv):
         k = argv[i][2:].replace("-", "_")
@@ -144,19 +231,12 @@ def main(argv):
     h_s = np.asarray(src_h, np.float32) / 255
     lo, hi = np.percentile(h_s, [1, 99])
     h_s = np.clip((h_s - lo) / max(hi - lo, 1e-4), 0, 1)
-    hb = blur(h_s, 1.5)
-    thr = (np.percentile(hb, 10) + np.percentile(hb, 90)) / 2
-    raw = hb > thr
-    raw = blur(raw.astype(np.float32), 2.0) > 0.65                    # 开运算：先收再放，去掉伸进缝里的细长突起
-    raw = blur(raw.astype(np.float32), 2.0) > 0.35
-    unit_soft_s = blur(raw.astype(np.float32), float(o["outline"]))  # 块的软遮罩：轮廓平滑，大的缺口保留，小孔填上
-    core = unit_soft_s > 0.75                                      # 收紧一点再编号，保证相邻块分得开
-    lab_s, count = label_units(core)
-    for _ in range(16):  # 编号是在收紧的范围里做的：把它向外扩到整块（含边缘），否则边上会落到「无编号」
-        grow = lab_s
-        for ax, sh in ((0, 1), (0, -1), (1, 1), (1, -1)):
-            grow = np.maximum(grow, np.roll(lab_s, sh, ax))
-        lab_s = np.where((lab_s < 0) & (unit_soft_s > 0.2), grow, lab_s)
+    unit_soft_s, lab_s, count = find_units(h_s, float(o["outline"]))
+    if f("min_unit") > 0:
+        h_s, bc_s, merged, typ = merge_short_units(h_s, bc_s, lab_s, count, f("min_unit"))
+        if merged:
+            unit_soft_s, lab_s, count = find_units(h_s, float(o["outline"]))
+            log(f"合并了 {merged} 块短于典型块宽 {f('min_unit'):.0%}（{typ:.0f}px）的块")
     log(f"源图 {N}px：认出 {count} 块，缝占 {100 * (unit_soft_s < 0.5).mean():.0f}%")
 
     # 每块的颜色（线性平均）、中心（环绕平均）、随机高低和倾斜
@@ -172,13 +252,18 @@ def main(argv):
     mean_c, cx, cy, w_px = (np.asarray(a, np.float32) for a in (mean_c, cx, cy, w_px))
     if o["color"]:  # 把所有块的平均色拉到目标固有色，块与块之间的差别保留
         mean_c = mean_c * (srgb_to_lin(hex_rgb(o["color"])) / np.maximum((mean_c * area[:, None]).sum(0) / area.sum(), 1e-4))
+    if f("unit_spread") != 1.0:  # 放大 / 缩小块与块之间的深浅、冷暖差别（对数空间里按比例），总的平均色不变
+        avg = np.maximum((mean_c * area[:, None]).sum(0) / area.sum(), 1e-4)
+        mean_c = avg * np.exp(np.log(np.maximum(mean_c, 1e-4) / avg) * f("unit_spread"))
+        mean_c = mean_c * (avg / np.maximum((mean_c * area[:, None]).sum(0) / area.sum(), 1e-4))
     off = rng.uniform(-1, 1, count).astype(np.float32) * f("offset")
     tlx = rng.uniform(-1, 1, count).astype(np.float32) * f("tilt")
     tly = rng.uniform(-1, 1, count).astype(np.float32) * f("tilt") * 0.6
 
     # 块面的大起伏：去掉颗粒（smooth），再减去更大尺度的平均（只留凹坑、缺口、抹痕）
-    detail_s = blur(h_s, f("smooth")) - blur(h_s, 10.0)
-    detail_s = np.clip(detail_s, -0.25, 0.25) * unit_soft_s
+    detail_s = blur(h_s, f("smooth")) - blur(h_s, f("form_scale"))
+    lim = 0.25 if f("form_scale") <= 10 else 0.5  # 保留大形状时幅度也大（瓦的拱形），上限跟着放宽
+    detail_s = np.clip(detail_s, -lim, lim) * unit_soft_s
     # 块内颜色深浅：只在块内做归一化模糊，避免缝的颜色渗进来
     w = blur(unit_soft_s, 3.0) + 1e-4
     var_s = np.stack([blur(bc_s[..., c] * unit_soft_s, 3.0) / w for c in range(3)], -1)

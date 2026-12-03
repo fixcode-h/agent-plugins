@@ -14,6 +14,8 @@
 法线：贴图是切线空间（DirectX），在材质里按上面的铺法转成世界空间输出（材质的「切线空间法线」关闭）。
 底色过 MF_StyleGrade，明暗用 Toon BSDF + TP_Surface（见 surface_profile()；规范见 docs/rendering/material-standard.md）。
 Toon BSDF 没有 AO 输入，AO 和自阴影都乘进底色。
+覆盖层（静态开关 UseOverlay，默认关）：苔藓 / 积雪 / 灰尘这类长在表面上的东西单独一套贴图（Overlay*Tex），
+  按结构层高度（低处先长）、覆盖层自身高度、大尺度噪声、朝上程度算遮罩，覆盖量 OverlayAmount；长满的缝在视差里被填平。
 
 在编辑器 Python 里 import 后调用 build()；重跑时原地重建节点，材质实例保持有效。
 
@@ -29,11 +31,13 @@ from style_lib import link, node, scalar, vector
 
 PATH = '/Game/Rendering/Materials'
 NAME = 'M_EnvSurface'
+NAME_DISPLACED = 'M_EnvSurface_Displaced'
+DISPLACE_MAX = 30.0  # 置换版的最大置换（cm，材质属性）；实际置换由实例参数 DisplacementDepth 决定，不超过它
 TEX_DIR = '/Game/Environment/StylizedMaterials/Textures'
 ST = unreal.MaterialSamplerType
 CT = unreal.CustomMaterialOutputType
 
-G_SURF, G_UV, G_POM, G_MACRO = '1 表面', '2 铺法', '3 视差', '4 大尺度变化'
+G_SURF, G_UV, G_POM, G_MACRO, G_OVL = '1 表面', '2 铺法', '3 视差', '4 大尺度变化', '5 覆盖层'
 MACRO_NOISE = '/Game/Rendering/Textures/T_FurClumpNoise'  # 可平铺的块状噪声，G 通道（雪地 M_SnowGround 也用它）
 
 SURFACE_PROFILE = '/Game/Rendering/Toon/TP_Surface'
@@ -69,13 +73,13 @@ float2 maxOff = -Vt.xy / max(Vt.z, 0.3) * Depth;
 int Steps = (int)lerp(40.0, 12.0, saturate(Vt.z));
 float stepT = 1.0 / Steps;
 float t = 0.0, prevT = 0.0;
-float h = Tex.SampleGrad(TexSampler, UV, dx, dy).r, prevH = h;
+float h = max(Tex.SampleGrad(TexSampler, UV, dx, dy).r, Fill), prevH = h;
 for (int i = 0; i < Steps; i++)
 {
     if (1.0 - t <= h) break;
     prevT = t; prevH = h;
     t += stepT;
-    h = Tex.SampleGrad(TexSampler, UV + maxOff * t, dx, dy).r;
+    h = max(Tex.SampleGrad(TexSampler, UV + maxOff * t, dx, dy).r, Fill);
 }
 float a = (1.0 - prevT) - prevH;
 float b = h - (1.0 - t);
@@ -94,12 +98,22 @@ if (Lt.z > 0.02)
     for (int j = 1; j <= M; j++)
     {
         float s = span * (float)j / (float)M;
-        float sh = Tex.SampleGrad(TexSampler, uvh + lOff * s, dx, dy).r;
+        float sh = max(Tex.SampleGrad(TexSampler, uvh + lOff * s, dx, dy).r, Fill);
         occ = max(occ, saturate((sh - (hh + s) - 0.01) * Hardness));
     }
     occ *= saturate(Lt.z * 6.0);
 }
 return float3(uvh, 1.0 - occ);
+'''
+
+
+# 覆盖层遮罩：结构层越低越容易长（像积雪 / 苔藓先填进缝里），覆盖层自己的高度让边缘有毛刺感，
+# 大尺度噪声打散，朝上的面多长一些。按高度比较做过渡（不是线性渐变）。Amount = 0 时完全没有
+OVERLAY_HLSL = '''
+float baseH = Tex.SampleGrad(TexSampler, UV, DX, DY).r;
+float level = Amount + (Noise - 0.5) * NoiseStrength + saturate(Nrm.z) * UpFacing;
+float surf = level + (OvH - 0.5) * Thickness;
+return Amount <= 0.0 ? 0.0 : saturate((surf - baseH) * Sharpness + 0.5);
 '''
 
 
@@ -172,9 +186,9 @@ def _one_minus_lerp(m, value, amount, x, y, value_out=''):
     return e
 
 
-def _sample(m, name, default, sampler, uv, ddx, ddy, x, y, desc):
+def _sample(m, name, default, sampler, uv, ddx, ddy, x, y, desc, group=G_SURF):
     """贴图采样。mip 用视差之前的 UV 求导：视差后的 UV 在断面处不连续，直接求导会在边缘采到最小的 mip，出一圈杂线"""
-    e = node(m, unreal.MaterialExpressionTextureSampleParameter2D, x, y, parameter_name=name, sampler_type=sampler, group=G_SURF)
+    e = node(m, unreal.MaterialExpressionTextureSampleParameter2D, x, y, parameter_name=name, sampler_type=sampler, group=group)
     e.set_editor_property('texture', unreal.load_asset(default))
     e.set_editor_property('desc', desc)
     e.set_editor_property('mip_value_mode', unreal.TextureMipValueMode.TMVM_DERIVATIVE)
@@ -184,8 +198,10 @@ def _sample(m, name, default, sampler, uv, ddx, ddy, x, y, desc):
     return e
 
 
-def build(default='T_Stylized_RedBrick'):
-    m = S.material(NAME, PATH)
+def build(default='T_Stylized_RedBrick', displaced=False):
+    """displaced=True 建置换版 M_EnvSurface_Displaced：Nanite 曲面细分 + 置换，表面真的鼓出来（轮廓、自投影都有），
+    视差只给不置换的版本用。曲面细分是材质级属性、不能按实例开关，所以分成两个母材质，普通版不为细分付开销"""
+    m = S.material(NAME_DISPLACED if displaced else NAME, PATH)
     m.set_editor_property('tangent_space_normal', False)
     VT = unreal.MaterialVectorCoordTransform
     VS = unreal.MaterialVectorCoordTransformSource
@@ -215,9 +231,10 @@ def build(default='T_Stylized_RedBrick'):
 
     # 世界坐标
     wp = node(m, unreal.MaterialExpressionWorldPosition, -4700, 500)
-    size = scalar(m, 'TileSize', 300.0, -4700, 650, G_UV, '贴图尺寸（cm）\n按世界坐标铺时，一张贴图覆盖的边长', 50.0, 2000.0)
-    uv_world = _custom(m, -4350, 500, 'WorldUV', AXIS_HLSL + 'return float2(dot(P, T), dot(P, B)) / Size;', CT.CMOT_FLOAT2,
-                       [('P', wp, ''), ('Nrm', n_ws, ''), ('Size', size, '')])
+    size = scalar(m, 'TileSize', 300.0, -4700, 650, G_UV, '贴图尺寸（cm）\n按世界坐标铺时，一张贴图覆盖的高度（纵向边长）', 50.0, 2000.0)
+    aspect = scalar(m, 'TileAspect', 1.0, -4700, 750, G_UV, '贴图宽高比\n一张贴图在世界里的宽 ÷ 高；贴图被裁切拉伸过（seamfix 保留不到 90%）时用它补回单元的比例', 0.25, 4.0)
+    uv_world = _custom(m, -4350, 500, 'WorldUV', AXIS_HLSL + 'return float2(dot(P, T) / Aspect, dot(P, B)) / Size;', CT.CMOT_FLOAT2,
+                       [('P', wp, ''), ('Nrm', n_ws, ''), ('Size', size, ''), ('Aspect', aspect, '')])
     t_world = _custom(m, -4350, 650, 'WorldT', AXIS_HLSL + 'return T;', CT.CMOT_FLOAT3, [('Nrm', n_ws, '')])
     b_world = _custom(m, -4350, 780, 'WorldB', AXIS_HLSL + 'return B;', CT.CMOT_FLOAT3, [('Nrm', n_ws, '')])
 
@@ -227,6 +244,13 @@ def build(default='T_Stylized_RedBrick'):
     uv = by_world(uv_world, uv_mesh, 100)
     t_ws = by_world(t_world, t_mesh, 300)
     b_ws = by_world(b_world, b_mesh, 500)
+
+    # ---- 覆盖层的开关和覆盖量（视差要用：长满的地方缝被填平，不再往下陷）----
+    ov_desc = '覆盖层\n开：叠一层苔藓 / 积雪 / 灰尘，按结构层的高低长在缝里和低处，覆盖量可调；关：没有覆盖层（默认）'
+    ov_amt = scalar(m, 'OverlayAmount', 0.35, -4050, 1700, G_OVL, '覆盖量\n0 为没有；越大长得越高、盖住的越多（和结构层高度比较，0.3 左右填满缝）', 0.0, 1.0)
+    fill_on = node(m, unreal.MaterialExpressionMultiply, -3850, 1700, const_b=0.85)
+    link(ov_amt, '', fill_on, 'A')
+    fill = _switch(m, 'UseOverlay', False, ov_desc, fill_on, node(m, unreal.MaterialExpressionConstant, -3850, 1800, r=0.0), -3700, 1700, G_OVL)
 
     # ---- 视差 + 自阴影 ----
     h_obj = node(m, unreal.MaterialExpressionTextureObjectParameter, -4050, 1150, parameter_name='HeightTex', group=G_SURF, sampler_type=ST.SAMPLERTYPE_MASKS)
@@ -238,7 +262,7 @@ def build(default='T_Stylized_RedBrick'):
     sun = node(m, unreal.MaterialExpressionSkyAtmosphereLightDirection, -4050, 950)
     pom = _custom(m, -3650, 900, 'ParallaxOcclusion', POM_HLSL, CT.CMOT_FLOAT3,
                   [('UV', uv, ''), ('Vw', cam, ''), ('Lw', sun, ''), ('T', t_ws, ''), ('B', b_ws, ''), ('N', n_ws, ''),
-                   ('Depth', depth, ''), ('Hardness', hard, ''), ('Tex', h_obj, '')])
+                   ('Depth', depth, ''), ('Hardness', hard, ''), ('Tex', h_obj, ''), ('Fill', fill, '')])
     pom_uv = node(m, unreal.MaterialExpressionComponentMask, -3400, 850, r=True, g=True, b=False, a=False)
     link(pom, '', pom_uv, '')
     pom_lit = node(m, unreal.MaterialExpressionComponentMask, -3400, 1000, r=False, g=False, b=True, a=False)
@@ -261,11 +285,55 @@ def build(default='T_Stylized_RedBrick'):
     nm = _sample(m, 'NormalTex', f'{TEX_DIR}/{default}_N', ST.SAMPLERTYPE_NORMAL, uv_final, ddx, ddy, -2800, 100, '法线\n_N 贴图（DirectX）')
     orm = _sample(m, 'ORMTex', f'{TEX_DIR}/{default}_ORM', ST.SAMPLERTYPE_MASKS, uv_final, ddx, ddy, -2800, 500, 'ORM\nR = AO，G = 粗糙度，B = 金属度')
 
+    # ---- 覆盖层：自己一套贴图，按遮罩和结构层混合（在乘 AO、自阴影之前，光照只算一次）----
+    ov_scale = scalar(m, 'OverlayScale', 2.0, -3600, 1900, G_OVL, '覆盖层平铺倍数\n一张结构层贴图里铺几张覆盖层贴图', 0.25, 16.0)
+    ov_uv = _mul(m, uv_final, ov_scale, -3400, 1900)
+    ov_uv0 = _mul(m, uv, ov_scale, -3400, 2000)  # 求导用视差前的 UV，理由同 _sample
+    ov_dx = node(m, unreal.MaterialExpressionDDX, -3250, 2000)
+    link(ov_uv0, '', ov_dx, '')
+    ov_dy = node(m, unreal.MaterialExpressionDDY, -3250, 2080)
+    link(ov_uv0, '', ov_dy, '')
+    ov_bc = _sample(m, 'OverlayBaseColorTex', f'{TEX_DIR}/{default}_BC', ST.SAMPLERTYPE_COLOR, ov_uv, ov_dx, ov_dy, -3000, 1900, '覆盖层基础色\n_BC 贴图（sRGB）', G_OVL)
+    ov_nm = _sample(m, 'OverlayNormalTex', f'{TEX_DIR}/{default}_N', ST.SAMPLERTYPE_NORMAL, ov_uv, ov_dx, ov_dy, -3000, 2200, '覆盖层法线\n_N 贴图（DirectX）', G_OVL)
+    ov_orm = _sample(m, 'OverlayORMTex', f'{TEX_DIR}/{default}_ORM', ST.SAMPLERTYPE_MASKS, ov_uv, ov_dx, ov_dy, -3000, 2500, '覆盖层 ORM', G_OVL)
+    ov_h = _sample(m, 'OverlayHeightTex', f'{TEX_DIR}/{default}_H', ST.SAMPLERTYPE_MASKS, ov_uv, ov_dx, ov_dy, -3000, 2800, '覆盖层高度\n_H 贴图，白 = 高；决定边缘的毛刺', G_OVL)
+    ov_thick = scalar(m, 'OverlayThickness', 0.3, -3600, 2300, G_OVL, '覆盖层起伏\n覆盖层自身高度对边缘的影响，越大边缘越毛', 0.0, 1.0)
+    ov_sharp = scalar(m, 'OverlaySharpness', 12.0, -3600, 2400, G_OVL, '边缘硬度\n越大覆盖层边缘越利落', 1.0, 60.0)
+    ov_noise_amt = scalar(m, 'OverlayNoiseStrength', 0.25, -3600, 2500, G_OVL, '成片变化\n大尺度噪声让有的地方多长、有的地方少长', 0.0, 1.0)
+    ov_noise_size = scalar(m, 'OverlayNoiseSize', 2.7, -3600, 2600, G_OVL, '成片变化尺度（结构层贴图张数）\n不要填整数', 0.5, 12.0)
+    ov_up = scalar(m, 'OverlayUpFacing', 0.0, -3600, 2700, G_OVL, '朝上多长\n朝上的面多长多少（屋顶、地面）；竖直的墙不受影响', 0.0, 1.0)
+    ov_nd = node(m, unreal.MaterialExpressionDivide, -3400, 2600)
+    link(uv, '', ov_nd, 'A')
+    link(ov_noise_size, '', ov_nd, 'B')
+    ov_noise = node(m, unreal.MaterialExpressionTextureSample, -3250, 2600, texture=unreal.load_asset(MACRO_NOISE), sampler_type=ST.SAMPLERTYPE_MASKS)
+    link(ov_nd, '', ov_noise, 'UVs')
+    ov_mask = _custom(m, -2700, 2400, 'OverlayMask', OVERLAY_HLSL, CT.CMOT_FLOAT1,
+                      [('Tex', h_obj, ''), ('UV', uv_final, ''), ('DX', ddx, ''), ('DY', ddy, ''), ('OvH', ov_h, 'R'),
+                       ('Amount', ov_amt, ''), ('Thickness', ov_thick, ''), ('Sharpness', ov_sharp, ''),
+                       ('Noise', ov_noise, 'G'), ('NoiseStrength', ov_noise_amt, ''), ('Nrm', n_ws, ''), ('UpFacing', ov_up, '')])
+
+    def ov_mix(base, base_out, over, over_out, y):
+        e = node(m, unreal.MaterialExpressionLinearInterpolate, -2550, y)
+        link(base, base_out, e, 'A')
+        link(over, over_out, e, 'B')
+        link(ov_mask, '', e, 'Alpha')
+        return _switch(m, 'UseOverlay', False, ov_desc, e, base, -2400, y, G_OVL, off_out=base_out)
+
+    ov_tint = vector(m, 'OverlayTint', unreal.LinearColor(1, 1, 1, 1), -3000, 1750, G_OVL, '覆盖层调色\n乘在覆盖层基础色上；同一张苔藓 / 雪贴图放到不同材质上时在这里调冷暖深浅，不用重新烘焙')
+    ov_bc_t = _mul(m, ov_bc, ov_tint, -2750, 1850, 'RGB')
+    bc_s = ov_mix(bc, 'RGB', ov_bc_t, '', -300)
+    nm_s = ov_mix(nm, 'RGB', ov_nm, 'RGB', 100)
+    orm_s = ov_mix(orm, 'RGB', ov_orm, 'RGB', 500)
+    orm_ao = node(m, unreal.MaterialExpressionComponentMask, -2350, -100, r=True, g=False, b=False, a=False)
+    link(orm_s, '', orm_ao, '')
+    orm_rough = node(m, unreal.MaterialExpressionComponentMask, -2350, 850, r=False, g=True, b=False, a=False)
+    link(orm_s, '', orm_rough, '')
+
     # 底色：× Tint × AO × 自阴影
     tint = vector(m, 'Tint', unreal.LinearColor(1, 1, 1, 1), -2500, -450, G_SURF, '调色\n乘在基础色上')
-    col = _mul(m, bc, tint, -2300, -300, 'RGB')
+    col = _mul(m, bc_s, tint, -2300, -300)
     ao_amt = scalar(m, 'AOStrength', 0.8, -2500, -100, G_SURF, '缝隙压暗\nAO 压进底色的比例，0 为不压', 0.0, 1.0)
-    col = _mul(m, col, _one_minus_lerp(m, orm, ao_amt, -2300, -100, 'R'), -2100, -300)
+    col = _mul(m, col, _one_minus_lerp(m, orm_ao, ao_amt, -2300, -100), -2100, -300)
     sh_amt = scalar(m, 'ShadowStrength', 0.6, -2500, 50, G_POM, '自阴影深浅\n高处在低处投的太阳影子有多深，0 为不投', 0.0, 1.0)
     sh_tint = vector(m, 'ShadowTint', unreal.LinearColor(0.42, 0.45, 0.62, 1), -2500, 150, G_POM, '自阴影颜色\n影子里底色乘的颜色（偏蓝紫，和场景的影子一致）')
     occ = node(m, unreal.MaterialExpressionOneMinus, -2450, 280)
@@ -314,13 +382,22 @@ def build(default='T_Stylized_RedBrick'):
     # 法线：切线空间 → 世界空间
     ns = scalar(m, 'NormalStrength', 1.0, -2500, 650, G_SURF, '法线强度\n1 为原样；凹凸看着太平时调大', 0.0, 3.0)
     nrm = _custom(m, -2100, 600, 'NormalToWorld', 'float3 n = float3(TN.xy * Strength, TN.z);\nreturn normalize(n.x * T + n.y * B + n.z * N);', CT.CMOT_FLOAT3,
-                  [('TN', nm, 'RGB'), ('T', t_ws, ''), ('B', b_ws, ''), ('N', n_ws, ''), ('Strength', ns, '')])
+                  [('TN', nm_s, ''), ('T', t_ws, ''), ('B', b_ws, ''), ('N', n_ws, ''), ('Strength', ns, '')])
 
     rscale = scalar(m, 'RoughnessScale', 1.0, -2500, 900, G_SURF, '粗糙度倍率\n乘在 ORM 的粗糙度上', 0.2, 1.5)
-    rough = _mul(m, orm, rscale, -2100, 850, 'G')
+    rough = _mul(m, orm_rough, rscale, -2100, 850)
 
     graded = S.grade(m, base, -1500, -300, G_SURF)
     t = S.toon_slab(m, graded, -1000, 0, G_SURF, rough=0.85, spec=0.1, profile=surface_profile())
     link(rough, '', t, 'Roughness')  # 用贴图粗糙度替换 toon_slab 默认接的常量
     link(nrm, '', t, 'Normal')
+    if displaced:
+        # 置换：结构层高度，长满覆盖层的地方按覆盖层填平（和视差里的 Fill 一致）；只往外推（Center = 0）
+        m.set_editor_property('enable_tessellation', True)
+        m.set_editor_property('displacement_scaling', unreal.DisplacementScaling(magnitude=DISPLACE_MAX, center=0.0))
+        d_depth = scalar(m, 'DisplacementDepth', 5.0, -1500, 1300, G_POM, '置换深度（cm）\n表面最高处往外推多少；只在置换版母材质里有效，最大 ' + str(int(DISPLACE_MAX)), 0.0, DISPLACE_MAX)
+        disp = _custom(m, -1200, 1200, 'Displace', 'float h = max(Tex.SampleLevel(TexSampler, UV, 0).r, Fill);\nreturn h * Depth / MaxD;', CT.CMOT_FLOAT1,
+                       [('Tex', h_obj, ''), ('UV', uv, ''), ('Fill', fill, ''), ('Depth', d_depth, ''),
+                        ('MaxD', node(m, unreal.MaterialExpressionConstant, -1400, 1400, r=DISPLACE_MAX), '')])
+        S.MEL.connect_material_property(disp, '', unreal.MaterialProperty.MP_DISPLACEMENT)
     return S.finish(m)
