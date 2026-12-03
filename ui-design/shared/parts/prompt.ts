@@ -20,7 +20,8 @@ export function sheetPrompt(category: SheetCategory, o: { web?: boolean; note?: 
     `The attached image is the approved ${o.web ? 'web page' : 'game UI'} design. Draw a UI parts sheet from it for slicing into game-engine assets. This sheet contains ${WHAT[category]}`,
     [
       'Rules:',
-      '1. The whole background is ONE flat pure green #00FF00. No grid lines, numbers, labels, text, watermark, and no shadows cast on the green.',
+      // 用户 2026-12-03 定：GPT 能出真透明就要透明底（绿底会抠掉界面里本来的绿色、边上留绿边），实在出不了才退回纯绿底
+      '1. TRANSPARENT background: output a real transparent PNG (alpha channel); nothing is drawn behind or between the parts. Do NOT draw a checkerboard or any pattern to suggest transparency. Only if you truly cannot output transparency, use ONE flat pure green #00FF00 instead. No grid lines, numbers, labels, text, watermark, and no shadows cast on the background.',
       '2. Leave clear gaps between parts (at least 10% of the part width). Parts never overlap, never touch, and do not form a picture.',
       '3. Containers are drawn EMPTY: panels, slots, buttons and tabs contain no icons, text or child elements; keep their own inner texture and material.',
       '4. Buttons and tabs have no text. Icons have no frame or outer glow behind them. Glow and selection highlights are drawn as a separate state.',
@@ -49,7 +50,7 @@ export function partsCutSection(m: PartsManifest, tpl: { id: string; width: numb
     : ''
   return `## 拆件：把模板切成一件件素材（这一轮只切件、对位，不拼界面）
 模板：${tpl.id}（${tpl.width}×${tpl.height}，看图时 source 写 "concept:${tpl.id}"）。
-${sheets ? `GPT 已经按类别出好拆解图（纯绿底、一格一件、不带字）：\n${sheets}` : '这次没有拆解图（图片来源出不了），所有件都从原画抠。'}
+${sheets ? `GPT 已经按类别出好拆解图（透明底、一格一件、不带字；底已经去掉了）：\n${sheets}` : '这次没有拆解图（图片来源出不了），所有件都从原画抠。'}
 ${done}
 步骤：
 1. parts_sheets 拿到每张拆解图和标好编号的切块建议图，用读图的能力看建议图，判断每块是什么。

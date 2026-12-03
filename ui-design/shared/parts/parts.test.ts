@@ -119,10 +119,29 @@ test('件表变成还原的元素表：重复的位置展开成元素、各态�
   assert.equal(r.source?.kind, 'concept')
 })
 
-test('拆解图需求单：纯绿底、容器画空、重复的只画一个、中件各态一行', () => {
+test('拆解图需求单：透明底（退回纯绿底）、容器画空、重复的只画一个、中件各态一行', () => {
   const p = sheetPrompt('medium', {})
+  assert.match(p, /TRANSPARENT background/)
   assert.match(p, /#00FF00/)
   assert.match(p, /EMPTY/)
   assert.match(p, /only ONCE/)
   assert.match(p, /normal, hover, pressed, disabled/)
+})
+
+test('拆解图去底：真透明不动，GPT 画成假透明的棋盘格也能去掉', () => {
+  // 白 / 浅灰的棋盘格（ChatGPT 做不出透明时常这样画），中间一块深色的件
+  const img = blank(200, 120, [255, 255, 255, 255])
+  for (let y = 0; y < 120; y += 10)
+    for (let x = 0; x < 200; x += 10)
+      if ((x + y) % 20 === 0) paste(img, blank(10, 10, [204, 204, 204, 255]), x, y)
+  paste(img, blank(60, 40, [60, 30, 80, 255]), 70, 40)
+  const keyed = keySheet(img)
+  assert.equal(keyed.data[3], 0)
+  assert.equal(keyed.data[(60 * 200 + 100) * 4 + 3], 255)
+  const blocks = sheetBlocks(keyed)
+  assert.equal(blocks.length, 1)
+  // 本来就透明的原样交回
+  const clear = blank(50, 50, [0, 0, 0, 0])
+  paste(clear, blank(10, 10, [200, 0, 0, 255]), 20, 20)
+  assert.equal(keySheet(clear), clear)
 })

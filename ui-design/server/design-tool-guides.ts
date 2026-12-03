@@ -158,7 +158,7 @@ export const DESIGN_GUIDES: Record<string, Guide> = {
   },
   crop_parts: {
     title: '切件',
-    summary: '按块编号或框批量切件（去绿底、存透明 PNG），也能从原画抠、记文字项',
+    summary: '按块编号或框批量切件（去底、存透明 PNG），也能从原画抠、记文字项',
     useWhen:
       '拆件这一轮：看完 parts_sheets 的建议图后一次切一批（最多 40 件）；对位分低、拆解图里没有的件写 from "concept" 从原画抠',
     avoidWhen: '平常改切图用 add_images；不在拆件这一轮时没有这个工具',
