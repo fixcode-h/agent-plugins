@@ -195,6 +195,10 @@ def main():
     cfg = load_config()
     names = args or list(cfg["materials"])
     for n in names:
+        if cfg["materials"][n].get("generated_by") and not args:
+            # 成品贴图由别的工具（如 upres.py 出的 8K）生成，批量烘焙时跳过，免得被覆盖；点名时照常烘
+            print(f"{n}：跳过（成品由 {cfg['materials'][n]['generated_by'].split('：')[0]} 生成；要用本脚本重烘就点名）")
+            continue
         build(n, cfg["materials"][n], cfg.get("size", 1024), preview_dir)
 
 

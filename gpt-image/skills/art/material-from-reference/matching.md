@@ -9,7 +9,7 @@
 预览怎么出（按目标软件）：
 
 - Blender（默认）：`tools/blender_material.py --shape cylinder` 出圆柱特写，`--shape wall` 出墙面；太阳方向用 `--sun-yaw`、`--sun-pitch` 对到参考图的受光方向。
-- UE：`tools/ue/ue_preview.py` 建好了圆柱 + 墙的预览关卡，截两张图（圆柱特写、墙面全景）。
+- UE：`tools/ue/ue_preview.py` 建好了圆柱 + 墙的预览关卡（截圆柱、总览、贴墙掠射近景三张：`_Cylinder / _Overview / _Grazing`）。
 
 ## 并排看
 
