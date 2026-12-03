@@ -11,6 +11,7 @@ import {
   describePos,
   lintBrief,
   lintEdit,
+  localEditPrompt,
   referenceMode,
   type BriefArgs,
   type Region,
@@ -261,16 +262,15 @@ export function createService(d: ServiceDeps) {
     const lines: string[] = []
     let editSpec: Record<string, unknown> | undefined
     if (local) {
-      // 改本地图片：ChatGPT 的编辑器只能改对话里生成的图，所以把原图作为附件上传，要求在它的基础上改
-      const refs = a.reference_images || []
+      // 改本地图片：原图作为附件上传，在它的基础上改（说法见 localEditPrompt）
       lines.push(
-        '请直接调用图像生成：附件里的第一张图是要修改的原图，在它的基础上修改，输出修改后的新图（不要只回复文字，也不要追问）。',
+        ...localEditPrompt({
+          instruction,
+          regions,
+          refs: (a.reference_images || []).length,
+          removeBackground: a.remove_background,
+        }),
       )
-      if (refs.length) lines.push(`其余 ${refs.length} 张附件是参考图，只参考其中的造型 / 配色 / 风格。`)
-      if (instruction) lines.push(`修改要求：${instruction}`)
-      regions.forEach((r, i) => lines.push(`${i + 1}. 画面${describePos(r.x, r.y)}：${r.note}`))
-      if (a.remove_background) lines.push('把背景完全移除，输出带透明通道的 PNG（背景真透明，不要画白底或棋盘格）。')
-      lines.push('除上述修改外，主体造型、配色、风格、构图、画幅保持与原图一致。')
     } else {
       const mode = a.region_mode === 'text' ? 'text' : 'comment'
       if (instruction) lines.push(`请直接修改当前这张图（生成修改后的新图，不要只回复文字）：${instruction}`)

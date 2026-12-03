@@ -78,7 +78,7 @@ import { agentRun, cliSettings, defaultCli } from '../shared/settings.ts'
 import { migrateGrids, normalizeTree, uniqueName } from '../shared/umg.ts'
 import { t } from '../shared/i18n.ts'
 import { askSession, askingScopes, setAskUser } from './asks.ts'
-import { isWebSource, recordKind, webGenerate, webParallel } from './design-web-image.ts'
+import { isWebSource, recordKind, refersImages, webGenerate, webParallel } from './design-web-image.ts'
 import { imageProviders } from './image-gen/providers.ts'
 import { localGenerate } from './comfy.ts'
 import { imageUse, type WorkflowUse } from '../shared/local-image.ts'
@@ -296,11 +296,11 @@ export function designsApi(deps: {
   }
   /**
    * 确认的原画模板：生成切图时作为参考图交给图片模型，切图的画风、材质、配色和模板一致。
-   * 只有图片 CLI 能带参考图，浏览器标签页只能靠文字描述
+   * 图片 CLI 和网页生图提供方能带参考图，浏览器标签页（Gemini）只能靠文字描述
    */
   const templateRef = (d: Design, source: ImageSource) => {
     const c = conceptOf(cache.get(d.id) ?? d)
-    return source.kind === 'cli' && c.approved ? conceptFile(cache.get(d.id) ?? d, c.approved) : undefined
+    return refersImages(source) && c.approved ? conceptFile(cache.get(d.id) ?? d, c.approved) : undefined
   }
 
   /** 项目提示词的英文：这个项目里每张图都带上 */
@@ -431,7 +431,7 @@ export function designsApi(deps: {
       return
     }
     const refineFrom = exact && decodePng(exact) ? exact : undefined
-    const cropFile = crop && source.kind === 'cli' ? path.join(tmpdir(), `agent-panel-ref-${randomUUID()}.png`) : ''
+    const cropFile = crop && refersImages(source) ? path.join(tmpdir(), `agent-panel-ref-${randomUUID()}.png`) : ''
     if (cropFile) await writeFile(cropFile, crop!)
     const local = source.kind === 'local' ? source : undefined
     try {
@@ -492,10 +492,15 @@ export function designsApi(deps: {
             ? await webGenerate(
                 source,
                 {
-                  prompt: withRevision(imagePrompt(img, cache.get(d.id)!.style, transparent, style, d.kind), revision),
+                  prompt: withRevision(
+                    imagePrompt(img, cache.get(d.id)!.style, transparent, style, d.kind, !!ref || !!cropFile),
+                    revision,
+                  ),
                   count,
                   chroma: transparent,
                   concurrency: (await getSettings()).imageGen.concurrency,
+                  // 裁下来的那一块放在前面：模型主要照它画，整张模板只看风格（和图片 CLI 一样）
+                  references: [...(cropFile ? [cropFile] : []), ...(ref ? [ref] : [])],
                   owner: `ui-design:${d.id}`,
                   onProgress: (text) => (item.text = text),
                   onImage: (b) => sink.add(b),
@@ -580,6 +585,7 @@ export function designsApi(deps: {
               count,
               chroma,
               concurrency: (await getSettings()).imageGen.concurrency,
+              references: ref ? [ref] : undefined,
               owner: `ui-design:${d.id}`,
               onProgress: (text) => items.forEach((it) => (it.text = text)),
               onImage: onSheet,
@@ -1381,7 +1387,7 @@ export function designsApi(deps: {
       if (job.abort.signal.aborted) break
       const cur = cache.get(d.id)!
       const round = Math.max(0, ...conceptOf(cur).images.map((i) => i.round)) + 1
-      const ref = req.base && source.kind === 'cli' ? conceptFile(cur, req.base) : undefined
+      const ref = req.base && refersImages(source) ? conceptFile(cur, req.base) : undefined
       const prompt = conceptPrompt(req, cur.designSize, cur.style, style, cur.kind, !!ref)
       // 画布上已经有文字 / 带描述的图片时，把它们的位置一起交给布局工作流；
       // 还没搭控件树、或者控件不在 CanvasPanel 里量不出位置时为空，自动退化成普通文生图
@@ -1447,6 +1453,7 @@ export function designsApi(deps: {
                     count: req.count,
                     chroma: false,
                     concurrency: (await getSettings()).imageGen.concurrency,
+                    references: ref ? [ref] : undefined,
                     owner: `ui-design:${cur.id}`,
                     onProgress: (text) => (progress.text = text),
                     onImage: add,

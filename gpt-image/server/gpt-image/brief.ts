@@ -304,3 +304,24 @@ export function lintEdit(instruction: string, regions: Region[]) {
   if (regions.length > 3) w.push(`regions：一次改了 ${regions.length} 处 → 一次 1–3 处效果最稳，多的分几轮`)
   return w
 }
+
+/**
+ * 改本地图片的提示词：ChatGPT 的编辑器只能改对话里生成的图，所以原图作为第一张附件上传，要求在它的基础上改。
+ * Agent 工具 gpt_image_edit 的 image_path 和面板生图提供方的 edit 共用这一份，两边说法一致
+ */
+export function localEditPrompt(o: {
+  instruction: string
+  regions: Region[]
+  refs: number
+  removeBackground?: boolean
+}) {
+  const lines = [
+    '请直接调用图像生成：附件里的第一张图是要修改的原图，在它的基础上修改，输出修改后的新图（不要只回复文字，也不要追问）。',
+  ]
+  if (o.refs) lines.push(`其余 ${o.refs} 张附件是参考图，只参考其中的造型 / 配色 / 风格。`)
+  if (o.instruction) lines.push(`修改要求：${o.instruction}`)
+  o.regions.forEach((r, i) => lines.push(`${i + 1}. 画面${describePos(r.x, r.y)}：${r.note}`))
+  if (o.removeBackground) lines.push('把背景完全移除，输出带透明通道的 PNG（背景真透明，不要画白底或棋盘格）。')
+  lines.push('除上述修改外，主体造型、配色、风格、构图、画幅保持与原图一致。')
+  return lines
+}

@@ -2,16 +2,21 @@
  * 登记成面板的网页生图提供方（面板 server/image-gen/providers.ts）：UI 设计插件这类要出图的插件按 id `gpt-image` 取来调，
  * 不再各自接一遍浏览器扩展（用户 2026-12-02「ChatGPT 网页生图统一走 GPT 生图插件」）。
  * 和 Agent 工具走同一个本机服务：排队、并发上限、额度熔断、页签复用只有一份。
- * 调用方自己拼好了提示词，这里原样发送（不套需求单）；每次开新 ChatGPT 对话，几张图能并发。
+ * 调用方自己拼好了提示词，这里原样发送（不套需求单）；默认每次开新 ChatGPT 对话，几张图能并发；
+ * 调用方给了 conversation 就接着那个对话出（UI 设计让拆解图和原画留在同一个对话里，画风连贯），并经 onConversation 交回这次的对话。
+ * edit 在本机原图上改：原图作为附件上传（说法和 Agent 工具 gpt_image_edit 的 image_path 共用 localEditPrompt）。
  */
 import { decodePng, encodePng } from '../image.ts'
 import { registerImageProvider } from '../image-gen/providers.ts'
 import { chromaKey } from '../../shared/raster.ts'
-import type { BridgeHost } from './host.ts'
+import { localEditPrompt } from './brief.ts'
+import { convUrl } from './convs.ts'
+import { convIdOf, type BridgeHost } from './host.ts'
 import { readReferences } from './save.ts'
 
 export function registerProvider(o: { host: BridgeHost; t: (zh: string) => string }) {
   const { host, t } = o
+  const run = (p: Parameters<typeof send>[2], req: Common, x: Parameters<typeof send>[4]) => send(host, t, p, req, x)
   return registerImageProvider({
     id: 'gpt-image',
     // 取值时再翻译：插件启动时面板的界面语言可能还没定，固定成那一刻的语言会和 detail 不一致
@@ -29,36 +34,81 @@ export function registerProvider(o: { host: BridgeHost; t: (zh: string) => strin
               ready: false,
               detail: t('浏览器扩展没连上：在 设置 → 插件 → GPT 生图 里点「安装到浏览器」，并保持浏览器开着'),
             },
-    generate: async (req) => {
-      const r = await host.generate(
+    caps: { references: true, conversation: true, edit: true },
+    generate: (req) =>
+      run(
         {
           prompt: req.prompt,
           expectCount: Math.max(1, Math.min(4, req.count || 1)),
-          newChat: true,
-          activate: false,
-          useImageTool: false,
           references: readReferences(req.references, ''),
         },
+        req,
+        { count: req.count || 1, summary: req.prompt },
+      ),
+    edit: (req) => {
+      const regions = (req.regions || []).filter((r) => r.note?.trim())
+      const instruction = (req.instruction || '').trim()
+      if (!instruction && !regions.length) throw new Error(t('改图要给修改要求或至少一条局部意见'))
+      const refs = req.references || []
+      return run(
         {
-          timeoutMs: (4 + (req.count || 1) * 2) * 60_000,
-          taskId: req.owner || 'plugin',
-          summary: req.prompt.slice(0, 80),
-          onProgress: (m) => req.onProgress?.(m),
-          signal: req.signal,
+          prompt: localEditPrompt({ instruction, regions, refs: refs.length }).join('\n'),
+          expectCount: 1,
+          references: readReferences([req.image, ...refs], ''),
         },
+        req,
+        { count: 1, summary: instruction || regions[0]!.note, edit: true },
       )
-      const out: Buffer[] = []
-      for (const img of (r?.images ?? []) as { base64: string }[]) {
-        let buf: Buffer = Buffer.from(img.base64, 'base64')
-        // 网页版做不出真透明：调用方要了绿底，这里抠掉（不是 PNG、四角不是绿的原样交回）
-        if (req.chroma) {
-          const dec = decodePng(buf)
-          if (dec) buf = encodePng(chromaKey(dec))
-        }
-        out.push(buf)
-      }
-      if (!out.length) throw new Error(t('ChatGPT 没有出图：可能只回了文字，去浏览器里的 ChatGPT 页签看回复'))
-      return out
     },
   })
+}
+
+type Common = {
+  conversation?: string
+  onConversation?: (id: string) => void
+  chroma?: boolean
+  owner?: string
+  onProgress?: (text: string) => void
+  signal?: AbortSignal
+}
+
+/** generate 和 edit 共用：选对话、发出去、交回对话、抠绿底 */
+async function send(
+  host: BridgeHost,
+  t: (zh: string) => string,
+  payload: { prompt: string; expectCount: number; references: unknown },
+  req: Common,
+  o: { count: number; summary: string; edit?: boolean },
+) {
+  const r = await host.generate(
+    {
+      ...payload,
+      // 给了对话就接着那个对话出；没给开新对话，几张图能并发
+      ...(req.conversation ? { conversationUrl: convUrl(req.conversation) } : { newChat: true }),
+      activate: false,
+      useImageTool: false,
+    },
+    {
+      timeoutMs: (4 + o.count * 2) * 60_000,
+      taskId: req.owner || 'plugin',
+      summary: o.summary.slice(0, 80),
+      ...(o.edit ? { edit: true } : {}),
+      onProgress: (m) => req.onProgress?.(m),
+      signal: req.signal,
+    },
+  )
+  const conv = r?.conversationId || convIdOf(r?.conversationUrl)
+  if (conv) req.onConversation?.(conv)
+  const out: Buffer[] = []
+  for (const img of (r?.images ?? []) as { base64: string }[]) {
+    let buf: Buffer = Buffer.from(img.base64, 'base64')
+    // 网页版做不出真透明：调用方要了绿底，这里抠掉（不是 PNG、四角不是绿的原样交回）
+    if (req.chroma) {
+      const dec = decodePng(buf)
+      if (dec) buf = encodePng(chromaKey(dec))
+    }
+    out.push(buf)
+  }
+  if (!out.length) throw new Error(t('ChatGPT 没有出图：可能只回了文字，去浏览器里的 ChatGPT 页签看回复'))
+  return out
 }
