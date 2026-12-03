@@ -11,7 +11,7 @@ export interface StageView {
   animation: boolean
   /** 画布左上的「画板 / 数据」切换 */
   boardSwitch: boolean
-  /** 右侧检查器：widgets 是控件树 / 图片 / 控件那套，concept 是原画 / 拆件面板，none 收起（还原工作区自带决策卡） */
+  /** 右侧检查器：widgets 是控件树 / 图片 / 控件那套，concept 是原画 / 部件图面板，none 收起（还原工作区自带决策卡） */
   inspector: 'widgets' | 'concept' | 'none'
 }
 

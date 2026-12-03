@@ -5,36 +5,45 @@ import { designStages, runningStage, type StageInput } from './design-stages.ts'
 const base: StageInput = { concepts: 0, approved: false, hasTree: false }
 const states = (i: Partial<StageInput>) => designStages({ ...base, ...i }).map((s) => `${s.id}:${s.state}`)
 
-test('新设计：四步，原画是当前', () => {
-  assert.deepEqual(states({}), ['concept:current', 'parts:todo', 'ui:todo', 'export:todo'])
+test('新设计：五步，原画是当前', () => {
+  assert.deepEqual(states({}), ['concept:current', 'parts:todo', 'ui:todo', 'images:todo', 'export:todo'])
 })
 
-test('走原画流程：确认模板后当前是拆件，件确认后是界面', () => {
-  assert.deepEqual(states({ concepts: 3, approved: true, parts: 'review' }).slice(0, 3), [
-    'concept:done',
-    'parts:current',
-    'ui:todo',
-  ])
-  assert.deepEqual(states({ concepts: 3, approved: true, parts: 'confirmed' }).slice(0, 3), [
+test('走原画流程：部件图出好后当前是白模，白模确认后是生图，出完到导出', () => {
+  assert.deepEqual(states({ concepts: 3, approved: true }).slice(0, 2), ['concept:done', 'parts:current'])
+  assert.deepEqual(states({ concepts: 3, approved: true, parts: 'review' }).slice(0, 4), [
     'concept:done',
     'parts:done',
     'ui:current',
+    'images:todo',
+  ])
+  assert.deepEqual(states({ concepts: 3, approved: true, parts: 'confirmed' }).slice(2, 4), [
+    'ui:done',
+    'images:current',
+  ])
+  assert.deepEqual(states({ concepts: 3, approved: true, parts: 'built' }).slice(3), ['images:done', 'export:current'])
+})
+
+test('不出原画直接搭界面：原画、部件图、生图记为跳过', () => {
+  assert.deepEqual(states({ hasTree: true }), [
+    'concept:skipped',
+    'parts:skipped',
+    'ui:done',
+    'images:skipped',
+    'export:current',
   ])
 })
 
-test('不出原画直接搭界面：原画、拆件记为跳过', () => {
-  assert.deepEqual(states({ hasTree: true }), ['concept:skipped', 'parts:skipped', 'ui:done', 'export:current'])
-})
-
-test('转圈的是这一轮真正在做的那一步：出原画时不再是界面在转', () => {
+test('转圈的是这一轮真正在做的那一步', () => {
   const r = (o: Partial<Parameters<typeof runningStage>[0]>) =>
     runningStage({ running: true, approved: false, hasTree: false, ...o })
   assert.equal(r({ phase: 'design' }), 'concepts')
   assert.equal(r({ phase: 'concepts' }), 'concepts')
   assert.equal(r({ phase: 'parts', approved: true }), 'parts')
-  assert.equal(r({ phase: 'design', approved: true, parts: 'review' }), 'parts')
-  assert.equal(r({ phase: 'design', approved: true, parts: 'confirmed' }), 'design')
-  assert.equal(r({ phase: 'design', hasTree: true }), 'design')
+  assert.equal(r({ phase: 'design', approved: true, parts: 'sheets' }), 'ui')
+  assert.equal(r({ phase: 'design', approved: true, parts: 'confirmed' }), 'images')
+  assert.equal(r({ phase: 'images', approved: true, parts: 'confirmed' }), 'images')
+  assert.equal(r({ phase: 'design', hasTree: true }), 'ui')
   assert.equal(runningStage({ running: false, approved: false, hasTree: false }), undefined)
   assert.equal(states({ running: 'concepts' })[0], 'concept:busy')
 })

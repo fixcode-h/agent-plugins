@@ -117,7 +117,7 @@ import {
 import { ConceptInspector } from '@/components/design/stages/ConceptInspector'
 import { stageView } from '@/components/design/stages/registry'
 import { ConceptBoard } from '@/components/design/ConceptBoard'
-import type { PartsAction } from '@/components/design/PartsStrip'
+import { ConfirmWhiteButton, type PartsAction } from '@/components/design/PartsStrip'
 import type { CompareMode } from '@/components/design/CompareOverlay'
 import { CanvasCapture } from '@/components/design/CanvasCapture'
 import { ComfyWebDialog } from '@/components/comfy/ComfyWeb'
@@ -244,7 +244,7 @@ function Designer({ id }: { id: string }) {
     () => count,
   )
   const [inpaint, setInpaint] = useState(false)
-  // 选中的件：模板上的框和右侧拆件列表一起高亮
+  // 正在大图位置看的部件图：模板下面的缩略图和右侧部件图页一起用
   const [activePart, setActivePart] = useState('')
   // 原画阶段的右侧面板单独记宽度：和控件树检查器要的宽度不一样
   const conceptPane = usePaneWidth('design-concept', 300, 240, 560)
@@ -371,7 +371,7 @@ function Designer({ id }: { id: string }) {
     // 只在数量、阶段变化时自动切换，用户自己切了不打扰
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [conceptCount, conceptsRunning])
-  // 确认了模板：件确认了（开始拼界面）才切回界面；还在拆件、等用户看件时留在原画面板上，件画在模板图上
+  // 确认了模板：部件图出好以后切到白模（画布上看 AI 搭树）；还在出部件图时留在原画面板上看进度
   const parts = server?.parts
   // 这一阶段要哪些区域（阶段视图注册表）：原画阶段只有原画和右侧原画面板，没有动画、控件树
   const stage = stageView(view === 'concept' && !(conceptCount > 0 || conceptsRunning) ? 'ui' : view)
@@ -383,13 +383,10 @@ function Designer({ id }: { id: string }) {
       `ann:concept:${cid}`,
     )
   const sidePane = stage.inspector === 'concept' ? conceptPane : treePane
-  const partsDone =
-    !!concept.approved &&
-    parts?.concept === concept.approved &&
-    (parts.status === 'confirmed' || parts.status === 'built')
+  const sheetsReady = !!concept.approved && parts?.concept === concept.approved
   useEffect(() => {
-    if (concept.approved) setView(partsDone ? 'ui' : 'concept')
-  }, [concept.approved, partsDone])
+    if (concept.approved) setView(sheetsReady ? 'ui' : 'concept')
+  }, [concept.approved, sheetsReady])
   // 照原画还原：没交付前打开就是还原工作区，看的是还没确认的第一步；那一步变了（确认了上一步）就跟过去
   const restore = server?.restore
   const nextRestore = activeStep(restore)
@@ -832,19 +829,30 @@ function Designer({ id }: { id: string }) {
   const generate = async (img: DesignImage, refine = false) => {
     if (source.kind === 'none') return toast.error(t('先在对话框下面选生成图片的方式'))
     const marks = doc.annotations.filter((a) => a.target === imgTarget(img.id))
-    const next = { ...doc, annotations: doc.annotations.filter((a) => !marks.includes(a)) }
-    const ok = await regenerate(img, '', marks, next, refine)
+    const ok = await regenerate(
+      img,
+      '',
+      marks,
+      (d) => ({ ...d, annotations: d.annotations.filter((a) => !marks.includes(a)) }),
+      refine,
+    )
     if (ok && marks.length)
       ed.change((d) => ({ ...d, annotations: d.annotations.filter((a) => !marks.includes(a)) }), 'ann:sent')
   }
 
-  /** 按修改意见（对话框里写的）和图上的标记重新生成一张图；next 是先保存上去的设计 */
-  const regenerate = async (img: DesignImage, feedback: string, marks: Annotation[], next = doc, refine = false) => {
+  /** 按修改意见（对话框里写的）和图上的标记重新生成一张图；edit 是先保存上去之前在最新设计上再改的一处（去掉发出的标记） */
+  const regenerate = async (
+    img: DesignImage,
+    feedback: string,
+    marks: Annotation[],
+    edit?: (d: DesignDoc) => DesignDoc,
+    refine = false,
+  ) => {
     const v = img.variants[img.selected] ?? img.variants.at(-1)
     const revision = imageRevisionText(feedback, marks, { X: v?.width || img.width, Y: v?.height || img.height })
     try {
       // 先保存当前的描述和尺寸，服务端按保存的生成
-      ed.absorb(await api.saveDesign(id, next))
+      await ed.saveNow(edit)
       ed.absorb(await api.generateDesignImage(id, img.id, { source, count, revision: revision || undefined, refine }))
       return true
     } catch (e) {
@@ -867,7 +875,7 @@ function Designer({ id }: { id: string }) {
           toast(t('当前生成方式不支持局部重绘，已改成整张重画'))
         } else {
           const cid = mark.target.slice('concept:'.length)
-          ed.absorb(await api.saveDesign(id, doc))
+          await ed.saveNow()
           ed.absorb(await api.inpaintConcept(id, { id: cid, mask: mark, text: text.trim(), source }))
           ed.change((d) => ({ ...d, annotations: d.annotations.filter((a) => a.id !== mark.id) }), 'ann:sent')
           toast.success(t('已按蒙版局部重绘，新的一张在原画里'))
@@ -881,7 +889,6 @@ function Designer({ id }: { id: string }) {
     const annotations = running ? doc.annotations : doc.annotations.filter((a) => !a.target.startsWith('img:'))
     if (imgMarks.length && !running) {
       if (source.kind === 'none') throw new Error(t('先在对话框下面选生成图片的方式'))
-      const next = { ...doc, annotations }
       for (const imgId of new Set(imgMarks.map((a) => a.target.slice(4)))) {
         const img = doc.images.find((i) => i.id === imgId)
         if (!img) continue
@@ -890,7 +897,7 @@ function Designer({ id }: { id: string }) {
             img,
             text,
             imgMarks.filter((a) => a.target === imgTarget(imgId)),
-            next,
+            (d) => ({ ...d, annotations: d.annotations.filter((a) => !a.target.startsWith('img:')) }),
           ))
         )
           throw new Error(t('图片没有重新生成'))
@@ -901,7 +908,7 @@ function Designer({ id }: { id: string }) {
       if (!annotations.length && !attachments.length) return { handled: true }
     }
     // 这一轮还在跑时不再回写页面状态：AI 正在改，写回去可能盖掉它刚改的部分
-    if (!running) ed.absorb(await api.saveDesign(id, { ...doc, annotations: [] }))
+    if (!running) await ed.saveNow((d) => ({ ...d, annotations: [] }))
     const r = await api.designTurn(id, {
       text: text.trim(),
       source,
@@ -944,10 +951,10 @@ function Designer({ id }: { id: string }) {
     setOverlay(false)
     // 对话栏收起时没人接这个请求：先打开，不然要等用户自己打开对话栏才发出去
     setChatOpen(true)
-    // 先拆件：这一轮 GPT 出拆解图、AI 切件对位，停在原画面板上让用户看（服务端按件表的状态决定这一轮做什么）
-    setRequest({ id: crypto.randomUUID(), text: t('把确认的模板拆成件') })
+    // 五步流程：先出部件图，出好后 AI 照它搭白模，搭完停下等用户（服务端按件表的状态决定这一轮做什么）
+    setRequest({ id: crypto.randomUUID(), text: t('照确认的模板出部件图、搭白模') })
   }
-  /** 拆件的按钮：确认了就回到画布让 AI 按件拼界面；重切、重出拆解图都发一轮新的对话 */
+  /** 部件图 / 白模的按钮：确认白模就回到画布让 AI 生图；重出部件图发一轮新的对话（发之前先重出） */
   const partsAction = async (action: PartsAction) => {
     try {
       ed.absorb(await api.designParts(id, action))
@@ -960,16 +967,16 @@ function Designer({ id }: { id: string }) {
       id: crypto.randomUUID(),
       text:
         action === 'confirm'
-          ? t('件没问题，按确认的件拼界面')
+          ? t('白模没问题，开始生图')
           : action === 'recut'
-            ? t('重新切件')
-            : t('重出拆解图，再重新切件'),
+            ? t('照部件图重新搭白模')
+            : t('重出部件图，再照它改白模'),
     })
   }
 
   const exportFile = async (format: 'zip' | 'json' | 'react') => {
     try {
-      ed.absorb(await api.saveDesign(id, doc))
+      await ed.saveNow()
     } catch (e) {
       return toast.error((e as Error).message)
     }
@@ -1126,10 +1133,12 @@ function Designer({ id }: { id: string }) {
                 }),
               })}
               onPick={(id) => {
-                // 原画、拆件都在原画面板里看（拆件看的是模板上的件）；还没有原画时先打开对话
+                // 原画、部件图都在原画面板里看（部件图点开第一张零部件图）；还没有原画时先打开对话
                 if (id === 'concept' || id === 'parts') {
-                  if (conceptCount || conceptsRunning) setView('concept')
-                  else setChatOpen(true)
+                  if (conceptCount || conceptsRunning) {
+                    setView('concept')
+                    setActivePart(id === 'parts' && sheetsReady ? (parts?.sheets.find((x) => x.file)?.id ?? '') : '')
+                  } else setChatOpen(true)
                 } else setView('ui')
               }}
             />
@@ -1151,7 +1160,7 @@ function Designer({ id }: { id: string }) {
           <VersionsButton
             designId={id}
             beforeSave={async () => {
-              ed.absorb(await api.saveDesign(id, doc))
+              await ed.saveNow()
             }}
             onRestored={(d) => {
               ed.absorb(d)
@@ -1254,7 +1263,7 @@ function Designer({ id }: { id: string }) {
                   disabled={!project?.path}
                   onSelect={async () => {
                     try {
-                      ed.absorb(await api.saveDesign(id, doc))
+                      await ed.saveNow()
                       const r = await api.exportDesignToProject(id)
                       toast.success(t('已导出到 {dir}', { dir: r.dir }))
                     } catch (e) {
@@ -1416,7 +1425,8 @@ function Designer({ id }: { id: string }) {
               ref={setBoardSwitch}
               className={cn(
                 'ud:absolute ud:top-3 ud:left-3 ud:z-50 ud:flex ud:items-center ud:gap-2',
-                !stage.boardSwitch && 'ud:hidden',
+                // 原画阶段（还没模板也没搭界面）没有数据可看，不显示「画板 / 数据」（用户 2026-12-03）
+                (!stage.boardSwitch || (!approvedConcept && !hasTree)) && 'ud:hidden',
               )}
             >
               <Segmented
@@ -1437,6 +1447,10 @@ function Designer({ id }: { id: string }) {
                 // 段内留白收窄一点：画布窄时它和居中的标注工具栏挨得很近
                 className={cn('ud:[&>button]:px-2', board === 'canvas' && 'ud:shadow-pop')}
               />
+              {view === 'ui' && tplPartsStatus === 'review' && !ed.running && (
+                // 白模搭好了、AI 停下等用户：在白模的画布上就能确认，不用切回原画面板
+                <ConfirmWhiteButton onAction={(a) => void partsAction(a)} />
+              )}
               {board === 'canvas' && view === 'ui' && !!doc.data?.presets?.length && (
                 // 预设：一键切换运行状态（满背包 / 空背包……），画板和 AI 截图都按它画
                 <Select
@@ -1545,7 +1559,7 @@ function Designer({ id }: { id: string }) {
                 device={server.kind === 'web' ? device : undefined}
                 onRestore={async () => {
                   try {
-                    ed.absorb(await api.saveDesign(id, doc))
+                    await ed.saveNow()
                     ed.absorb(await api.restoreDesignVersion(id, compare.id))
                     toast.success(t('已恢复到「{name}」，恢复前的样子也存成了一个版本', { name: compare.name }))
                     setCompare(undefined)
@@ -1757,7 +1771,7 @@ function Designer({ id }: { id: string }) {
                   onImport={async (from, name) => {
                     try {
                       // 先保存本地的修改，服务端在保存的内容上加
-                      ed.absorb(await api.saveDesign(id, doc))
+                      await ed.saveNow()
                       ed.absorb(await api.importComponent(id, { from, name }))
                       toast.success(t('已把 {name} 加进这个设计', { name }))
                     } catch (e) {
@@ -1780,7 +1794,7 @@ function Designer({ id }: { id: string }) {
                   canGenerate={source.kind !== 'none' && (!ed.running || server.job?.phase === 'images')}
                   onGenerateAll={async (ids) => {
                     try {
-                      ed.absorb(await api.saveDesign(id, doc))
+                      await ed.saveNow()
                       ed.absorb(await api.generateDesignImages(id, { ids, source, count }))
                     } catch (e) {
                       toast.error((e as Error).message)
@@ -1829,6 +1843,13 @@ function Designer({ id }: { id: string }) {
                   onGenerate={() => void generate(selImage)}
                   onRefine={approvedConcept && selImage.ref ? () => void generate(selImage, true) : undefined}
                   onUpload={(f) => void upload([f], selImage.id)}
+                  onProcess={async (op) => {
+                    try {
+                      ed.absorb(await api.processDesignImage(id, selImage.id, { op }))
+                    } catch (e) {
+                      toast.error((e as Error).message)
+                    }
+                  }}
                   onDelete={() => {
                     ed.change((d) => ({ ...d, images: d.images.filter((i) => i.id !== selImage.id) }))
                     setImageSel('')

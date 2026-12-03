@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { BadgeCheck, Check, ImagePlus, Loader2, Plus, Trash2, Undo2 } from 'lucide-react'
 import { toast } from '@/lib/toast'
 import {
@@ -15,7 +15,7 @@ import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { t } from '@shared/i18n'
 import { AnnotationLayer, AnnotationToolbar, isMarkTool, type Tool } from './Annotations'
-import { PartsOverlay, PartsStrip, type PartsAction } from './PartsStrip'
+import { PartsStrip, type PartsAction } from './PartsStrip'
 import { readFile } from './ImagesPanel'
 
 /**
@@ -60,12 +60,12 @@ export function ConceptBoard({
   progress?: ConceptJob
   /** AI 正在处理：不能确认模板 */
   busy?: boolean
-  /** 模板的拆件包（确认模板后 GPT 出拆解图、AI 切件对位，用户在这里看、确认） */
+  /** 模板的部件图（确认模板后生图出零部件图和背景图，AI 照它搭白模） */
   parts?: PartsManifest
-  /** 设计目录里文件的地址（件的 PNG） */
+  /** 设计目录里文件的地址（部件图的 PNG） */
   fileUrl: (file: string) => string
   onParts: (a: PartsAction) => void
-  /** 选中的件：模板上的框和右侧拆件列表一起高亮，所以状态在页面上 */
+  /** 正在大图位置看的部件图 id（空是看模板）：模板下面的缩略图和右侧部件图页一起用，所以状态在页面上 */
   activePart: string
   onActivePart: (id: string) => void
 }) {
@@ -81,14 +81,10 @@ export function ConceptBoard({
   const cur = concept.images.find((i) => i.id === concept.selected) ?? concept.images.at(-1)
   const size = { X: cur?.width || 1, Y: cur?.height || 1 }
   const target = cur ? `concept:${cur.id}` : ''
-  // 正在看的就是确认的模板：显示它的件（只认这张模板拆出来的）
+  // 正在看的就是确认的模板：下面列它的部件图（只认这张模板拆出来的），点了在大图位置看那一张
   const isTemplate = !!cur && concept.approved === cur.id
   const tplParts = isTemplate && parts?.concept === cur.id ? parts : undefined
-  // 切完件等用户看时切回「选择」：标注工具开着时点不到件的框
-  const reviewing = tplParts?.status === 'review'
-  useEffect(() => {
-    if (reviewing) setTool('select')
-  }, [reviewing])
+  const sheet = tplParts?.sheets.find((s) => s.id === activePart && s.file)
   const mine = marks.filter((m) => m.target === target)
   // 一张原画只有一个蒙版：后续的涂抹和橡皮擦都并到这一条里，撤销就是去掉最后一笔
   const maskMark = mine.find((m) => m.shape === 'mask')
@@ -228,7 +224,20 @@ export function ConceptBoard({
       {/* 图片按这块区域的实际大小缩放（container 查询单位）：以前按整个窗口高度减固定值算，
           动画面板、区块提示行一多图片下半截就被裁掉 */}
       <div className="ud:grid ud:min-h-0 ud:flex-1 ud:place-items-center ud:overflow-hidden ud:p-4 ud:[container-type:size]">
-        {cur ? (
+        {sheet ? (
+          // 看部件图：透明底用棋盘格衬着，不能标注（标注只对原画）
+          <div
+            className="ud:relative ud:max-h-full ud:max-w-full ud:bg-canvas-checker ud:shadow-canvas"
+            data-sheet-view
+          >
+            <img
+              src={fileUrl(sheet.file)}
+              alt={sheet.id}
+              draggable={false}
+              className="ud:block ud:max-h-[calc(100cqh-2rem)] ud:max-w-[calc(100cqw-2rem)] ud:object-contain"
+            />
+          </div>
+        ) : cur ? (
           <div className="ud:relative ud:max-h-full ud:max-w-full">
             <img
               ref={img}
@@ -237,9 +246,6 @@ export function ConceptBoard({
               draggable={false}
               className="ud:block ud:max-h-[calc(100cqh-2rem)] ud:max-w-[calc(100cqw-2rem)] ud:object-contain ud:shadow-canvas"
             />
-            {scale > 0 && tplParts && tool === 'select' && (
-              <PartsOverlay parts={tplParts} k={scale} active={activePart} onActive={onActivePart} />
-            )}
             {scale > 0 && (
               <AnnotationLayer
                 size={size}
@@ -306,16 +312,15 @@ export function ConceptBoard({
           </div>
         )}
       </div>
-      {/* 确认了模板：先拆件，用户看过件再拼界面（位置来自对位，不靠 AI 目测） */}
+      {/* 确认了模板：部件图的进度和缩略图，白模搭好时的确认按钮 */}
       {isTemplate && (
         <PartsStrip
           parts={tplParts}
           busy={!!busy}
           fileUrl={fileUrl}
-          active={activePart}
-          onActive={onActivePart}
+          activeSheet={activePart}
+          onActiveSheet={onActivePart}
           onAction={onParts}
-          thumbs={false}
         />
       )}
       <p className="ud:px-3 ud:pb-1 ud:text-center ud:text-caption ud:text-canvas-subtle">

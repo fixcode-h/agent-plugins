@@ -6,7 +6,7 @@ import { restoreFromParts } from './build.ts'
 import { cutFromSheet, unionBox } from './cut.ts'
 import { placeContext, placePart } from './place.ts'
 import { PartsManifest } from './schema.ts'
-import { sheetPrompt } from './prompt.ts'
+import { backgroundSheetPrompt, partsSheetPrompt } from './prompt.ts'
 
 type C = [number, number, number, number]
 function frame(img: Img, x: number, y: number, w: number, h: number, edge: C, fill: C) {
@@ -119,21 +119,29 @@ test('件表变成还原的元素表：重复的位置展开成元素、各态�
   assert.equal(r.source?.kind, 'concept')
 })
 
-test('拆解图需求单：透明底（退回纯绿底）、容器画空、重复的只画一个、中件各态一行', () => {
-  const p = sheetPrompt('medium', {})
+test('零部件图需求单：透明底（退回纯绿底）、不带编号文字、一张有上限、容器画空、各态一行；后几张接着要没画过的', () => {
+  const p = partsSheetPrompt(1, { perSheet: 8 })
   assert.match(p, /TRANSPARENT background/)
   assert.match(p, /#00FF00/)
+  assert.match(p, /NO numbers, labels/)
+  assert.match(p, /At most 8 parts/)
   assert.match(p, /EMPTY/)
   assert.match(p, /only ONCE/)
   assert.match(p, /normal, hover, pressed, disabled/)
+  assert.match(p, /Decide yourself how many images/)
+  const next = partsSheetPrompt(2, { perSheet: 8 })
+  assert.match(next, /NOT in the earlier parts images/)
+  assert.match(next, /DONE/)
+  const bg = backgroundSheetPrompt({})
+  assert.match(bg, /ONLY its full-screen BACKGROUND/)
+  assert.match(bg, /Remove every UI element/)
 })
 
 test('拆解图去底：真透明不动，GPT 画成假透明的棋盘格也能去掉', () => {
   // 白 / 浅灰的棋盘格（ChatGPT 做不出透明时常这样画），中间一块深色的件
   const img = blank(200, 120, [255, 255, 255, 255])
   for (let y = 0; y < 120; y += 10)
-    for (let x = 0; x < 200; x += 10)
-      if ((x + y) % 20 === 0) paste(img, blank(10, 10, [204, 204, 204, 255]), x, y)
+    for (let x = 0; x < 200; x += 10) if ((x + y) % 20 === 0) paste(img, blank(10, 10, [204, 204, 204, 255]), x, y)
   paste(img, blank(60, 40, [60, 30, 80, 255]), 70, 40)
   const keyed = keySheet(img)
   assert.equal(keyed.data[3], 0)

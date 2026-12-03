@@ -12,6 +12,8 @@ import { AnnotationLayer, AnnotationToolbar, isMarkTool, type Tool } from './Ann
 import { usePreviewZoom } from './usePreviewZoom'
 import { ImageBgSwitch, type ImageBg } from './ImageBgSwitch'
 import { AiFixButton } from '@/components/ui/ai-fix'
+import type { ImageProcessOp } from '@shared/image-tools/schema'
+import { ImageTools } from './ImageTools'
 
 /** 设计里的一个控件：在哪棵树（空是主界面，否则是子控件名）、id、名字、类型 */
 export interface WidgetRef {
@@ -212,7 +214,10 @@ export function ImageDetails({
   candidates,
   onJump,
   onAssign,
+  onProcess,
 }: {
+  /** 本地处理（缩放、高清化、裁透明边），结果存成新的一版 */
+  onProcess?: (op: ImageProcessOp) => Promise<void>
   /** 用到这张图的控件，点一下跳过去 */
   users: WidgetRef[]
   /** 能放这张图的控件（Image、Border、Button），没用到时可以直接用上 */
@@ -252,7 +257,7 @@ export function ImageDetails({
             <button
               key={v.file}
               onClick={() => set({ selected: i }, 'sel')}
-              title={`${v.width}×${v.height} · ${{ cli: t('图片模型'), browser: t('浏览器'), local: t('本机模型'), upload: t('上传'), crop: t('从原画抠的') }[v.source]}${v.score !== undefined && v.source !== 'crop' ? ` · ${t('和原画相似度 {n}', { n: `${Math.round(v.score * 100)}%` })}` : ''}`}
+              title={`${v.width}×${v.height} · ${{ cli: t('图片模型'), browser: t('浏览器'), local: t('本机模型'), upload: t('上传'), crop: t('从原画抠的'), edit: t('本地处理') }[v.source]}${v.score !== undefined && v.source !== 'crop' ? ` · ${t('和原画相似度 {n}', { n: `${Math.round(v.score * 100)}%` })}` : ''}`}
               className={cn(
                 'ud:relative ud:shrink-0 ud:cursor-pointer ud:rounded-md ud:border-2 ud:p-px',
                 i === image.selected ? 'ud:border-accent' : 'ud:border-transparent ud:hover:border-line-strong',
@@ -422,6 +427,7 @@ export function ImageDetails({
           </Button>
         </div>
         {canGenerate && <p className="ud:px-3 ud:pb-3 ud:text-caption ud:text-subtle">{sourceLabel}</p>}
+        {onProcess && image.variants.length > 0 && <ImageTools image={image} disabled={busy} onProcess={onProcess} />}
       </div>
     </div>
   )

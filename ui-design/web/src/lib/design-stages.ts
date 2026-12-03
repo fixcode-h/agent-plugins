@@ -1,11 +1,12 @@
 import { t } from '@shared/i18n'
 
 /**
- * UI 设计的流程条：原画 → 拆件 → 界面 → 导出（2026-12-03 重设计，原来是风格 / 原画 / 模板 / 界面 / 切图 / 导出六步：
- * 风格并进原画（标题栏的风格按钮常驻），「用这张做模板」是原画里的动作，切图并进拆件）。
- * 按设计里已有的东西推出每一步的状态，第一个没做完的就是「当前」。顺序不强制：不出原画直接搭界面时原画、拆件记为跳过
+ * UI 设计的流程条：原画 → 部件图 → 白模 → 生图 → 导出（用户 2026-12-03 定的五步，原来是原画 / 拆件 / 界面 / 导出）。
+ * 部件图：确认模板后生图把原画拆成零部件图（透明底）和背景图；白模：AI 照部件图搭正式布局（带文字样式和颜色，图片位先空着），
+ * 搭完停下等用户调整、确认；生图：每个图片位照部件图那一块按精确尺寸重画。
+ * 按设计里已有的东西推出每一步的状态，第一个没做完的就是「当前」。顺序不强制：不出原画直接搭界面时原画、部件图、生图记为跳过
  */
-export type StageId = 'concept' | 'parts' | 'ui' | 'export'
+export type StageId = 'concept' | 'parts' | 'ui' | 'images' | 'export'
 export type StageState = 'done' | 'current' | 'todo' | 'skipped' | 'busy'
 
 export interface Stage {
@@ -19,18 +20,17 @@ export interface Stage {
 export interface StageInput {
   concepts: number
   approved: boolean
-  /** 模板的件表到哪一步了（没有件表不写） */
+  /** 模板的件表到哪一步了（没有部件图不写）：sheets 部件图出好 / review 白模搭好 / confirmed 白模确认、生图 / built 生图出完 */
   parts?: 'sheets' | 'review' | 'confirmed' | 'built'
   /** 控件树里有没有东西（根下面有子控件） */
   hasTree: boolean
   /**
-   * 正在跑哪一步：concepts 出原画（直接出图，或设计 AI 在写原画描述），parts 出拆解图 / 切件对位，
-   * design 搭界面、改界面、出切图。以前设计 AI 的每一轮都算「界面」，出原画时界面一步也在转圈（用户 2026-12-03）
+   * 正在跑哪一步：concepts 出原画，parts 出部件图，ui 搭白模、改界面，images 生图
    */
-  running?: 'concepts' | 'parts' | 'design'
+  running?: 'concepts' | 'parts' | 'ui' | 'images'
 }
 
-/** 这一轮 AI 在做哪一步：页面按任务阶段和设计的进度推出来 */
+/** 这一轮在做哪一步：页面按任务阶段和设计的进度推出来 */
 export function runningStage(o: {
   phase?: string
   running: boolean
@@ -41,15 +41,17 @@ export function runningStage(o: {
   if (!o.running) return undefined
   if (o.phase === 'concepts') return 'concepts'
   if (o.phase === 'parts') return 'parts'
-  if (o.phase === 'images') return 'design'
-  // 确认了模板、件还没确认：这一轮在切件对位（确认后那一轮是按件拼界面，算界面）
-  if (o.approved) return o.parts === 'confirmed' || o.parts === 'built' ? 'design' : 'parts'
+  if (o.phase === 'images') return 'images'
+  // 确认了模板：白模确认后这一轮在列切图（生图），之前是在搭白模
+  if (o.approved) return o.parts === 'confirmed' ? 'images' : 'ui'
   // 没有模板也没搭界面：这一轮是在出原画
-  return o.hasTree ? 'design' : 'concepts'
+  return o.hasTree ? 'ui' : 'concepts'
 }
 
 export function designStages(i: StageInput): Stage[] {
-  const partsDone = i.parts === 'confirmed' || i.parts === 'built'
+  const whiteDone = i.parts === 'confirmed' || i.parts === 'built'
+  // 不走原画直接搭界面：部件图、生图都跳过
+  const direct = !i.approved && i.hasTree
   const base: { id: StageId; label: string; done: boolean; skipped?: boolean; busy?: boolean; hint: string }[] = [
     {
       id: 'concept',
@@ -63,21 +65,29 @@ export function designStages(i: StageInput): Stage[] {
     },
     {
       id: 'parts',
-      label: t('拆件'),
-      done: partsDone,
-      skipped: !i.approved && i.hasTree,
+      label: t('部件图'),
+      done: !!i.parts,
+      skipped: direct,
       busy: i.running === 'parts',
-      hint:
-        i.parts === 'review'
-          ? t('看一眼切好的件，没问题点「确认件，开始拼界面」')
-          : t('确认模板后 GPT 出拆解图，AI 切件、贴回原画对位'),
+      hint: t('确认模板后生图把原画拆成零部件图（透明底、不带字）和一张背景图'),
     },
     {
       id: 'ui',
-      label: t('界面'),
-      done: i.hasTree,
-      busy: i.running === 'design',
-      hint: t('让 AI 照着件或描述搭界面，之后在对话里改'),
+      label: t('白模'),
+      done: whiteDone || direct,
+      busy: i.running === 'ui',
+      hint:
+        i.parts === 'review'
+          ? t('白模搭好了：在画布上调整，没问题点「白模好了，开始生图」')
+          : t('AI 照部件图和原画搭正式布局：文字样式和颜色都是正式的，图片位先空着'),
+    },
+    {
+      id: 'images',
+      label: t('生图'),
+      done: i.parts === 'built',
+      skipped: direct,
+      busy: i.running === 'images',
+      hint: t('每个图片位照部件图那一块按精确尺寸重画，透明底；出完 AI 自动校对'),
     },
     { id: 'export', label: t('导出'), done: false, hint: t('点右上角的导出，给 UE 或网页用') },
   ]

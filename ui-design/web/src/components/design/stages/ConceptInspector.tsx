@@ -18,7 +18,7 @@ import type { PartsAction } from '../PartsStrip'
 /**
  * 原画阶段的右侧面板（阶段视图注册表里 concept 的 inspector）：
  * 「原画」页是生图设置、这张的描述、这张上的标注（直接在卡片里写意见，按标注改这张）；
- * 正在看的是确认的模板、已经拆了件时多一个「拆件」页：按类型分组的件、对位分、选中一件看详情。
+ * 正在看的是确认的模板、已经出了部件图时多一个「部件图」页：零部件图和背景图按张列出，点一张在大图位置看。
  * 以前这些散在画布顶、画布底和对话输入框三处（用户 2026-12-03 说原画阶段太乱）
  */
 
@@ -77,7 +77,7 @@ export function ConceptInspector({
   onMarks: (list: Annotation[]) => void
   onSendMarks: () => void
   busy: boolean
-  /** 正在看的是模板、已经有件表时才有 */
+  /** 正在看的是模板、已经出了部件图时才有 */
   parts?: PartsManifest
   fileUrl: (file: string) => string
   activePart: string
@@ -85,7 +85,7 @@ export function ConceptInspector({
   onParts: (a: PartsAction) => void
 }) {
   const [tab, setTab] = useState<'concept' | 'parts'>('concept')
-  // 有件表时默认看拆件；件表没了（换了模板）退回原画页
+  // 有部件图时默认看部件图；没了（换了模板）退回原画页
   const page = parts ? tab : 'concept'
   const [seenParts, setSeenParts] = useState(false)
   if (parts && !seenParts) {
@@ -101,7 +101,7 @@ export function ConceptInspector({
         </TabItem>
         {parts && (
           <TabItem fill active={page === 'parts'} onSelect={() => setTab('parts')}>
-            {t('拆件 {n}', { n: parts.elements.length })}
+            {t('部件图 {n}', { n: parts.sheets.filter((x) => x.file).length })}
           </TabItem>
         )}
       </TabBar>
@@ -110,8 +110,8 @@ export function ConceptInspector({
           parts={parts}
           busy={busy}
           fileUrl={fileUrl}
-          active={activePart}
-          onActive={onActivePart}
+          activeSheet={activePart}
+          onActiveSheet={onActivePart}
           onAction={onParts}
         />
       ) : (

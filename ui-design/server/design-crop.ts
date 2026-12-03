@@ -60,7 +60,8 @@ export async function pickRefined(
 ): Promise<{ variants: DesignImage['variants']; selected: number; low?: number }> {
   const variants = await Promise.all(
     img.variants.map(async (v) => {
-      if (v.score !== undefined || v.source === 'upload') return v
+      // 上传的、用本地工具处理过的是用户自己定的，不和原画比、精修也不会自动选它们
+      if (v.score !== undefined || v.source === 'upload' || v.source === 'edit') return v
       const buf = await readFile(`${dir}/${v.file}`).catch(() => undefined)
       const score = buf ? cropScore(from, buf) : undefined
       return score === undefined ? v : { ...v, score: Math.round(score * 1000) / 1000 }

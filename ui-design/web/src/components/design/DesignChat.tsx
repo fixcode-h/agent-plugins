@@ -30,7 +30,12 @@ import type {
   SavedStyle,
   WidgetCitation,
 } from '@shared/design'
-import type { ConversationKit, ConversationKitProps, ConversationSend } from '../../../../../sdk/web.ts'
+import type {
+  ConversationEmptyProps,
+  ConversationKit,
+  ConversationKitProps,
+  ConversationSend,
+} from '../../../../../sdk/web.ts'
 import { uiDesignHost } from '@/plugin/host'
 import type { Attachment } from '@shared/schema'
 import { api } from '@/lib/api'
@@ -52,6 +57,7 @@ import { Button } from '@/components/ui/button'
 import { Modal } from '@/components/ui/modal'
 import { IconButton } from '@/components/ui/icon-button'
 import { AnnotationChips, markColor, markLabel } from './Annotations'
+import { DesignStarters } from './DesignStarters'
 import { QuestionPanel } from '@/components/chat/QuestionPanel'
 import { t } from '@shared/i18n'
 
@@ -696,6 +702,8 @@ export const designConversationKit = (): ConversationKit => ({
   Toolbar: DesignToolbar,
   Above: DesignAbove,
   Over: DesignOver,
+  // 空对话的示例卡片（插件接口 24）：旧面板没有这个槽，不显示
+  Empty: DesignEmpty,
   beforeSend: async (req) => senders.get(req.task.id)?.(req),
   placeholder: (task, working) => {
     const c = placeholders.get(task.id)
@@ -841,8 +849,7 @@ export function DesignChat(props: DesignChatProps) {
   }, [request?.id, taskId])
 
   const TaskView = uiDesignHost()?.ui.TaskView as
-    | ComponentType<{ taskId: string; pane?: boolean; toolbarSlot?: HTMLElement | null }>
-    | undefined
+    ComponentType<{ taskId: string; pane?: boolean; toolbarSlot?: HTMLElement | null }> | undefined
   if (error)
     return (
       <p className="ud:m-4 ud:rounded-lg ud:bg-danger/10 ud:px-3 ud:py-2 ud:text-footnote ud:text-danger">{error}</p>
@@ -958,7 +965,7 @@ function DesignToolbar({ working }: ConversationKitProps) {
   )
 }
 
-/** 输入框外面正上方：出原画、拆解图、切图的进度卡（用户 2026-12-03：放在输入框上方，不塞进输入框里） */
+/** 输入框外面正上方：出原画、部件图、生图的进度卡（用户 2026-12-03：放在输入框上方，不塞进输入框里） */
 function DesignOver(_: ConversationKitProps) {
   const c = useContext(ConvCtx)
   const job = c?.job
@@ -968,6 +975,13 @@ function DesignOver(_: ConversationKitProps) {
     (job.status === 'running' || (job.phase === 'images' && job.images?.some((i) => i.status === 'failed')))
   if (!c || !showJob) return null
   return <JobProgress job={job} onRetry={job.phase === 'images' ? c.onRetry : undefined} />
+}
+
+/** 还没有消息时消息区的示例卡片：按这份设计是游戏还是网页列示例，点了只填进输入框 */
+function DesignEmpty({ fill }: ConversationEmptyProps) {
+  const c = useContext(ConvCtx)
+  if (!c) return null
+  return <DesignStarters kind={c.kind === 'web' ? 'web' : 'game'} fill={fill} />
 }
 
 /** 输入框上方：选的风格、标注、引用的控件，AI 问的问题（选风格的面板） */
@@ -1087,7 +1101,7 @@ function JobProgress({ job, onRetry }: { job: DesignJob; onRetry?: (imageId: str
     return () => clearInterval(timer)
   }, [])
   const sec = Math.round((Date.now() - job.startedAt) / 1000)
-  // 拆解图也按张列（大件、中件、图标各一行），和生成切图同一套进度列表
+  // 部件图也按张列（零部件图几张 + 背景图），和生图同一套进度列表
   const items = job.phase === 'images' || job.phase === 'parts' ? (job.images ?? []) : []
   const detail = job.phase === 'concepts' || job.phase === 'parts' ? job.concepts?.text : undefined
   const done = items.filter((i) => i.status === 'done' || i.status === 'failed').length
@@ -1115,7 +1129,7 @@ function JobProgress({ job, onRetry }: { job: DesignJob; onRetry?: (imageId: str
               : job.phase === 'concepts'
                 ? t('正在出原画 {i}/{n}', { i: job.concepts?.got ?? 0, n: job.concepts?.want ?? 0 })
                 : job.phase === 'parts'
-                  ? t('正在出拆解图 {i}/{n}', { i: done, n: items.length || (job.concepts?.want ?? 0) })
+                  ? t('正在出部件图 {i}/{n}', { i: done, n: items.length || (job.concepts?.want ?? 0) })
                   : job.mode === 'analyze'
                     ? t('正在分析设计')
                     : t('正在设计')}
@@ -1142,7 +1156,7 @@ function JobProgress({ job, onRetry }: { job: DesignJob; onRetry?: (imageId: str
           />
         </div>
       )}
-      {/* 出原画、出拆解图时生图那边报回来的进度（排队、生成中、取图），不用干等 */}
+      {/* 出原画、出部件图时生图那边报回来的进度（排队、生成中、取图），不用干等 */}
       {running && detail && !items.length && (
         <p className="ud:truncate ud:text-caption ud:text-subtle" title={detail}>
           {detail}

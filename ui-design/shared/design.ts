@@ -22,7 +22,8 @@ import { DesignAnalysis } from './design-analysis.ts'
 import { DesignData, checkData, dataBrief, normalizeData } from './design-data.ts'
 import { RestoreState } from './restore/schema.ts'
 import { PartsManifest } from './parts/schema.ts'
-import { partsBuildSection, partsCutSection } from './parts/prompt.ts'
+import { partsImagesSection, partsWhiteSection } from './parts/prompt.ts'
+import { PartRef } from './parts/schema.ts'
 import {
   DESIGN_KINDS,
   PROMPT_CATEGORIES,
@@ -63,8 +64,8 @@ const MarginSchema = z.object({ Left: z.number(), Top: z.number(), Right: z.numb
 export const ImageVariant = z.object({
   /** 设计目录 images/ 下的文件名 */
   file: z.string(),
-  /** crop：从确认的模板里按 ref 抠出来的（默认）；其余是生成的或上传的 */
-  source: z.enum(['cli', 'browser', 'local', 'upload', 'crop']),
+  /** crop：从确认的模板里按 ref 抠出来的（默认）；edit：在图片资源上用本地工具（缩放、高清化、裁边）处理出来的；其余是生成的或上传的 */
+  source: z.enum(['cli', 'browser', 'local', 'upload', 'crop', 'edit']),
   /** 和模板里那一块的相似度（0~1）：抠的、精修的都打分，低于设置里的门槛不选用 */
   score: z.number().optional(),
   /** 实际尺寸（像素） */
@@ -95,6 +96,8 @@ export const DesignImage = z.object({
   error: z.string().optional(),
   /** 这张切图在确认的模板里的位置（设计稿像素）：生成时从模板裁下这一块做参考，画风和模板一致 */
   ref: z.object({ x: z.number(), y: z.number(), w: z.number().positive(), h: z.number().positive() }).optional(),
+  /** 照部件图的哪一块画（五步流程的生图）：生成时从部件图截下这一块当第一张参考图，按这张图的尺寸重画 */
+  part: PartRef.optional(),
 })
 export type DesignImage = z.infer<typeof DesignImage>
 
@@ -749,6 +752,8 @@ export const AiImage = z.object({
     .optional(),
   /** 这张切图在模板里的位置（设计稿像素 {x,y,w,h}）：照着模板出切图时写，面板从模板裁下这一块做参考 */
   ref: z.object({ x: z.number(), y: z.number(), w: z.number().positive(), h: z.number().positive() }).optional(),
+  /** 照部件图的哪一块画：{sheet, blocks} 或 {sheet, box}（部件图像素） */
+  part: PartRef.optional(),
 })
 export const AiDesignResult = z.object({
   reply: z.string().default(''),
@@ -854,12 +859,7 @@ const UMG_NOTES = `## 插槽（Slot）和常用属性（名字和取值都和 UE
 type PromptProject = { prompts: ProjectPrompt[]; images: { name: string; prompt: string }[] }
 
 /** 给设计 AI 的提示词的几块：规则（intro、tools）新会话给一次，当前设计（state）和风格提醒每一轮都给 */
-function designPromptSections(
-  d: Design,
-  history: DesignMessage[],
-  project?: PromptProject,
-  styles: SavedStyle[] = [],
-) {
+function designPromptSections(d: Design, history: DesignMessage[], project?: PromptProject, styles: SavedStyle[] = []) {
   const brief = project ? projectPromptBrief(project.prompts) : ''
   // 整体风格定了没有：只看这个设计自己选过没有（用户 2026-12-03：没给美术风格要先选）。
   // 项目里已有画风类提示词时也先问，只是把「沿用项目风格」排第一个选项
@@ -903,7 +903,7 @@ ${web ? webRules(d) : gameRules(d)}- 图片的 prompt 用英文写清楚画什�
     ? ''
     : `## 整体风格还没定
 这个设计还没有确定整体美术风格。如果用户这次的要求和之前的对话里都没有说清楚整体风格（例如「暗黑奇幻」「像素风」「扁平简约」这样的描述，或者附上了参考图），先不要搭界面、不要列图片：
-调用 ask_user 问用户想要什么整体风格（需要的话同时问配色、气质等其他问题），然后回复一句为什么先问，给 3~4 个适合这个界面和题材的选项，每个选项写 label（${promptLangWord()}，10 个字以内）、desc（一句${promptLangWord()}说明画面感觉）、style（选了以后用的英文风格描述，40~80 个词）。
+调用 ask_user 问用户想要什么整体风格（需要的话同时问配色、气质等其他问题），问完直接结束这一轮（不用解释为什么先问）。给 3~4 个适合这个界面和题材的选项，每个选项写 label（${promptLangWord()}，10 个字以内）、desc（一句${promptLangWord()}说明画面感觉）、style（选了以后用的英文风格描述，40~80 个词）。
 ${projectStyle.length ? `项目提示词里已经有画风：${projectStyle.map((p) => p.zh).join('；')}。第一个选项给「沿用项目风格」（style 写 same as the project art style）。\n` : ''}${styles.length ? `风格库里有这些用户存过的风格，合适的直接作为选项（style 照抄它的英文）：\n${styles.map((x) => `- ${x.name}：${x.summary}\n  英文：${x.en}`).join('\n')}\n` : ''}用户已经说清楚风格时不要问，直接做，并用 set_design 的 style 写下整体风格。用户回答了风格问题后，按之前的要求接着做。
 
 `
@@ -922,7 +922,7 @@ ${d.animations?.length ? JSON.stringify(animationsBrief(d.animations)) : '（没
 ${dataBrief(d.data) || '（没有）'}`
   const tools = `## 用 design 工具改设计
 你有 design 工具（MCP），每一次调用都会马上显示给用户。**一次输出太长会让连接中途断开、这一轮整个失败**，所以按区域分多次小步提交：
-- 每次调用最多 ${MAX_TOOL_ITEMS} 条 items、合计最多 ${MAX_TOOL_WIDGETS} 个控件（带的子控件也算）、add_images 最多 ${MAX_TOOL_IMAGES} 张，超过会被退回
+- 每次调用最多 ${MAX_TOOL_ITEMS} 条 items、合计最多 ${MAX_TOOL_WIDGETS} 个控件（带的子控件也算）、add_images 最多 ${MAX_TOOL_IMAGES} 张（控件数超一点照样应用但会提醒，超三倍会被退回）
 - 从零搭界面：先 create_components 建好子控件（每个子控件一次），再 replace_widget 把根控件换成只有几个大区块的骨架，然后用 add_widgets 一块一块往各区块里填，每块一次调用
 - 改现有界面：add_widgets / update_widgets / remove_widgets / move_widgets / rename_widgets；duplicate_widgets 复制控件（重复的卡片、按钮）；wrap_widget 给控件外面套一层面板
 - 找控件：find_widgets 按名字、类型、文字找；get_tree 看某个子控件的树（in 写子控件名）
@@ -1035,8 +1035,8 @@ export interface ConceptContext {
   marks: Annotation[]
   /** 用户在输入框选的这一轮出几张 */
   count?: number
-  /** 拆件：cut 这一轮只切件、对位；build 用户确认了件，这一轮按件拼界面；built 已经拼好了 */
-  parts?: { stage: 'cut' | 'build' | 'built'; manifest: PartsManifest }
+  /** 五步流程：white 照部件图搭白模（搭好停下）；images 用户确认了白模，这一轮生图；built 生图出完了 */
+  parts?: { stage: 'white' | 'images' | 'built'; manifest: PartsManifest }
 }
 
 function conceptSection(c: ConceptContext, d: Design) {
@@ -1045,13 +1045,13 @@ function conceptSection(c: ConceptContext, d: Design) {
     `- ${i.id}（第 ${i.round} 轮，${i.width}×${i.height}${i.base ? `，在 ${i.base} 上改的` : ''}）：${i.prompt.slice(0, 400)}${i.negative ? `\n  negative：${i.negative.slice(0, 200)}` : ''}`
   if (c.mode === 'template') {
     const tpl = c.state.images.find((i) => i.id === c.state.approved)!
-    if (c.parts?.stage === 'cut') return partsCutSection(c.parts.manifest, tpl)
-    if (c.parts?.stage === 'build') return partsBuildSection(c.parts.manifest, tpl)
+    if (c.parts?.stage === 'white') return partsWhiteSection(c.parts.manifest, tpl, size)
+    if (c.parts?.stage === 'images') return partsImagesSection(c.parts.manifest, tpl, size)
     return `## 已确认的效果图模板
 用户已经确认这张效果图作为最终模板：${tpl.id}（${tpl.width}×${tpl.height}，看图时 source 写 "concept:${tpl.id}"）。它的描述：${tpl.prompt.slice(0, 600)}
 照着它搭界面、出切图，界面要和模板一致：
 1. 先用 view_image 整体看一遍模板，再用 region 放大各个区域，用 inspect_image 量准位置、尺寸和颜色，换算到设计稿 ${size}。
-2. 分区域搭控件树：先搭骨架，再一块一块往里加控件（见下面的数量限制）。模板里的文字写进 TextBlock。${c.parts?.stage === 'built' ? '\n   控件树已经按用户确认的件拼好了（build_from_parts），这里是在它的基础上按用户的要求改：模板里已有的件不要重搭，新加模板里有的东西时照下面的做法。' : ''}
+2. 分区域搭控件树：先搭骨架，再一块一块往里加控件（见下面的数量限制）。模板里的文字写进 TextBlock。${c.parts?.stage === 'built' ? '\n   白模和生图都做完了（照部件图），这里是在它的基础上按用户的要求改：已有的控件和切图不要重搭重出；要补新图时照「生图」的做法写 part（部件图的块），部件图里没有的才写 ref 从模板抠或按描述生成。' : ''}
 3. 切图**从模板里抠，不重新画**：每个底框、按钮、高亮框、图标、装饰单独一张，**每张都写 ref**（它在模板里的位置，设计稿像素 {"x","y","w","h"}，用 inspect_image / view_image 量准、框紧，不带旁边的东西），面板按 ref 从模板原样裁下来（透明的去掉平底），所以 Icon 和模板一模一样；width、height 写它在界面上的显示尺寸，和 ref 的宽高一致。prompt 仍用英文写清楚形状、材质、颜色（用户点「精修」时照着抠出来的那块重画），需要拉伸的框给 nineSlice。没写 ref 的才按描述生成（模板里没有的东西）；有 ref 的不要写 sheet。
 4. 每搭完一个区域就调 compare_template（region 写这个区域的设计稿坐标）和模板逐像素对比：按它给的偏移和差异热力图改位置、大小，再对比一次确认；全部搭完再整体对比一次（不写 region），最后 screenshot 截全图。位置、比例、层次不对的接着改，直到和模板一致；check 只是辅助，完成条件同下面「用 design 工具改设计」的最后一条（全屏截图 + 每个改动控件的放大图 + 回读数值与汇报一致）。
 - 之后用户只要求改某个已有的小图标时，只重新出那一张（add_images 写同一个 id，不写 sheet），不要重出整张图集。
