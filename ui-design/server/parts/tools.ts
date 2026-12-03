@@ -75,7 +75,7 @@ export const PARTS_TOOLS = [
   {
     name: 'crop_parts',
     description:
-      '批量切件（每次最多 40 件），面板去绿底、收边、存成透明 PNG，返回每件的尺寸和一张所有件的总览图。' +
+      '批量切件（每次最多 40 件），面板去底（透明底不动，绿底、假透明的棋盘格抠掉）、收边、存成透明 PNG，返回每件的尺寸和一张所有件的总览图。' +
       '每件：id（snake_case，同一控件各态共用 id）、name（英文 PascalCase 加类型前缀，之后就是控件名）、kind、state（默认 normal）、nineSlice（能九宫格拉伸的框写 true）、note；' +
       '来源三选一：sheet + blocks（块编号，几块合成一件）、sheet + box（拆解图像素，建议不对时自己画）、from "concept" + box（原画像素，从原画抠：拆解图里没有或画得不像的件）。' +
       'kind 写 "text" 的是文字项：不切图，写 box（原画像素）和 text {content, px 字高, color, align, bold}。remove 写要删掉的件 id。同一个 id + state 再切一次会替换。',
@@ -227,7 +227,7 @@ async function cutOne(p: PartsSession, it: any): Promise<{ img?: Img; src: Parti
   }
   if (!region) return { src: {}, error: '要写 blocks（块编号）或 box（拆解图像素）' }
   const img = cutFromSheet(await keyedOf(p, sheetId), region)
-  if (!img) return { src: {}, error: '这块去掉绿底以后是空的' }
+  if (!img) return { src: {}, error: '这块去掉底以后是空的' }
   for (const b of sh.blocks) if (nums.includes(b.n)) b.part = str(it.id)
   return { img, src: { from: 'sheet', sheet: sheetId, blocks: nums.length ? nums : undefined, cut: region } }
 }

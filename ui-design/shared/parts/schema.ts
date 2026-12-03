@@ -3,7 +3,7 @@ import { Box } from '../restore/schema.ts'
 
 /**
  * 拆件包（设计稿：项目文件 designs/UI设计流程重设计-设计稿.md 第五节）：确认模板后，GPT 按类别出几张拆解图
- * （纯绿底、一格一件、不带字），设计 AI 自己看图、裁切（crop_parts）、贴回原画对位（place_parts），
+ * （透明底，出不了透明才用纯绿底；一格一件、不带字），设计 AI 自己看图、裁切（crop_parts）、贴回原画对位（place_parts），
  * 用户确认件没问题后再按元素表拼界面（build_from_parts）。
  * 名字、类型、状态、父子关系、文字由 AI 定；框、对位分、重复的位置由面板算。存在设计里（Design.parts），
  * 同时写一份 manifest.json 到设计目录 parts/<模板 id>/，之后的对话和外部工具都能读
