@@ -4,9 +4,9 @@ import { cn } from '@/lib/utils'
 import type { Stage, StageId } from '@/lib/design-stages'
 
 /**
- * 画板标题行左边的流程条：风格 → 原画 → 模板 → 界面 → 切图 → 导出（状态由 design-stages.ts 推出来）。
+ * 画板标题行左边的流程条：原画 → 拆件 → 界面 → 导出（状态由 design-stages.ts 推出来）。
  * 以前只有「原画—界面」两步，而且没出过原画时整条都不显示，用户看不到完整流程。
- * 顺序不强制：点原画 / 模板切到原画面板，点界面 / 切图回到画布（切图再打开「图片」页签）；
+ * 顺序不强制：点原画 / 拆件切到原画面板，点界面 / 导出回到画布；
  * 当前这一步高亮，悬停看下一步做什么；窄的时候（@container）只留当前这一步的名字，其余只剩圆点
  */
 export function StageSteps<T extends string = StageId>({
@@ -71,7 +71,7 @@ export function StageSteps<T extends string = StageId>({
                 )}
               </span>
               {/* 窄的时候只留当前这一步的名字 */}
-              <span className={cn(on ? '' : 'ud:hidden ud:@min-[760px]:inline')}>{s.label}</span>
+              <span className={cn(on ? '' : 'ud:hidden ud:@min-[560px]:inline')}>{s.label}</span>
             </button>
           </div>
         )
