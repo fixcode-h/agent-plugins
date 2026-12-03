@@ -1373,9 +1373,11 @@ function JobProgress({ job, onRetry }: { job: DesignJob; onRetry?: (imageId: str
               ? t('正在生成图片 {i}/{n}', { i: done, n: items.length })
               : job.phase === 'concepts'
                 ? t('正在出原画 {i}/{n}', { i: job.concepts?.got ?? 0, n: job.concepts?.want ?? 0 })
-                : job.mode === 'analyze'
-                  ? t('正在分析设计')
-                  : t('正在设计')}
+                : job.phase === 'parts'
+                  ? t('正在出拆解图 {i}/{n}', { i: job.concepts?.got ?? 0, n: job.concepts?.want ?? 0 })
+                  : job.mode === 'analyze'
+                    ? t('正在分析设计')
+                    : t('正在设计')}
         </span>
         {running && (
           <span className="ud:ml-auto ud:shrink-0 ud:font-mono ud:text-caption ud:font-normal ud:text-subtle ud:tabular-nums">

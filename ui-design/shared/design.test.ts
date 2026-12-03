@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { PartsManifest } from './parts/schema.ts'
 import {
   Annotation,
   DesignChatInput,
@@ -206,7 +207,7 @@ test('版本快照带上画板数据，恢复时一起还原；旧版本没存�
   assert.equal(d.data?.sets[0]?.name, 'Items')
 })
 
-test('模板确认后先拆区块；区块确认了，搭界面的提示词带上区块坐标', () => {
+test('模板确认后先拆件：切件轮只切件、对位，确认后的一轮先按件拼界面，拼好以后照常改', () => {
   const tpl = {
     id: 'c1_1',
     file: 'a.png',
@@ -232,33 +233,28 @@ test('模板确认后先拆区块；区块确认了，搭界面的提示词带�
     messages: [],
     concept: { images: [tpl], selected: 'c1_1', approved: 'c1_1' },
   } as unknown as Design
-  const regions = [{ id: 'r', name: 'TopBar', x: 0, y: 0, w: 1920, h: 120, note: '标题' }]
-  const ctx = (layout?: Design['layout']) => ({ mode: 'template' as const, state: d.concept!, marks: [], layout })
-  const split = buildDesignPrompt(d, [], '做', [], [], undefined, [], ctx())
-  assert.match(split, /先拆区块/)
-  assert.match(split, /propose_layout/)
-  assert.doesNotMatch(split, /骨架照用户确认过的区块搭/)
-  // 拆过但没确认：把之前的区块给 AI，让它在这个基础上改
-  assert.match(
-    buildDesignPrompt(d, [], '做', [], [], undefined, [], ctx({ concept: 'c1_1', regions, confirmed: false })),
-    /TopBar：x=0 y=0 宽=1920 高=120 — 标题/,
-  )
-  const build = buildDesignPrompt(
-    d,
-    [],
-    '做',
-    [],
-    [],
-    undefined,
-    [],
-    ctx({ concept: 'c1_1', regions, confirmed: true }),
-  )
-  assert.doesNotMatch(build, /先拆区块/)
-  assert.match(build, /骨架照用户确认过的区块搭/)
-  assert.match(build, /TopBar：x=0 y=0 宽=1920 高=120/)
-  // 区块是别的模板的：当没确认处理，重新拆
-  assert.match(
-    buildDesignPrompt(d, [], '做', [], [], undefined, [], ctx({ concept: 'old', regions, confirmed: true })),
-    /先拆区块/,
-  )
+  const manifest = PartsManifest.parse({
+    concept: 'c1_1',
+    art: { width: 1920, height: 1080 },
+    designSize: { X: 1920, Y: 1080 },
+    sheets: [{ id: 'sheet-medium', category: 'medium', file: 's.png', width: 1024, height: 1024, blocks: [] }],
+    elements: [{ id: 'slot', name: 'Slot_Item', kind: 'slot', states: { normal: 'a.png' } }],
+  })
+  const ctx = (stage: 'cut' | 'build' | 'built') => ({
+    mode: 'template' as const,
+    state: d.concept!,
+    marks: [],
+    parts: { stage, manifest },
+  })
+  const cut = buildDesignPrompt(d, [], '做', [], [], undefined, [], ctx('cut'))
+  assert.match(cut, /拆件：把模板切成一件件素材/)
+  assert.match(cut, /sheet-medium（medium，1024×1024/)
+  assert.match(cut, /slot（Slot_Item，slot，要看）/, '之前切的件带上，没对位的标要看')
+  assert.match(cut, /停下/)
+  assert.doesNotMatch(cut, /propose_layout/)
+  const build = buildDesignPrompt(d, [], '做', [], [], undefined, [], ctx('build'))
+  assert.match(build, /先调一次 build_from_parts/)
+  assert.doesNotMatch(build, /拆件：把模板切成/)
+  const built = buildDesignPrompt(d, [], '做', [], [], undefined, [], ctx('built'))
+  assert.match(built, /已经按用户确认的件拼好了/)
 })

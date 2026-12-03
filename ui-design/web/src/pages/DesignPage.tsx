@@ -33,12 +33,10 @@ import {
   emptyConcept,
   hasMask,
   imageRevisionText,
-  layoutConfirmed,
   type Annotation,
   type ConceptImage,
   type DesignVersion,
   type DesignDoc,
-  type DesignLayout,
   type DesignImage,
   type ImageSource,
   type DesignKind,
@@ -110,6 +108,7 @@ import { VersionCompare, VersionsButton } from '@/components/design/Versions'
 import { DEVICE_WIDTH, webExport, webReactExport, type Device } from '@shared/web'
 import { DesignChat, parseSource, sourceKey } from '@/components/design/DesignChat'
 import { ConceptBoard } from '@/components/design/ConceptBoard'
+import type { PartsAction } from '@/components/design/PartsStrip'
 import type { CompareMode } from '@/components/design/CompareOverlay'
 import { CanvasCapture } from '@/components/design/CanvasCapture'
 import { ComfyWebDialog } from '@/components/comfy/ComfyWeb'
@@ -348,11 +347,15 @@ function Designer({ id }: { id: string }) {
     // 只在数量、阶段变化时自动切换，用户自己切了不打扰
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [conceptCount, conceptsRunning])
-  // 确认了模板：区块也确认了（或跳过了）才切回界面；还在拆区块、等用户调整时留在原画面板上，区块画在模板图上
-  const layoutDone = !!concept.approved && layoutConfirmed(doc?.layout, concept.approved)
+  // 确认了模板：件确认了（开始拼界面）才切回界面；还在拆件、等用户看件时留在原画面板上，件画在模板图上
+  const parts = server?.parts
+  const partsDone =
+    !!concept.approved &&
+    parts?.concept === concept.approved &&
+    (parts.status === 'confirmed' || parts.status === 'built')
   useEffect(() => {
-    if (concept.approved) setView(layoutDone ? 'ui' : 'concept')
-  }, [concept.approved, layoutDone])
+    if (concept.approved) setView(partsDone ? 'ui' : 'concept')
+  }, [concept.approved, partsDone])
   // 照原画还原：没交付前打开就是还原工作区，看的是还没确认的第一步；那一步变了（确认了上一步）就跟过去
   const restore = server?.restore
   const nextRestore = activeStep(restore)
@@ -974,17 +977,26 @@ function Designer({ id }: { id: string }) {
     setOverlay(false)
     // 对话栏收起时没人接这个请求：先打开，不然要等用户自己打开对话栏才发出去
     setChatOpen(true)
-    // 先拆区块：这一轮 AI 只把模板拆成区块，停在原画面板上让用户调整、确认（服务端按区块确认了没有决定这一轮做什么）
-    setRequest({ id: crypto.randomUUID(), text: t('把确认的模板拆成区块') })
+    // 先拆件：这一轮 GPT 出拆解图、AI 切件对位，停在原画面板上让用户看（服务端按件表的状态决定这一轮做什么）
+    setRequest({ id: crypto.randomUUID(), text: t('把确认的模板拆成件') })
   }
-  /** 区块确认了（或者跳过）：回到画布，让 AI 照区块搭界面、出切图 */
-  const buildFromLayout = (layout: DesignLayout) => {
-    ed.change((d) => ({ ...d, layout: { ...layout, confirmed: true } }), 'layout:confirm')
-    setView('ui')
+  /** 拆件的按钮：确认了就回到画布让 AI 按件拼界面；重切、重出拆解图都发一轮新的对话 */
+  const partsAction = async (action: PartsAction) => {
+    try {
+      ed.absorb(await api.designParts(id, action))
+    } catch (e) {
+      return toast.error((e as Error).message)
+    }
     setChatOpen(true)
+    if (action === 'confirm') setView('ui')
     setRequest({
       id: crypto.randomUUID(),
-      text: layout.regions.length ? t('按确认的区块搭界面，并生成切图') : t('按确认的原画模板搭界面，并生成切图'),
+      text:
+        action === 'confirm'
+          ? t('件没问题，按确认的件拼界面')
+          : action === 'recut'
+            ? t('重新切件')
+            : t('重出拆解图，再重新切件'),
     })
   }
 
@@ -1456,13 +1468,9 @@ function Designer({ id }: { id: string }) {
                 }}
                 progress={conceptsRunning ? server.job?.concepts : undefined}
                 busy={ed.running}
-                layout={doc.layout}
-                designSize={doc.designSize}
-                onLayout={(layout, key) => ed.change((d) => ({ ...d, layout }), key)}
-                onConfirmLayout={() => doc.layout && buildFromLayout(doc.layout)}
-                onSkipLayout={() =>
-                  approvedConcept && buildFromLayout({ concept: approvedConcept.id, regions: [], confirmed: true })
-                }
+                parts={parts}
+                fileUrl={(file) => designFileUrl(id, file)}
+                onParts={(a) => void partsAction(a)}
               />
             )}
             <div
