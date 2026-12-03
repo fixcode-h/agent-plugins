@@ -539,8 +539,21 @@ function convKey(url) {
 }
 const convIdOfUrl = (url) => (convKey(url) || '').replace(/^\/c\//, '') || null
 
+// 选页签串行做：几张图同时开工（UI 设计一次出几张）时，前一个还在新开 / 加载页签、没登记到 jobTabs，
+// 后面的查不到页签就各开一个，结果一次开出好几个 ChatGPT 页签（用户 2026-12-03 反馈）。
+// 排队选、选完马上把任务登记到页签上，后面的任务就会挤进同一个页签。
+let pickChain = Promise.resolve()
+function pickGenTab(payload, jobId) {
+  const run = pickChain.then(async () => {
+    const tab = await pickGenTabNow(payload)
+    jobTabs.set(jobId, tab.id)
+    return tab
+  })
+  pickChain = run.catch(() => {})
+  return run
+}
 // 生图用哪个页签：指定的；已经显示着目标对话的；否则用户最近用的 ChatGPT 页签；一个都没有才新开
-async function pickGenTab(payload) {
+async function pickGenTabNow(payload) {
   await workersReady
   const tabs = await chatTabs()
   if (payload.tabId) {
@@ -689,9 +702,8 @@ function anchorOf(prompt) {
 }
 
 async function opGenerate(payload, progress, jobId) {
-  const tab = await pickGenTab(payload)
+  const tab = await pickGenTab(payload, jobId)
   const tabId = tab.id
-  jobTabs.set(jobId, tabId)
   await chrome.tabs.update(tabId, { autoDiscardable: false }).catch(() => {})
   try {
     const onWait = () =>
