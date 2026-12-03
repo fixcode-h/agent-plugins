@@ -335,6 +335,13 @@ export const Design = DesignDoc.extend({
   concept: ConceptState.default(emptyConcept),
   /** 照原画一比一还原（有它就是还原模式）：见 shared/restore/schema.ts */
   restore: RestoreState.optional(),
+  /**
+   * 这个设计的对话（面板的对话，插件接口 23，ADR 0096）：第一次打开时建，以前存在 messages 里的聊天搬进去。
+   * 之后的对话都在面板里，messages 只留着旧数据（提取风格、引入会话还读它）
+   */
+  taskId: z.string().optional(),
+  /** AI 上一轮用 ask_user 问的、还没回答的问题：输入框上方显示成选择面板，下一轮开始时清掉 */
+  questions: z.array(DesignQuestion).optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 })
@@ -346,6 +353,8 @@ export type Design = DesignDoc & {
   rev: number
   concept?: ConceptState
   restore?: RestoreState
+  taskId?: string
+  questions?: DesignQuestion[]
   createdAt: string
   updatedAt: string
 }
@@ -570,6 +579,17 @@ export const DesignChatInput = z.object({
   mode: z.enum(['chat', 'analyze']).optional(),
 })
 export type DesignChatInput = z.infer<typeof DesignChatInput>
+
+/**
+ * 设计对话（面板的对话）发一句话之前页面交来的东西（插件接口 23）：这一轮的设置（原画、出图方式、几版）
+ * 和随这句话一起发的标注、引用、附件、风格。文字本身由面板发进对话，这里的 text 只用来记版本名和直接出图
+ */
+export const DesignTurnInput = DesignChatInput.omit({ text: true, run: true, askUser: true }).extend({
+  text: z.string().max(20000).default(''),
+  /** 发的时候 AI 正在回复：标注、引用拼成文字随这句话插进去（不等下一轮） */
+  working: z.boolean().default(false),
+})
+export type DesignTurnInput = z.infer<typeof DesignTurnInput>
 
 /** 只重绘原画上蒙版涂过的区域：mask 是那张图上的蒙版标注 */
 export const InpaintConceptInput = z.object({
@@ -831,18 +851,14 @@ const UMG_NOTES = `## 插槽（Slot）和常用属性（名字和取值都和 UE
 - ScaleBox：Stretch(None|Fill|ScaleToFit|ScaleToFitX|ScaleToFitY|ScaleToFill|UserSpecified)
 - 所有控件：Visibility(Visible|Collapsed|Hidden|HitTestInvisible|SelfHitTestInvisible)、RenderOpacity、RenderTransform{"Translation","Scale","Angle"}`
 
-export function buildDesignPrompt(
+type PromptProject = { prompts: ProjectPrompt[]; images: { name: string; prompt: string }[] }
+
+/** 给设计 AI 的提示词的几块：规则（intro、tools）新会话给一次，当前设计（state）和风格提醒每一轮都给 */
+function designPromptSections(
   d: Design,
   history: DesignMessage[],
-  request: string,
-  annotations?: Annotation[],
-  /** 用户从画布 / 控件树引用过来的控件 */
-  refs: WidgetCitation[] = [],
-  project?: { prompts: ProjectPrompt[]; images: { name: string; prompt: string }[] },
-  /** 风格库里同类（游戏 / 网页）的风格：风格还没定时可以作为选项 */
+  project?: PromptProject,
   styles: SavedStyle[] = [],
-  /** 原画：先出原画阶段（concept）还是照着确认的模板做（template） */
-  concept?: ConceptContext,
 ) {
   const brief = project ? projectPromptBrief(project.prompts) : ''
   // 整体风格定了没有：只看这个设计自己选过没有（用户 2026-12-03：没给美术风格要先选）。
@@ -868,7 +884,7 @@ export function buildDesignPrompt(
     .map((m) => `${m.role === 'user' ? '用户' : m.role === 'agent' ? '你' : '系统'}：${m.text}`)
     .join('\n\n')
   const web = d.kind === 'web'
-  return `${
+  const intro = `${
     web
       ? '你是网页 UI 设计助手。用户描述想要的网页界面，你用 design 工具搭出控件树（布局和 Figma 的自动布局、CSS 的 flex 一样）并列出需要生成的图片，用户最后会导出成 HTML / CSS。'
       : '你是游戏 UI 设计助手，在为虚幻引擎 5 的 UMG 设计界面。用户描述想要的界面，你用 design 工具搭出 UMG 控件树并列出需要生成的图片，用户最后会把结果导入 UE 生成 Widget Blueprint。'
@@ -882,10 +898,8 @@ ${web ? WEB_NOTES : UMG_NOTES}
 ## 设计规则
 ${web ? webRules(d) : gameRules(d)}- 图片的 prompt 用英文写清楚画什么、什么风格、什么颜色，不要包含文字；尺寸写在 width / height（像素，按界面上的显示尺寸）。
 - 已经生成好的图片不用再列出来，除非用户要求改它（列出来就会重新生成）。新图片的 id 用简短的英文（例如 btn_normal）。
-- 用户只是提问、不需要改设计时，只回答，不用调用修改的工具。
-
-${
-  styled
+- 用户只是提问、不需要改设计时，只回答，不用调用修改的工具。`
+  const styleNote = styled
     ? ''
     : `## 整体风格还没定
 这个设计还没有确定整体美术风格。如果用户这次的要求和之前的对话里都没有说清楚整体风格（例如「暗黑奇幻」「像素风」「扁平简约」这样的描述，或者附上了参考图），先不要搭界面、不要列图片：
@@ -893,7 +907,7 @@ ${
 ${projectStyle.length ? `项目提示词里已经有画风：${projectStyle.map((p) => p.zh).join('；')}。第一个选项给「沿用项目风格」（style 写 same as the project art style）。\n` : ''}${styles.length ? `风格库里有这些用户存过的风格，合适的直接作为选项（style 照抄它的英文）：\n${styles.map((x) => `- ${x.name}：${x.summary}\n  英文：${x.en}`).join('\n')}\n` : ''}用户已经说清楚风格时不要问，直接做，并用 set_design 的 style 写下整体风格。用户回答了风格问题后，按之前的要求接着做。
 
 `
-}## 当前设计
+  const state = `## 当前设计
 ${brief ? `项目提示词（整个项目统一的美术要求，生成每张图时会自动带上英文版，图片的 prompt 里不用重复，但设计要符合）：\n${brief}\n这个界面额外的风格补充：${d.style || '（没有）'}` : `美术风格：${d.style || '（还没定）'}`}${project?.images.length ? `\n项目里其他界面已有的图片（新图片要和它们风格一致，可以复用相同的描述方式）：\n${project.images.map((i) => `- ${i.name}：${i.prompt}`).join('\n')}` : ''}
 设计稿尺寸：${d.designSize.X}×${d.designSize.Y}
 控件树：
@@ -905,13 +919,8 @@ ${imgs.length ? JSON.stringify(imgs) : '（没有）'}
 动画：
 ${d.animations?.length ? JSON.stringify(animationsBrief(d.animations)) : '（没有）'}
 运行时数据（画板预览用的假数据，不导出）：
-${dataBrief(d.data) || '（没有）'}
-${chat ? `\n## 之前的对话\n${chat}\n` : ''}
-## 用户这次的要求
-${request}
-${annotations?.length ? `\n${annotationText(annotations, d.designSize)}\n` : ''}
-${refs.length ? `\n${widgetCitationText(refs, d)}\n` : ''}
-${concept ? conceptSection(concept, d) : ''}## 用 design 工具改设计
+${dataBrief(d.data) || '（没有）'}`
+  const tools = `## 用 design 工具改设计
 你有 design 工具（MCP），每一次调用都会马上显示给用户。**一次输出太长会让连接中途断开、这一轮整个失败**，所以按区域分多次小步提交：
 - 每次调用最多 ${MAX_TOOL_ITEMS} 条 items、合计最多 ${MAX_TOOL_WIDGETS} 个控件（带的子控件也算）、add_images 最多 ${MAX_TOOL_IMAGES} 张，超过会被退回
 - 从零搭界面：先 create_components 建好子控件（每个子控件一次），再 replace_widget 把根控件换成只有几个大区块的骨架，然后用 add_widgets 一块一块往各区块里填，每块一次调用
@@ -947,6 +956,69 @@ ${presetCatalogText()}
 
 ## 回复
 所有修改都通过 design 工具完成，不要把整棵树写成 JSON 输出、不要写文件、不要运行命令。回复就是给用户看的几句${promptLangWord()}说明，不要输出 JSON 或代码块。`
+  return { intro, styleNote, state, tools, chat }
+}
+
+export function buildDesignPrompt(
+  d: Design,
+  history: DesignMessage[],
+  request: string,
+  annotations?: Annotation[],
+  /** 用户从画布 / 控件树引用过来的控件 */
+  refs: WidgetCitation[] = [],
+  project?: PromptProject,
+  /** 风格库里同类（游戏 / 网页）的风格：风格还没定时可以作为选项 */
+  styles: SavedStyle[] = [],
+  /** 原画：先出原画阶段（concept）还是照着确认的模板做（template） */
+  concept?: ConceptContext,
+) {
+  const p = designPromptSections(d, history, project, styles)
+  return `${p.intro}
+
+${p.styleNote}${p.state}
+${p.chat ? `\n## 之前的对话\n${p.chat}\n` : ''}
+## 用户这次的要求
+${request}
+${annotations?.length ? `\n${annotationText(annotations, d.designSize)}\n` : ''}
+${refs.length ? `\n${widgetCitationText(refs, d)}\n` : ''}
+${concept ? conceptSection(concept, d) : ''}${p.tools}`
+}
+
+/**
+ * 面板对话里的设计（插件接口 23）：新会话开头交给设计 AI 的规则（控件、设计规则、怎么用 design 工具、怎么回复）。
+ * 对话历史由 CLI 的会话自己记着，这里不再带
+ */
+export function buildDesignHint(d: Design, project?: PromptProject) {
+  const p = designPromptSections(d, [], project)
+  return `${p.intro}\n\n${p.tools}`
+}
+
+/**
+ * 每一轮接在用户消息后面的说明：当前设计（用户可能在画布上手改过）、风格还没定的提醒、
+ * 这次一起发的标注和引用、原画阶段的做法。extra 是这次附带的其他说明（附件尺寸、选定的风格）
+ */
+export function buildDesignTurnNote(
+  d: Design,
+  o: {
+    annotations?: Annotation[]
+    refs?: WidgetCitation[]
+    project?: PromptProject
+    styles?: SavedStyle[]
+    concept?: ConceptContext
+    extra?: string[]
+  },
+) {
+  const p = designPromptSections(d, [], o.project, o.styles)
+  return [
+    `${p.styleNote}${p.state}`,
+    o.annotations?.length ? annotationText(o.annotations, d.designSize) : '',
+    o.refs?.length ? widgetCitationText(o.refs, d) : '',
+    ...(o.extra ?? []),
+    o.concept ? conceptSection(o.concept, d) : '',
+  ]
+    .map((x) => x.trim())
+    .filter(Boolean)
+    .join('\n\n')
 }
 
 /** 每次调用设计工具最多提交的条数、控件数和图片数：一次输出太长，模型服务的连接容易中途断开 */

@@ -1,19 +1,36 @@
 {
   "id": "ui-design",
   "name": "UI 设计",
-  "version": "1.6.6",
+  "version": "1.7.0",
   "icon": "palette",
   "description": "用对话设计游戏界面和网页：AI 改控件树、加图片和动画，出整屏原画、按原画抠切图和还原，标注、版本和导出（UE 控件树、React 网页、ZIP）。原来是面板自带的「设计」模式。",
   "author": "fixcode-h",
   "homepage": "https://github.com/fixcode-h/agent-plugins/tree/main/ui-design",
   "activation": "project",
-  "api": 10,
-  "requires": { "comfy": ">=1.0.0" },
+  "api": 23,
+  "requires": {
+    "comfy": ">=1.0.0"
+  },
   "settings": [],
   "skillGuide": {},
-  "agents": [],
+  "agents": [
+    {
+      "key": "ui-designer",
+      "category": "美术",
+      "agent": {
+        "name": "UI 设计",
+        "description": "UI 设计页的设计对话专用：用 design 工具改控件树、出原画和切图，问风格时给选项",
+        "icon": "palette",
+        "scope": "chat",
+        "model": "@high",
+        "instructions": "你是 UI 设计页的设计助手，只通过 design 工具（MCP）改这份设计：控件树、子控件、图片、动画、画板数据都用工具改，每次调用都会马上显示在用户左边的画布上。\n\n- 每一轮用户消息后面会附上「当前设计」（控件树、图片、原画）和这一轮的标注、引用：以它为准，用户可能在画布上手改过。\n- 新会话开头有完整的控件、设计规则和工具用法，照着做；按区域分多次小步调用，单次别太长。\n- 整体风格还没定、要求又不清楚时，用 design 的 ask_user 给 3~4 个选项问用户，问了就不要再改设计；用户会在输入框上方的选择面板里选。\n- 不要写文件、不要运行命令、不要把整棵树写成 JSON 输出。回复就是给用户看的几句说明。"
+      }
+    }
+  ],
   "workflows": [],
-  "mcpServers": ["design"],
+  "mcpServers": [
+    "design"
+  ],
   "toolNames": {
     "get_tree": "查看控件树",
     "get_design": "查看设计概况",
@@ -50,5 +67,11 @@
   },
   "server": "server/index.js",
   "web": "web/index.js",
-  "css": "web/index.css"
+  "css": "web/index.css",
+  "taskModes": [
+    {
+      "id": "ui-design.design",
+      "agent": "ui-designer"
+    }
+  ]
 }

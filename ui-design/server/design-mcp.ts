@@ -130,7 +130,14 @@ export function openDesignSession(
   design: Design,
   onChange: (s: Session) => void,
   files: DesignFiles,
-  opts: { conceptOnly?: boolean; conceptCount?: number; readOnly?: boolean; parts?: PartsSession } = {},
+  opts: {
+    conceptOnly?: boolean
+    conceptCount?: number
+    readOnly?: boolean
+    parts?: PartsSession
+    /** 面板对话里的设计（插件接口 23）：工具交给面板的 tools(run) 挂，不再自己开插件 MCP */
+    inPanel?: boolean
+  } = {},
 ) {
   const token = randomUUID()
   const s: Session = {
@@ -153,20 +160,22 @@ export function openDesignSession(
   sessions.set(token, s)
   // 拆成插件后走面板的插件 MCP（面板插件接口：/api/plugins/mcp/<令牌>，面板放行这个前缀、协议也由面板处理），
   // 服务名照旧叫 design，对话里的工具行和以前一样；单测仍走下面的 designMcpApi
-  const mcp = openPluginMcp('ui-design', 'design', `design:${design.id}`, () =>
-    toolsFor(s).map((x) => ({
-      ...x,
-      call: (args: Record<string, unknown>) => callTool(s, x.name, args) as Promise<McpResult>,
-    })),
-  )
+  const mcp = opts.inPanel
+    ? undefined
+    : openPluginMcp('ui-design', 'design', `design:${design.id}`, () =>
+        toolsFor(s).map((x) => ({
+          ...x,
+          call: (args: Record<string, unknown>) => callTool(s, x.name, args) as Promise<McpResult>,
+        })),
+      )
   return {
-    url: mcp.url,
+    url: mcp?.url ?? '',
     /** 设计自己的会话令牌（designMcpApi 用，单测直接调它） */
     token,
     session: s,
     close: () => {
       sessions.delete(token)
-      mcp.close()
+      mcp?.close()
     },
   }
 }
@@ -1199,6 +1208,14 @@ async function callTool(s: Session, raw: string, args: any) {
  */
 export function designTools(s: Pick<Session, 'parts'> = {}) {
   return toolsFor(s).map((x) => ({ ...x, description: describeTool(x.description, DESIGN_GUIDES[x.name]) }))
+}
+
+/** 面板对话里这一轮的 design 工具（插件接口 23）：交给 tools(run) 的 servers，调用落到这一轮的会话上 */
+export function sessionTools(s: Session) {
+  return designTools(s).map((x) => ({
+    ...x,
+    call: (args: Record<string, unknown>) => callTool(s, x.name, args) as Promise<McpResult>,
+  }))
 }
 
 /** 一条 JSON-RPC 请求；通知（没有 id）返回 undefined */

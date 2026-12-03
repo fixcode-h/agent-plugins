@@ -4,7 +4,7 @@ import type {
   BrowserStatus,
   CaptureRequest,
   Design,
-  DesignChatInput,
+  DesignTurnInput,
   DesignDoc,
   DesignJob,
   DesignMeta,
@@ -21,6 +21,9 @@ import type {
   SavedStyleInput,
 } from '@shared/design'
 import { json, request, type DesignFull } from './api'
+
+/** /turn 的请求体：带默认值的字段可以不写 */
+type DesignTurnInputBody = Partial<DesignTurnInput>
 
 export const designApi = {
   designs: () => request<DesignMeta[]>('/designs'),
@@ -43,7 +46,11 @@ export const designApi = {
   moveDesign: (id: string, projectId: string) =>
     request<DesignMeta>(`/designs/${id}/move`, json('POST', { projectId })),
   deleteDesign: (id: string) => request<void>(`/designs/${id}`, { method: 'DELETE' }),
-  designChat: (id: string, input: DesignChatInput) => request<DesignFull>(`/designs/${id}/chat`, json('POST', input)),
+  /** 设计的对话（面板的对话）：没有就建，以前的聊天搬进去 */
+  designTask: (id: string) => request<{ taskId: string }>(`/designs/${id}/task`, json('POST', {})),
+  /** 发一句话前：这一轮的设置、标注、引用、风格交给插件；handled 是插件自己接走了，text 是换掉要发的内容 */
+  designTurn: (id: string, input: DesignTurnInputBody) =>
+    request<{ handled?: boolean; text?: string }>(`/designs/${id}/turn`, json('POST', input)),
   designConcept: (id: string, action: 'select' | 'approve' | 'remove', conceptId: string) =>
     request<DesignFull>(`/designs/${id}/concept`, json('POST', { action, id: conceptId })),
   /** 拆件：确认件、重新切件、重出拆解图 */
@@ -67,9 +74,6 @@ export const designApi = {
   /** bg：页面在后台标签页，服务端优先交给前台页或无头浏览器 */
   designCaptureWait: (id: string, signal: AbortSignal, bg = false) =>
     request<{ capture: CaptureRequest | null }>(`/designs/${id}/capture/wait${bg ? '?bg=1' : ''}`, { signal }),
-  /** AI 正在跑时发消息：整条消息补充给这一轮，收不下就在这一轮结束后自动接着处理 */
-  steerDesign: (id: string, input: DesignChatInput) =>
-    request<DesignFull & { steered: boolean; queued: boolean }>(`/designs/${id}/steer`, json('POST', input)),
   stopDesign: (id: string) => request<DesignJob | null>(`/designs/${id}/stop`, json('POST', {})),
   uploadDesignImage: (id: string, body: { data: string; name?: string; imageId?: string }) =>
     request<DesignFull>(`/designs/${id}/images`, json('POST', body)),
