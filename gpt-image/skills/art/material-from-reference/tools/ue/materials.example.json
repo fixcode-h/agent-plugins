@@ -14,6 +14,7 @@
       "ao_strength": 1.0
     },
     "RedBrick": {
+      "generated_by": "upres（8K）：python <本技能目录>/tools/upres.py --bc <seamfix 后的 RedBrick3_BC> --height <seamfix 后的 RedBrick2_H> --out-dir SourceArt/Environment/StylizedMaterials/Textures/Final --name T_Stylized_RedBrick --size 8192 --color #A35E50 --mortar-color #BDB3A6 --smooth 2.5 --sculpt 0.45",
       "base_color": "20261203_010453_T_Stylized_RedBrick3_BC.png",
       "height": "20261203_010325_T_Stylized_RedBrick2_H.png",
       "normal_strength": 26.0,

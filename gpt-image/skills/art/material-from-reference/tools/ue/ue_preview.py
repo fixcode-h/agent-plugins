@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
-"""风格化材质预览：导入贴图并建材质（ue_build_materials.py），在预览关卡里摆圆柱 + 方墙，截两张图后退出编辑器。
+"""风格化材质预览：导入贴图并建材质（ue_build_materials.py），在预览关卡里摆圆柱 + 方墙，截三张图后退出编辑器。
 
 用独立的编辑器进程跑（带窗口，Zen 已运行）。要用 -ExecCmds="py ..."：-ExecutePythonScript 跑完脚本立刻退出，等不到截图。
   UnrealEditor.exe <工程名>.uproject -ExecCmds="py <本文件的绝对路径>"
 环境变量 STYLIZED_PREVIEW 指定预览哪个实例（materials.json 的 instances 名），默认第一个。
-截图在 Saved/Screenshots/WindowsEditor/：StylizedPreview_<名>_Cylinder（正对圆柱，和参考图材质球同机位）、_Overview（圆柱 + 墙）。
+截图在 Saved/Screenshots/WindowsEditor/：StylizedPreview_<名>_Cylinder（正对圆柱，和参考图材质球同机位）、_Overview（圆柱 + 墙）、_Grazing（贴着墙面斜看的近景，看砖面和缝里的细节）。
 材料目录、内容目录等配置同 ue_build_materials.py（环境变量 MATERIAL_KIT / MATERIAL_CONTENT）；
 预览关卡放哪由 MATERIAL_PREVIEW_MAP 指定，默认 /Game/Maps/StylizedMaterials/L_StylizedPreview。
 灯光：工程里有场景风格（TkSceneStyleActor + DA_SceneStyle_Stylized）就用它，并先跑同目录的 tune_scene_style_stylized.py；
@@ -79,7 +79,7 @@ def build_level(mi, name, tile):
     mesh('Ground', 'Cube', (0, 0, -5), (40, 40, 0.1), ground)
     mesh('PreviewCylinder', 'Cylinder', (0, 0, CYL_HEIGHT / 2), (CYL_RADIUS / 50, CYL_RADIUS / 50, CYL_HEIGHT / 100), cyl, yaw=CYL_YAW)
     # 墙：600 × 300 的大墙面，直接用按世界坐标铺的实例（贴图平铺两次，顺便看接缝和重复感）
-    mesh('PreviewWall', 'Cube', (250, 520, WALL / 2), (WALL / 50, 0.3, WALL / 100), mi, yaw=-25)
+    wall = mesh('PreviewWall', 'Cube', (250, 520, WALL / 2), (WALL / 50, 0.3, WALL / 100), mi, yaw=-25)
     # 灯光、天空、雾、后期全部由场景风格预设决定（DA_SceneStyle_Stylized，数值在 tune_scene_style_stylized.py）
     sun = spawn(unreal.DirectionalLight, 'Sun', (0, 0, 800))
     sun.light_component.set_editor_property('atmosphere_sun_light', True)
@@ -97,8 +97,17 @@ def build_level(mi, name, tile):
     close.camera_component.set_field_of_view(38)
     wide = spawn(unreal.CameraActor, 'CameraOverview', (-700, 150, 190), (0, -5, 22))
     wide.camera_component.set_field_of_view(60)
+    # 贴墙近景：站在墙面前 60 厘米、偏到墙的一侧，斜着看过去（掠射角下砖的凸起、倒角、缝里的砂粒最明显）
+    t = wall.get_actor_transform()
+    along, out = t.transform_direction(unreal.Vector(1, 0, 0)), t.transform_direction(unreal.Vector(0, -1, 0))
+    face = wall.get_actor_location() + out * 15.0
+    eye = face + out * 60.0 - along * 140.0 + unreal.Vector(0, 0, 20)
+    look = face + along * 60.0 - unreal.Vector(0, 0, 15)
+    graze = spawn(unreal.CameraActor, 'CameraGrazing', (eye.x, eye.y, eye.z))
+    graze.set_actor_rotation(unreal.MathLibrary.find_look_at_rotation(eye, look), False)
+    graze.camera_component.set_field_of_view(50)
     LEVELS.save_current_level()
-    return close, wide
+    return close, wide, graze
 
 
 def main():
@@ -108,28 +117,45 @@ def main():
         exec(open(Path(__file__).resolve().parent / 'tune_scene_style_stylized.py', encoding='utf-8').read(), {})
     name = name or next(iter(mats))
     tile = MEL.get_material_instance_scalar_parameter_value(mats[name], 'TileSize')  # 圆柱上的砖和墙上一样大
-    close, wide = build_level(mats[name], name, tile)
+    close, wide, graze = build_level(mats[name], name, tile)
     unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)
     ues = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
     # 按时间等，不按帧数：天光实时捕获、Lumen、材质编译都要十几秒以上才稳定，机器快时 400 帧只有十几秒
-    shots = [(30.0, close, 'Cylinder'), (46.0, wide, 'Overview')]
-    state = {'t': 0.0, 'done': set()}
+    # 一张一张截：每张先切机位、等 6 秒让画面稳定再截，确认文件写出来了再切下一张。
+    # 不用固定时刻：大贴图加载时一帧可能卡几十秒，按时刻会在同一帧里连发几张，只存下最后一张。
+    # 编辑器窗口在后台时视口不重画，截图请求会一直挂着：开实时并每帧刷新视口，20 秒没出文件就重截。
+    les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
+    les.editor_set_viewport_realtime(True)
+    out_dir = Path(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_saved_dir())) / 'Screenshots' / 'WindowsEditor'
+    shots = [(close, 'Cylinder'), (wide, 'Overview'), (graze, 'Grazing')]
+    state = {'t': 0.0, 'i': 0, 'next': 24.0, 'step': 'view', 'since': 0.0}
 
     def tick(dt):
-        state['t'] += dt
-        for at, cam, tag in shots:
-            if tag + '_view' not in state['done'] and state['t'] >= at - 6.0:
-                state['done'].add(tag + '_view')
+        state['t'] += min(dt, 1.0)  # 卡顿的长帧只算 1 秒
+        les.editor_invalidate_viewports()
+        if state['t'] < state['next']:
+            return
+        if state['i'] < len(shots):
+            cam, tag = shots[state['i']]
+            png = out_dir / f'StylizedPreview_{name}_{tag}.png'
+            if state['step'] == 'view':
                 ues.set_level_viewport_camera_info(cam.get_actor_location(), cam.get_actor_rotation())
-            if tag not in state['done'] and state['t'] >= at:
-                state['done'].add(tag)
-                unreal.AutomationLibrary.take_high_res_screenshot(1600, 900, f'StylizedPreview_{name}_{tag}.png', cam)
-        if state['t'] >= 58.0 and 'quit' not in state['done']:
-            state['done'].add('quit')
-            unreal.unregister_slate_post_tick_callback(handle)
-            unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)
-            unreal.log('[StylizedPreview] done')
-            unreal.SystemLibrary.quit_editor()
+                state.update(step='shoot', next=state['t'] + 6.0)
+            elif state['step'] == 'shoot':
+                if png.exists():
+                    png.unlink()
+                unreal.AutomationLibrary.take_high_res_screenshot(1600, 900, png.name, cam)
+                state.update(step='wait', since=state['t'])
+            elif png.exists():
+                state.update(i=state['i'] + 1, step='view', next=state['t'] + 2.0)
+            elif state['t'] - state['since'] > 20.0:
+                unreal.log_warning(f'[StylizedPreview] {tag} 截图 20 秒没写出来，重截')
+                state['step'] = 'shoot'
+            return
+        unreal.unregister_slate_post_tick_callback(handle)
+        unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)
+        unreal.log('[StylizedPreview] done')
+        unreal.SystemLibrary.quit_editor()
 
     handle = unreal.register_slate_post_tick_callback(tick)
 

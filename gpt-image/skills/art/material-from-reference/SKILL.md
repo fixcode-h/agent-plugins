@@ -135,6 +135,7 @@ $blender = "<Blender 的安装路径>\blender.exe"
 | 把生图出的贴图修成无缝 | `mattool.py seamfix <基础色> <高度图> --out-dir <目录>` | 找上下、左右都接得上的裁切范围，裁出来、把边缘过渡好、拉回原尺寸。同一材质的几张图一起传，保持对齐 |
 | 从基础色 + 高度图烘整套贴图 | `mattool.py bake --bc … --height … --out-dir … --name …` | 出 `_BC / _H / _N / _ORM`。`--depth` `--tile` 决定法线强度（和位移 / 视差一致）；`--color` 校正固有色 |
 | 加强风格化的颜色层次 | `bake` 的 `--edge-wear 0.12`、`--cavity 0.15` | 棱角磨损提亮、缝里积灰压暗：按高度图的凸凹加在基础色上，是材质本身的颜色变化，不是光照 |
+| 出 4K / 8K 的高清贴图（砖、石板、瓷砖、木板这类「块 + 缝」） | `upres.py --bc … --height … --out-dir … --name … --size 8192` | 生图最多约 1254 像素，放大只会更糊，高度图的颗粒还会被法线放大成坑坑洼洼。upres 只从生图里取每块的轮廓、颜色、大起伏，在目标分辨率下重建：块面平滑、倒角清楚，缝里的砂浆用程序生成砂粒、小石子、气孔和贴砖的弧面。8K 约 1 分钟、4 GB 内存。常调：`--color`（块的固有色）、`--mortar-color`、`--smooth` / `--sculpt`（块面多平）、`--bevel`、`--mortar-grain`。先 seamfix 再 upres |
 | 每块的朝向不够明显 | `bake` 的 `--macro-normal 50` | 加强每块的整体倾斜；太大变枕头 |
 | 一眼看全一套贴图 | `mattool.py sheet --dir <目录> --name <名> 总览.png` | 基础色、高度、法线、AO、粗糙度拼成一张，再用 Read 看 |
 | 给效果打分、找出差在哪 | `mattool.py score <参考图> <渲染图> --ref-box … --box …` | 颜色（按亮度五档的 ΔE）、明暗对比、饱和度、细节 / 小 / 中 / 大四级形状的强弱、重复单元的行数；每项给出差距和该改什么，最后一个总分 |
@@ -145,7 +146,7 @@ $blender = "<Blender 的安装路径>\blender.exe"
 
 怎么用这些工具走一轮：
 
-1. 生图拿到基础色和高度图 → `imgtool.py light` 查光照 → `mattool.py seamfix` 修接缝 → `mattool.py bake` 烘焙 → `sheet` 看一眼。
+1. 生图拿到基础色和高度图 → `imgtool.py light` 查光照 → `mattool.py seamfix` 修接缝 → `mattool.py bake` 烘焙（要 4K / 8K 或近看嫌糙：块状材料用 `upres.py`）→ `sheet` 看一眼。
 2. `blender_material.py` 出预览 → `score` 打分（两边都用 box 框在材质上，不带背景和物体边缘）。
 3. 看分最低的一项：单元大小不对先改 `--tile`；颜色不对用 `colorfix` 或改 `--color`；形状、对比不对用 `sweep.py` 试 `depth`、`ao`、太阳角度，挑分高且并排图看着对的那个。
 4. 一轮只改一类，改完再 `score`。分数涨了且并排图确实更像才算改对。
@@ -164,7 +165,7 @@ $blender = "<Blender 的安装路径>\blender.exe"
 | `build_env_surface.py` | 母材质 `M_EnvSurface`：世界坐标铺贴图、视差遮蔽 + 自阴影、大尺度变化、Toon 明暗 | 编辑器（被下面的脚本 import） |
 | `style_lib.py` | 建材质节点的小工具和统一调色 / Toon 明暗（`build_env_surface.py` 依赖它） | 编辑器 |
 | `ue_build_materials.py` | 导入贴图、重建母材质、按配置建材质实例 | 编辑器 |
-| `ue_preview.py` | 导入 + 建实例 + 摆圆柱和墙的预览关卡 + 截两张图后退出 | 独立编辑器进程 |
+| `ue_preview.py` | 导入 + 建实例 + 摆圆柱和墙的预览关卡 + 截三张图后退出 | 独立编辑器进程 |
 | `tune_scene_style_stylized.py` | 预览场景的灯光、天光、曝光、后期（场景风格预设） | 编辑器（`ue_preview.py` 自动调用） |
 
 配置（环境变量）：
@@ -185,7 +186,7 @@ $env:STYLIZED_PREVIEW = "RedBrick"                      # 预览：起一个独�
 & "<UE>/Engine/Binaries/Win64/UnrealEditor.exe" <工程名>.uproject -ExecCmds="py <tools/ue/ue_preview.py 的绝对路径>"
 ```
 
-截图在 `Saved/Screenshots/WindowsEditor/StylizedPreview_<名>_{Cylinder,Overview}.png`。本项目要先拉起 ZenServer（`Tools/StartEditor.ps1 -ZenOnly`），并用 `-ExecCmds` 而不是 `-ExecutePythonScript`（后者跑完脚本立即退出，等不到截图）。
+截图在 `Saved/Screenshots/WindowsEditor/StylizedPreview_<名>_{Cylinder,Overview,Grazing}.png`（Grazing 是贴着墙斜看的近景，查砖面和缝的细节）。本项目要先拉起 ZenServer（`Tools/StartEditor.ps1 -ZenOnly`），并用 `-ExecCmds` 而不是 `-ExecutePythonScript`（后者跑完脚本立即退出，等不到截图）。
 
 换到别的工程要先有的东西（`build_env_surface.py` 开头也写了）：
 
