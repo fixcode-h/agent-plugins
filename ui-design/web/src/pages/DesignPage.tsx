@@ -387,6 +387,16 @@ function Designer({ id }: { id: string }) {
   useEffect(() => {
     if (concept.approved) setView(sheetsReady ? 'ui' : 'concept')
   }, [concept.approved, sheetsReady])
+  // 正在出部件图：出好的几张先显示（作业里的临时件表），大图换成刚出的那张，右边切到「部件图」页（用户 2026-12-03：出部件图时还停在原画上）
+  const liveSheets = server?.job?.status === 'running' ? server.job.partsLive : undefined
+  const shownParts =
+    parts?.concept === concept.approved ? parts : liveSheets?.concept === concept.approved ? liveSheets : parts
+  const liveLast = liveSheets?.sheets.filter((x) => x.file).at(-1)?.id
+  useEffect(() => {
+    if (!liveLast) return
+    setView('concept')
+    setActivePart(liveLast)
+  }, [liveLast])
   // 照原画还原：没交付前打开就是还原工作区，看的是还没确认的第一步；那一步变了（确认了上一步）就跟过去
   const restore = server?.restore
   const nextRestore = activeStep(restore)
@@ -1416,7 +1426,7 @@ function Designer({ id }: { id: string }) {
                 }}
                 progress={conceptsRunning ? server.job?.concepts : undefined}
                 busy={ed.running}
-                parts={parts}
+                parts={shownParts}
                 fileUrl={(file) => designFileUrl(id, file)}
                 onParts={(a) => void partsAction(a)}
               />
@@ -1682,7 +1692,9 @@ function Designer({ id }: { id: string }) {
             }}
             busy={ed.running}
             parts={
-              curConcept && concept.approved === curConcept.id && parts?.concept === curConcept.id ? parts : undefined
+              curConcept && concept.approved === curConcept.id && shownParts?.concept === curConcept.id
+                ? shownParts
+                : undefined
             }
             fileUrl={(file) => designFileUrl(id, file)}
             activePart={activePart}

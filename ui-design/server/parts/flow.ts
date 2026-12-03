@@ -70,6 +70,7 @@ export async function ensureSheets(
     ) => Promise<Buffer>
     progress: { want: number; got: number; text?: string }
     onItem?: SheetCtx['onItem']
+    onSheet?: SheetCtx['onSheet']
     signal: AbortSignal
     note?: string
   },
@@ -94,6 +95,7 @@ export async function ensureSheets(
       generate: (prompt, refs, signal, onText) =>
         o.generate(prompt, refs, signal, (id) => (conversation ??= id), onText),
       onItem: o.onItem,
+      onSheet: o.onSheet,
       store: (buf) => deps.storeImage(d, buf),
       conversational: o.conversational,
       onProgress: (text) => {

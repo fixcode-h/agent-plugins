@@ -26,6 +26,8 @@ export interface SheetCtx {
   onProgress?: (text: string) => void
   /** 每一张的状态：对话里按张列出进度（id 是 sheet-background、sheet-parts-1…，name 是显示名） */
   onItem?: (id: string, name: string, patch: { status: 'generating' | 'done' | 'failed'; text?: string }) => void
+  /** 一张出好、存下了：页面马上切到部件图页显示它，不等整批出完 */
+  onSheet?: (sheet: Omit<PartsSheet, 'blocks'>) => void
   signal: AbortSignal
 }
 
@@ -72,7 +74,9 @@ registerSheetSource({
         )
         const stored = await ctx.store(buf)
         ctx.onItem?.(id, name, { status: 'done', text: '' })
-        return { id, category, ...stored }
+        const sheet = { id, category, ...stored }
+        ctx.onSheet?.(sheet)
+        return sheet
       } catch (e) {
         if (ctx.signal.aborted) throw e
         if (endIfEmpty) {

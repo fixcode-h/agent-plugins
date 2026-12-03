@@ -113,6 +113,7 @@ import { clipTranscript, saveTextUpload } from './uploads.ts'
 import { withAttachments } from '../shared/task.ts'
 import { buildDesignAnalysisPrompt } from '../shared/design-analysis.ts'
 import { imageSize } from './zip.ts'
+import { PartsManifest } from '../shared/parts/schema.ts'
 import { designPusher } from './design-push.ts'
 import { ImageProcessInput } from '../shared/image-tools/schema.ts'
 import { processDesignImage } from './image-tools/design-image.ts'
@@ -340,6 +341,15 @@ export function designsApi(deps: {
     // 每一张部件图一行进度（和生成切图一样列在对话里）：零部件图几张由出图工具定，出到哪张加哪行，背景图最后
     const items: ImageJobItem[] = []
     job.images = refersImages(source) ? items : undefined
+    // 出好一张就放进作业的临时件表（推给页面）：页面切到「部件图」页、出一张显示一张（用户 2026-12-03：出部件图时还停在原画上）
+    const live = PartsManifest.parse({
+      concept: tpl.id,
+      art: { width: tpl.width || cur.designSize.X, height: tpl.height || cur.designSize.Y },
+      designSize: cur.designSize,
+      // 来源记成 live：页面据此知道这是还在出的临时件表（提示语说「在出部件图」，不说「在搭白模」）
+      source: { sheets: 'live', at: '' },
+    })
+    job.partsLive = live
     try {
       await ensureSheets(partsDeps, cur, tpl, {
         templateFile: conceptFile(cur, tpl.id)!,
@@ -355,6 +365,12 @@ export function designsApi(deps: {
           it.status = patch.status
           if (patch.text !== undefined) it.text = patch.text || undefined
           if (patch.status === 'done') it.got = 1
+        },
+        onSheet: (s) => {
+          // 背景图排在零部件图后面，和出完后的件表顺序一致
+          live.sheets = [...live.sheets, { ...s, blocks: [] }].sort(
+            (a, b) => Number(a.category === 'background') - Number(b.category === 'background'),
+          )
         },
         generate: async (prompt, refs, signal, onConversation, onText) => {
           let got: Buffer | undefined
@@ -400,6 +416,7 @@ export function designsApi(deps: {
       job.phase = 'design'
       job.concepts = undefined
       job.images = undefined
+      job.partsLive = undefined
     }
   }
   /**

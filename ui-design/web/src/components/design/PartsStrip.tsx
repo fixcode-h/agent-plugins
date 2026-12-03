@@ -23,7 +23,7 @@ export function sheetLabel(s: PartsSheet, list: PartsSheet[]) {
 export function partsHint(parts: PartsManifest | undefined, busy: boolean) {
   const status = parts?.status
   if (busy)
-    return !parts
+    return !parts || parts.source.sheets === 'live'
       ? t('生图在出部件图（零部件图 + 背景图），出好后 AI 照它搭白模')
       : status === 'confirmed'
         ? t('正在生图：每个图片位照部件图那一块重画')

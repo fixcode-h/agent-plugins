@@ -709,6 +709,8 @@ export interface DesignJob {
   run?: { cli: string; model: string; effort: string }
   /** 生成图片的进度 */
   images?: ImageJobItem[]
+  /** 正在出部件图时已经出好的几张（还没切块）：页面边出边显示，出完以设计上的 parts 为准 */
+  partsLive?: PartsManifest
   outChars: number
   /** AI 用工具改的过程中，改到现在的样子；页面在 AI 改的过程中显示它，applied 是已经应用了几步 */
   preview?: {
