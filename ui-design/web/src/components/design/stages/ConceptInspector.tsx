@@ -12,6 +12,7 @@ import { Segmented } from '@/components/ui/segmented'
 import { TabBar, TabItem } from '@/components/ui/tab-bar'
 import { SourceSelect } from '../DesignChat'
 import { PartsList } from './PartsList'
+import { ImageBgSwitch } from '../ImageBgSwitch'
 import type { PartsAction } from '../PartsStrip'
 
 /**
@@ -45,6 +46,8 @@ export function ConceptInspector({
   onCount,
   textLang,
   onTextLang,
+  imageBg,
+  onImageBg,
   marks,
   onMarks,
   onSendMarks,
@@ -66,6 +69,9 @@ export function ConceptInspector({
   /** 图里文字的语言，空字符串是跟随面板界面语言 */
   textLang: string
   onTextLang: (v: string) => void
+  /** 透明图的底色：alpha 直接要透明 PNG，green 画纯绿底再抠 */
+  imageBg: 'alpha' | 'green'
+  onImageBg: (v: 'alpha' | 'green') => void
   /** 这张原画上的标注 */
   marks: Annotation[]
   onMarks: (list: Annotation[]) => void
@@ -127,6 +133,10 @@ export function ConceptInspector({
                 onChange={(v) => onCount(Number(v))}
                 options={['1', '2', '3', '4'].map((n) => ({ id: n, label: n }))}
               />
+            </div>
+            <div className="ud:flex ud:items-center ud:gap-2">
+              <span className="ud:w-10 ud:shrink-0 ud:text-footnote ud:text-subtle">{t('底色')}</span>
+              <ImageBgSwitch value={imageBg} onChange={onImageBg} />
             </div>
             <div className="ud:flex ud:items-center ud:gap-2">
               <span className="ud:w-10 ud:shrink-0 ud:text-footnote ud:text-subtle">{t('文字')}</span>

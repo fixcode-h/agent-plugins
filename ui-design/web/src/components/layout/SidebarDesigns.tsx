@@ -92,6 +92,7 @@ export function UiDesignList() {
         designSize: f.designSize,
         style: f.style,
         textLang: f.textLang ?? '',
+        imageBg: f.imageBg,
         root: f.root,
         components: f.components,
         annotations: f.annotations,

@@ -13,6 +13,7 @@ const docOf = (d: DesignFull): DesignDoc => ({
   designSize: d.designSize,
   style: d.style,
   textLang: d.textLang ?? '',
+  imageBg: d.imageBg,
   root: d.root,
   components: d.components,
   images: d.images,
@@ -147,10 +148,16 @@ export function useDesignEditor(id: string) {
     if (import.meta.env.VITE_DEMO) return
     const ctrl = new AbortController()
     let retry: ReturnType<typeof setTimeout> | undefined
+    // 切到前台 / 后台时重连一次，让服务端知道这页现在能不能及时截图（后台页先让给无头浏览器）
+    let turn = new AbortController()
+    const onVis = () => turn.abort()
+    document.addEventListener('visibilitychange', onVis)
     const loop = async () => {
       while (!ctrl.signal.aborted) {
+        turn = new AbortController()
+        const signal = AbortSignal.any([ctrl.signal, turn.signal])
         try {
-          const r = await api.designCaptureWait(id, ctrl.signal)
+          const r = await api.designCaptureWait(id, signal, document.visibilityState === 'hidden')
           if (ctrl.signal.aborted) return
           const cap = r.capture
           if (cap) {
@@ -170,6 +177,7 @@ export function useDesignEditor(id: string) {
           }
         } catch {
           if (ctrl.signal.aborted) return
+          if (turn.signal.aborted) continue
           // 后端暂时不可用（重启、页面刚切回来）：歇一下再连，不刷请求
           await new Promise<void>((r) => {
             retry = setTimeout(r, 2000)
@@ -180,6 +188,7 @@ export function useDesignEditor(id: string) {
     void loop()
     return () => {
       ctrl.abort()
+      document.removeEventListener('visibilitychange', onVis)
       if (retry) clearTimeout(retry)
     }
   }, [id])

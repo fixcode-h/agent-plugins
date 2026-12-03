@@ -1706,6 +1706,8 @@ function Designer({ id }: { id: string }) {
             onCount={setConceptN}
             textLang={doc?.textLang ?? ''}
             onTextLang={(v) => ed.change((d) => ({ ...d, textLang: v }), 'textLang')}
+            imageBg={doc?.imageBg ?? 'alpha'}
+            onImageBg={(v) => ed.change((d) => ({ ...d, imageBg: v }), 'imageBg')}
             marks={curConcept ? conceptMarksOf(curConcept.id) : []}
             onMarks={(list) => curConcept && setConceptMarks(curConcept.id, list)}
             onSendMarks={() => {
@@ -1822,6 +1824,8 @@ function Designer({ id }: { id: string }) {
                   onUpload={(f) => void upload(f)}
                   onPreview={setPreview}
                   onDragImage={setDragImage}
+                  imageBg={doc.imageBg ?? 'alpha'}
+                  onImageBg={(v) => ed.change((d) => ({ ...d, imageBg: v }), 'imageBg')}
                   usedIds={used}
                   canGenerate={source.kind !== 'none' && (!ed.running || server.job?.phase === 'images')}
                   onGenerateAll={async (ids) => {

@@ -15,7 +15,7 @@ import {
   resolveDesignResult,
   type Design,
 } from '../shared/design.ts'
-import { applyOp, type OpsState } from '../shared/design-ops.ts'
+import { applyOp, imageUseOps, type OpsState } from '../shared/design-ops.ts'
 import { DATA_TYPES, dataIssues, normalizeData, type DesignData } from '../shared/design-data.ts'
 import { ANIM_PROPS, ANIM_TRIGGERS, EASES, animationsBrief, presetCatalogText } from '../shared/anim.ts'
 import { compactTree, walk, type Widget } from '../shared/umg.ts'
@@ -301,7 +301,8 @@ const BASE_TOOLS = [
   {
     name: 'add_images',
     description:
-      '列出这次要新建或重新生成的图片（id、name、prompt、negative、width、height、transparent、nineSlice、sheet）；同一个 id 再提交会覆盖。图片要设到控件上（"img:<id>"）才会显示。' +
+      '列出这次要新建或重新生成的图片（id、name、prompt、negative、width、height、transparent、nineSlice、sheet、widgets）；同一个 id 再提交会覆盖。' +
+      'widgets 写要用这张图的控件名数组（子控件里的写 "子控件名/控件名"，控件要是 Image、Border 或 Button），面板马上把画刷挂好（九宫格的按 Box），图一出来画布上就是它；先搭好控件再列图，每张图都写 widgets，不用再另外 update_widgets 设 "img:<id>"。只给预览数据用的图标（数据行里写 "img:<id>"）不写 widgets。' +
       'prompt 是英文的正向描述（画什么、形状、材质、颜色、细节），negative 是反向提示词（不能出现的东西）。' +
       `尺寸统一的同类小图标（边长不超过 ${SHEET_MAX_SIDE}，例如 96×96 的背包物品、技能、货币图标）写成一组：同一个 sheet（例如 "items"），面板让图片模型在一张干净的底色上把它们等间距排成格子，再自动切开，快很多；大图（底框、按钮、面板、插图）和尺寸不一样的不要写 sheet，一张张生成。一次最多 ${MAX_TOOL_IMAGES} 张。` +
       'images 原样传 JSON 数组，不要写成字符串。需要 1080p 以上的背景时直接写 2048×1152，提交前自检 width、height 都 ≤ 2048。背景图重出失败时只重试一次：prompt 去掉「高分辨率」这类容易让模型崩掉的词，尺寸降到 1920×1080，再失败就停手等用户决定；其他图重试时按原宽高比缩小，不要统一改成 16:9。',
@@ -993,7 +994,35 @@ async function callTool(s: Session, raw: string, args: any) {
       if (bad.length) return text(`没有记下：\n${bad.join('\n')}`, true)
       s.history.push(snapshot(s))
       for (const img of p.data) s.images = [...s.images.filter((x) => x.id !== img.id), img]
-      return text(`已记下 ${p.data.length} 张图片：${p.data.map((i) => i.id).join('、')}`)
+      // 写了 widgets 的马上挂到控件上：画布上先是占位斜纹，这张图一出来就显示在这些控件上
+      const used: string[] = []
+      const failed: string[] = []
+      for (const op of imageUseOps(p.data)) {
+        const r = applyOp(s.state, op)
+        if ('error' in r) failed.push(`${op.op === 'useImage' ? op.image.id : ''}：${r.error}`)
+        else {
+          s.state = r.state
+          used.push(op.op === 'useImage' ? (op.in ? `${op.in}/${op.target}` : op.target) : '')
+        }
+      }
+      if (used.length) {
+        s.applied++
+        s.onChange(s)
+      }
+      const unused = p.data.filter((i) => !i.widgets?.length && !i.sheet).map((i) => i.id)
+      return text(
+        [
+          `已记下 ${p.data.length} 张图片：${p.data.map((i) => i.id).join('、')}`,
+          used.length ? `已挂到控件：${used.join('、')}` : '',
+          failed.length ? `这些没挂上（改好控件名后用 add_images 带 widgets 再提交一次）：\n${failed.join('\n')}` : '',
+          unused.length
+            ? `没写 widgets 的：${unused.join('、')}。要用到控件上就带上 widgets 再提交一次，或者用 update_widgets 设 "img:<id>"`
+            : '',
+        ]
+          .filter(Boolean)
+          .join('\n'),
+        failed.length > 0 && !used.length,
+      )
     }
     case 'set_data': {
       const list = Array.isArray(a.sets) ? a.sets : a.name ? [a] : []

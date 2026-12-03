@@ -1021,5 +1021,12 @@
   "让 AI 照着件或描述搭界面，之后在对话里改": "Have the AI build the screen from the parts or a description, then refine it in chat",
   "图里文字的语言": "Language of text in images",
   "生成和修改原画时，图里的标题、按钮等文字用哪种语言": "Language for titles, buttons and other text drawn in generated or edited concept art",
-  "跟随面板语言": "Follow panel language"
+  "跟随面板语言": "Follow panel language",
+  "回到适应窗口（双击图片也可以）": "Back to fit (or double-click the image)",
+  "滚轮缩放，放大后按住拖动，双击切换适应窗口": "Scroll to zoom, drag to pan when zoomed, double-click to toggle fit",
+  "底色": "Bg",
+  "透明图的底色：透明是直接出透明 PNG，纯绿底是画绿底再由面板抠掉": "Background for transparent images: Transparent asks for a real transparent PNG, Green screen draws a pure green background that the panel keys out",
+  "透明": "Transparent",
+  "纯绿底": "Green screen",
+  "透明图底色": "Transparent bg"
 }

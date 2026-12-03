@@ -9,6 +9,8 @@ import { Select } from '@/components/ui/input'
 import { t } from '@shared/i18n'
 import { FieldRow, MarginInput, NumInput, TextInput, Thumb } from './fields'
 import { AnnotationLayer, AnnotationToolbar, isMarkTool, type Tool } from './Annotations'
+import { usePreviewZoom } from './usePreviewZoom'
+import { ImageBgSwitch, type ImageBg } from './ImageBgSwitch'
 import { AiFixButton } from '@/components/ui/ai-fix'
 
 /** 设计里的一个控件：在哪棵树（空是主界面，否则是子控件名）、id、名字、类型 */
@@ -39,7 +41,12 @@ export function ImagesPanel({
   onGenerateAll,
   canGenerate,
   onDragImage,
+  imageBg,
+  onImageBg,
 }: {
+  /** 透明图的底色（整个设计一个） */
+  imageBg?: ImageBg
+  onImageBg?: (v: ImageBg) => void
   /** 开始 / 结束把图片拖到画布的控件上：画布据此高亮能放的控件 */
   onDragImage?: (img: DesignImage | null) => void
   /** 生成这些还没生成或失败的图 */
@@ -90,6 +97,12 @@ export function ImagesPanel({
         <Upload className="ud:h-3.5 ud:w-3.5" />
         {t('上传图片')}
       </Button>
+      {imageBg && onImageBg && (
+        <div className="ud:flex ud:items-center ud:justify-between ud:gap-2 ud:px-1">
+          <span className="ud:text-footnote ud:text-subtle">{t('透明图底色')}</span>
+          <ImageBgSwitch value={imageBg} onChange={onImageBg} />
+        </div>
+      )}
       {images.length > 0 && (
         <div className="ud:flex ud:flex-wrap ud:items-center ud:gap-1">
           {filters
@@ -457,6 +470,8 @@ export function ImagePreview({
   const [scale, setScale] = useState(0)
   const v = image.variants[image.selected] ?? image.variants.at(-1)
   const size = { X: v?.width || image.width, Y: v?.height || image.height }
+  const stage = useRef<HTMLDivElement>(null)
+  const zoom = usePreviewZoom(stage, img, src, tool === 'select')
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest('input, textarea')) return
@@ -492,6 +507,11 @@ export function ImagePreview({
           {image.variants.length > 1 && ` · ${image.selected + 1}/${image.variants.length}`}
         </span>
         <span className="ud:flex-1" />
+        {zoom.zoom > 1 && (
+          <Button variant="on-canvas" size="sm" onClick={zoom.reset} title={t('回到适应窗口（双击图片也可以）')}>
+            {Math.round(zoom.zoom * 100)}%
+          </Button>
+        )}
         <Button variant="on-canvas" size="icon-sm" onClick={onClose} aria-label={t('关闭预览')} title={t('关闭预览')}>
           <X className="ud:h-4 ud:w-4" />
         </Button>
@@ -519,15 +539,19 @@ export function ImagePreview({
         />
       </div>
       <div
-        className="ud:grid ud:min-h-0 ud:flex-1 ud:place-items-center ud:overflow-hidden ud:p-6"
+        ref={stage}
+        title={t('滚轮缩放，放大后按住拖动，双击切换适应窗口')}
+        className="ud:relative ud:grid ud:min-h-0 ud:flex-1 ud:place-items-center ud:overflow-hidden ud:p-6"
         onClick={(e) => e.target === e.currentTarget && tool === 'select' && !active && onClose()}
       >
-        <div className="ud:relative ud:max-h-full ud:max-w-full">
+        <div className={cn('ud:relative', zoom.zoom === 1 && 'ud:max-h-full ud:max-w-full')} style={zoom.wrapStyle}>
           <img
             ref={img}
             src={src}
             alt={image.name}
             draggable={false}
+            style={zoom.imgStyle}
+            {...zoom.imgHandlers}
             className={cn(
               'ud:block ud:max-h-[calc(100dvh-220px)] ud:max-w-full ud:object-contain ud:shadow-canvas',
               CHECKER,
