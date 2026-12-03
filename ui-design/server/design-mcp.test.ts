@@ -640,3 +640,28 @@ test('compare_template：截图和确认的模板比同一块，返回相似度�
   assert.ok(files.every((f) => existsSync(f)))
   close()
 })
+
+test('set_data：单条数据、预设按名字合并、active 认 id 或名字，写错名字报错', async () => {
+  const { call, session, close } = open()
+  const r = await call('set_data', {
+    sets: [
+      { name: 'Info', kind: 'record', fields: [{ key: 'title' }], rows: [{ title: '背包' }] },
+      { name: 'Items', fields: [{ key: 'name' }], rows: [{ name: '剑' }] },
+    ],
+    presets: [{ name: '空背包', rows: { Items: [] } }],
+    active: '空背包',
+  })
+  assert.ok(!r.error, r.text)
+  const d = session.data as Design['data']
+  assert.equal(d?.sets[0].kind, 'record')
+  assert.equal(d?.presets?.length, 1)
+  assert.equal(d?.active, d?.presets?.[0].id)
+  const bad = await call('set_data', { active: '不存在' })
+  assert.ok(bad.error)
+  // 只换当前预设时不丢已有的集合和预设
+  const back = await call('set_data', { active: '' })
+  assert.ok(!back.error, back.text)
+  assert.equal((session.data as Design['data'])?.presets?.length, 1)
+  assert.equal((session.data as Design['data'])?.sets.length, 2)
+  close()
+})

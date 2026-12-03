@@ -1,36 +1,39 @@
-import { AlertTriangle, ChevronDown, Database, Plus, Trash2, X } from 'lucide-react'
+import { useLayoutEffect } from 'react'
+import { AlertTriangle, Database, FileText, List, Plus, SlidersHorizontal } from 'lucide-react'
 import type { DesignImage } from '@shared/design'
 import {
-  DATA_TYPES,
   checkData,
   dataUsage,
   findDataSet,
   listWidgets,
-  type DataField,
-  type DataListWidget,
+  type DataPreset,
   type DataRow,
   type DataSet,
-  type DataType,
   type DesignData,
 } from '@shared/design-data'
+import { fieldUsers, type FieldUser } from '@shared/data/usage'
 import type { Component, Widget } from '@shared/umg'
 import { Button } from '@/components/ui/button'
-import { Input, Select } from '@/components/ui/input'
 import { IconButton } from '@/components/ui/icon-button'
-import { Checkbox } from '@/components/ui/checkbox'
 import { EmptyPanel } from '@/components/ui/empty-panel'
+import { ResizeHandle, usePaneWidth } from '@/components/ui/resize'
 import { t } from '@shared/i18n'
-import { Thumb } from './fields'
 import { cn } from '@/lib/utils'
 import { useScopedSetting } from '@/lib/useScopedSetting'
+import { SetCard } from './DataSetCard'
+import { RecordCard } from './DataRecordCard'
+import { PresetCard } from './DataPresetCard'
+import { blankRow, uniqueId } from './data-edit'
 
-/** 集合卡片折叠到只剩卡片头；按设计各自记住，键是 design-data-collapsed:<设计 id> */
-const COLLAPSE_KEY = 'design-data-collapsed'
+/** 左栏选中的那一项：按设计各自记住，切回数据页还停在这里 */
+const SELECT_KEY = 'design-data-selected'
+
+type Sel = { kind: 'set' | 'preset'; id: string }
 
 /**
- * 数据面板：编辑画板用的运行时假数据（数据结构 + 示例行），画板按它渲染。
- * 数据结构由 AI 搭界面时给出（design 工具的 set_data），在这里直接改行、加行、改字段；
- * 这份数据不会导出。
+ * 数据页：编辑画板用的运行时假数据，画板按它渲染，导出时剔除。
+ * 左栏按「单条数据 / 表 / 预设」分组列出，右边一次编辑一项（用户 2026-12-03 要标题、换图、运行状态都能在网页上看到效果）。
+ * 数据结构多由 AI 搭界面时给出（design 工具的 set_data），这里直接改值、加行、改字段
  */
 export function DataPanel({
   data,
@@ -39,27 +42,162 @@ export function DataPanel({
   images,
   imageUrl,
   scope,
+  focus,
   onChange,
   onBind,
+  onPickWidget,
 }: {
   data: DesignData
   root: Widget
   components: Component[]
   images: DesignImage[]
   imageUrl: (img: DesignImage) => string | undefined
-  /** 折叠状态按这个范围各自记住（设计 id） */
+  /** 选中项按这个范围各自记住（设计 id） */
   scope: string
+  /** 从属性面板跳过来时要打开的集合 id */
+  focus?: string
   /** key 相同的连续修改合成一步撤销 */
   onChange: (next: DesignData, key: string) => void
   /** 列表控件换绑集合：key 是集合 id，空字符串是解绑 */
   onBind: (where: { tree: string; id: string }, key: string) => void
+  /** 点字段下面的控件名：回画板选中它 */
+  onPickWidget?: (u: FieldUser) => void
 }) {
+  const nav = usePaneWidth('design-data-nav', 184, 150, 420)
   const usage = dataUsage(root, components, data)
+  const users = fieldUsers(root, components)
   const lists = listWidgets(root, components)
   const setOf = (key: string) => findDataSet(data, key)
   const issues = checkData(data, { imageIds: new Set(images.map((i) => i.id)), root, components })
+  const records = data.sets.filter((s) => s.kind === 'record')
+  const tables = data.sets.filter((s) => s.kind !== 'record')
+  const presets = data.presets ?? []
+  const [stored, setStored] = useScopedSetting<Sel | null>(
+    SELECT_KEY,
+    scope,
+    (v) => {
+      try {
+        const x = JSON.parse(v ?? 'null')
+        return x && (x.kind === 'set' || x.kind === 'preset') && typeof x.id === 'string' ? (x as Sel) : null
+      } catch {
+        return null
+      }
+    },
+    (v) => JSON.stringify(v),
+    () => null,
+  )
+  // 记住的那项被删了就退到第一项
+  const exists = (s: Sel | null) =>
+    !!s && (s.kind === 'set' ? data.sets.some((x) => x.id === s.id) : presets.some((p) => p.id === s.id))
+  const focusId = focus ? (setOf(focus)?.id ?? focus) : ''
+  // 跳转带来的集合记成选中项（排版前写，不闪一下旧的那项）；之后在左栏点别的照常切
+  useLayoutEffect(() => {
+    if (focusId && data.sets.some((s) => s.id === focusId)) setStored({ kind: 'set', id: focusId })
+    // 只在跳转目标变了时写一次：data、setStored 每次渲染都是新的，放进来会把之后在左栏点的项又改回去
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusId])
+  const first: Sel | null = data.sets[0] ? { kind: 'set', id: (records[0] ?? tables[0]).id } : null
+  const sel = [stored, first].find(exists) ?? null
+  const pick = (s: Sel) => setStored(s)
+
+  /** 改数据时保留预设和当前预设：只换掉改动的那部分 */
+  const edit = (fn: (d: DesignData) => DesignData, key: string) => onChange(fn(structuredClone(data)), key)
+  const setSet = (id: string, fn: (s: DataSet) => DataSet, key: string) =>
+    edit((d) => ({ ...d, sets: d.sets.map((s) => (s.id === id ? fn(s) : s)) }), key)
+  const setPreset = (id: string, fn: (p: DataPreset) => DataPreset, key: string) =>
+    edit((d) => ({ ...d, presets: (d.presets ?? []).map((p) => (p.id === id ? fn(p) : p)) }), key)
+
+  const addSet = (kind: 'list' | 'record') => {
+    const id = uniqueId(
+      kind === 'record' ? 'info' : 'data',
+      data.sets.map((s) => s.id),
+    )
+    const name = kind === 'record' ? `Info${id.split('_')[1]}` : `Data${id.split('_')[1]}`
+    // 单条数据一开始就有一行：它只有这一行，字段的值都填在里面
+    const set: DataSet = { id, kind, name, label: '', fields: [], rows: kind === 'record' ? [{}] : [] }
+    edit((d) => ({ ...d, sets: [...d.sets, set] }), 'data:add')
+    pick({ kind: 'set', id })
+  }
+  const addPreset = () => {
+    const id = uniqueId(
+      'preset',
+      presets.map((p) => p.id),
+    )
+    edit(
+      (d) => ({
+        ...d,
+        presets: [...(d.presets ?? []), { id, name: t('预设 {n}', { n: presets.length + 1 }), rows: {} }],
+      }),
+      'data:preset:add',
+    )
+    pick({ kind: 'preset', id })
+  }
+  const removeSet = (id: string) =>
+    edit((d) => {
+      const s = d.sets.find((x) => x.id === id)
+      // 预设里换掉这个集合的行也一起删，免得留下指向不存在集合的预设
+      const presets = d.presets?.map((p) => {
+        const rows = { ...p.rows }
+        delete rows[id]
+        if (s) delete rows[s.name]
+        return { ...p, rows }
+      })
+      return { ...d, sets: d.sets.filter((x) => x.id !== id), ...(presets ? { presets } : {}) }
+    }, `data:remove:${id}`)
+
+  const addField = (s: DataSet) =>
+    setSet(
+      s.id,
+      (x) => {
+        const key = uniqueId(
+          'field',
+          x.fields.map((f) => f.key),
+          '',
+        )
+        return { ...x, fields: [...x.fields, { key, label: '', type: 'string', widget: '', note: '' }] }
+      },
+      `data:field:${s.id}`,
+    )
+  const setOps = (s: DataSet) => ({
+    onRename: (label: string) => setSet(s.id, (x) => ({ ...x, label }), `data:label:${s.id}`),
+    onRemove: () => removeSet(s.id),
+    addField: () => addField(s),
+    removeField: (key: string) =>
+      setSet(s.id, (x) => ({ ...x, fields: x.fields.filter((f) => f.key !== key) }), `data:field:${s.id}:${key}`),
+    editField: (key: string, patch: Partial<DataSet['fields'][number]>) =>
+      setSet(
+        s.id,
+        (x) => ({ ...x, fields: x.fields.map((f) => (f.key === key ? { ...f, ...patch } : f)) }),
+        `data:field:${s.id}:${key}`,
+      ),
+    renameField: (key: string, next: string) =>
+      setSet(
+        s.id,
+        (x) =>
+          x.fields.some((f) => f.key === next)
+            ? x
+            : {
+                ...x,
+                fields: x.fields.map((f) => (f.key === key ? { ...f, key: next } : f)),
+                rows: x.rows.map(({ [key]: v, ...r }) => (v === undefined ? r : { ...r, [next]: v })),
+              },
+        `data:rename:${s.id}:${key}`,
+      ),
+    addRow: () => setSet(s.id, (x) => ({ ...x, rows: [...x.rows, blankRow(x)] }), `data:row:${s.id}`),
+    removeRow: (i: number) =>
+      setSet(s.id, (x) => ({ ...x, rows: x.rows.filter((_, k) => k !== i) }), `data:row:${s.id}:${i}`),
+    setCell: (i: number, key: string, value: DataRow[string]) =>
+      setSet(
+        s.id,
+        (x) => {
+          const rows = x.rows.length ? x.rows : [{}]
+          return { ...x, rows: rows.map((r, k) => (k === i ? { ...r, [key]: value } : r)) }
+        },
+        `data:cell:${s.id}:${i}:${key}`,
+      ),
+  })
   /** 换绑下拉的选项：除了已经绑在这个集合上的控件都能选，选了就从原来的集合挪过来 */
-  const bindOptions = (setId: string): { value: string; label: string; where: { tree: string; id: string } }[] =>
+  const bindOptions = (setId: string) =>
     lists
       .filter((w) => setOf(w.set)?.id !== setId)
       .map((w) => {
@@ -70,62 +208,53 @@ export function DataPanel({
           where: { tree: w.tree, id: w.id },
         }
       })
-  // DataPanel 在切到画板时会卸载，折叠状态存在浏览器里，切回来还保持；新设计默认全部展开
-  const [collapsedSets, setCollapsedSets] = useScopedSetting<Record<string, boolean>>(
-    COLLAPSE_KEY,
-    scope,
-    (v) => {
-      try {
-        const x = JSON.parse(v ?? '{}')
-        return x && typeof x === 'object' && !Array.isArray(x) ? (x as Record<string, boolean>) : {}
-      } catch {
-        return {}
-      }
-    },
-    (v) => JSON.stringify(v),
-    () => ({}),
+
+  const curSet = sel?.kind === 'set' ? data.sets.find((s) => s.id === sel.id) : undefined
+  const curPreset = sel?.kind === 'preset' ? presets.find((p) => p.id === sel.id) : undefined
+  const common = { images, imageUrl, users, onPickWidget }
+
+  const group = (
+    title: string,
+    add: () => void,
+    addLabel: string,
+    items: { sel: Sel; label: string; sub: string; icon: typeof List; active?: boolean }[],
+    empty: string,
+  ) => (
+    <div className="ud:flex ud:flex-col ud:gap-0.5">
+      <div className="ud:flex ud:items-center ud:gap-1 ud:px-2 ud:pt-2 ud:pb-1">
+        <span className="ud:text-caption ud:font-medium ud:text-subtle">{title}</span>
+        <IconButton icon={Plus} size="2xs" label={addLabel} onClick={add} className="ud:ml-auto" />
+      </div>
+      {items.map((it) => {
+        const on = sel?.kind === it.sel.kind && sel.id === it.sel.id
+        return (
+          <button
+            key={it.sel.id}
+            type="button"
+            onClick={() => pick(it.sel)}
+            aria-current={on || undefined}
+            className={cn(
+              'ud:flex ud:w-full ud:cursor-pointer ud:items-center ud:gap-2 ud:rounded-md ud:px-2 ud:py-1 ud:text-left ud:text-footnote',
+              on ? 'ud:bg-accent-soft ud:text-fg' : 'ud:text-muted ud:hover:bg-hover ud:hover:text-fg',
+            )}
+          >
+            <it.icon className="ud:h-3.5 ud:w-3.5 ud:shrink-0 ud:text-subtle" />
+            <span className="ud:min-w-0 ud:flex-1 ud:truncate">{it.label}</span>
+            {it.active && (
+              <span className="ud:shrink-0 ud:rounded-sm ud:bg-accent-soft ud:px-1 ud:text-micro ud:text-accent-text">
+                {t('画板在用')}
+              </span>
+            )}
+            <span className="ud:shrink-0 ud:text-micro ud:text-subtle">{it.sub}</span>
+          </button>
+        )
+      })}
+      {!items.length && <p className="ud:px-2 ud:py-1 ud:text-caption ud:text-subtle">{empty}</p>}
+    </div>
   )
-  const edit = (fn: (d: DesignData) => DesignData, key: string) => onChange(fn(structuredClone(data)), key)
-
-  const setSet = (id: string, fn: (s: DataSet) => DataSet, key: string) =>
-    edit((d) => ({ sets: d.sets.map((s) => (s.id === id ? fn(s) : s)) }), key)
-
-  const addSet = () => {
-    let n = data.sets.length + 1
-    while (data.sets.some((s) => s.id === `data_${n}`)) n++
-    edit(
-      (d) => ({ sets: [...d.sets, { id: `data_${n}`, name: `Data${n}`, label: '', fields: [], rows: [] }] }),
-      'data:add',
-    )
-  }
-
-  const addField = (s: DataSet) =>
-    setSet(
-      s.id,
-      (x) => {
-        let n = x.fields.length + 1
-        while (x.fields.some((f) => f.key === `field${n}`)) n++
-        return { ...x, fields: [...x.fields, { key: `field${n}`, label: '', type: 'string', widget: '', note: '' }] }
-      },
-      `data:field:${s.id}`,
-    )
-
-  const toggleSet = (id: string) => setCollapsedSets({ ...collapsedSets, [id]: !collapsedSets[id] })
-
-  const addRow = (s: DataSet) =>
-    setSet(
-      s.id,
-      (x) => {
-        const row: DataRow = {}
-        for (const f of x.fields)
-          row[f.key] = f.example ?? (f.type === 'boolean' ? false : f.type === 'number' ? 0 : '')
-        return { ...x, rows: [...x.rows, row] }
-      },
-      `data:row:${s.id}`,
-    )
 
   return (
-    <div className="ud:flex ud:min-h-0 ud:flex-1 ud:flex-col ud:bg-bg">
+    <div className="ud:flex ud:min-h-0 ud:min-w-0 ud:flex-1 ud:flex-col ud:bg-bg">
       <div className="ud:flex ud:min-h-10 ud:items-center ud:gap-3 ud:border-b ud:px-4 ud:py-1.5">
         <span className="ud:inline-flex ud:items-center ud:gap-1.5 ud:text-body ud:font-medium">
           <Database className="ud:h-3.5 ud:w-3.5 ud:text-accent-text" />
@@ -134,406 +263,136 @@ export function DataPanel({
         <span className="ud:hidden ud:text-footnote ud:text-subtle ud:sm:inline">
           {t('只影响画板预览，导出时剔除')}
         </span>
-        <div className="ud:ml-auto">
-          <Button size="sm" variant="ghost" onClick={addSet}>
-            <Plus className="ud:h-3.5 ud:w-3.5" />
-            {t('新建集合')}
-          </Button>
-        </div>
       </div>
-      <div className="ud:min-h-0 ud:flex-1 ud:overflow-auto ud:p-4">
-        {issues.length > 0 && (
-          <div className="ud:mx-auto ud:mb-4 ud:flex ud:max-w-[980px] ud:gap-2 ud:rounded-xl ud:bg-danger/8 ud:px-3 ud:py-2 ud:text-footnote ud:text-danger">
-            <AlertTriangle className="ud:mt-0.5 ud:h-3.5 ud:w-3.5 ud:shrink-0" />
-            <div className="ud:min-w-0">
-              <p className="ud:font-medium">{t('数据绑定有问题')}</p>
-              <ul className="ud:mt-1 ud:list-disc ud:pl-4 ud:leading-relaxed">
-                {issues.map((e, i) => (
-                  <li key={`${i}:${e}`}>{e}</li>
-                ))}
-              </ul>
-            </div>
-          </div>
-        )}
-        {!data.sets.length ? (
-          <EmptyPanel as="div" size="square" className="ud:mx-auto ud:mt-12 ud:max-w-[420px]">
+      {!data.sets.length ? (
+        <div className="ud:min-h-0 ud:flex-1 ud:overflow-auto ud:p-4">
+          <EmptyPanel as="div" size="square" className="ud:mx-auto ud:mt-12 ud:max-w-[460px]">
             <Database className="ud:mx-auto ud:h-6 ud:w-6 ud:text-subtle" />
             <p className="ud:mt-3 ud:text-body ud:font-medium ud:text-fg">{t('还没有运行时数据')}</p>
             <p className="ud:mt-1.5 ud:text-footnote ud:leading-relaxed ud:text-muted">
               {t(
-                '让 AI 搭界面时会一起给出这个界面需要的数据结构；有了集合以后，列表控件按行渲染，格子里就能看到物品、选中和锁定状态。也可以先手动新建一个集合。',
+                '让 AI 搭界面时会一起给出这个界面需要的数据。单条数据给标题、金币、头像这类单个控件用；表给列表和网格用，一行出一个条目。也可以先手动新建。',
               )}
             </p>
-            <Button className="ud:mt-4" size="sm" onClick={addSet}>
-              <Plus className="ud:h-3.5 ud:w-3.5" />
-              {t('新建集合')}
-            </Button>
-          </EmptyPanel>
-        ) : (
-          <div className="ud:mx-auto ud:flex ud:max-w-[980px] ud:flex-col ud:gap-4">
-            {data.sets.map((s) => (
-              <SetCard
-                key={s.id}
-                set={s}
-                where={usage.get(s.id) ?? []}
-                bound={lists.filter((w) => setOf(w.set)?.id === s.id)}
-                bindOptions={bindOptions(s.id)}
-                onBind={onBind}
-                images={images}
-                imageUrl={imageUrl}
-                collapsed={!!collapsedSets[s.id]}
-                onToggle={() => toggleSet(s.id)}
-                onRemove={() => edit((d) => ({ sets: d.sets.filter((x) => x.id !== s.id) }), `data:remove:${s.id}`)}
-                onRename={(label) => setSet(s.id, (x) => ({ ...x, label }), `data:label:${s.id}`)}
-                addField={() => addField(s)}
-                removeField={(key) =>
-                  setSet(
-                    s.id,
-                    (x) => ({ ...x, fields: x.fields.filter((f) => f.key !== key) }),
-                    `data:field:${s.id}:${key}`,
-                  )
-                }
-                editField={(key, patch) =>
-                  setSet(
-                    s.id,
-                    (x) => ({ ...x, fields: x.fields.map((f) => (f.key === key ? { ...f, ...patch } : f)) }),
-                    `data:field:${s.id}:${key}`,
-                  )
-                }
-                addRow={() => addRow(s)}
-                removeRow={(i) =>
-                  setSet(s.id, (x) => ({ ...x, rows: x.rows.filter((_, k) => k !== i) }), `data:row:${s.id}:${i}`)
-                }
-                setCell={(i, key, value) =>
-                  setSet(
-                    s.id,
-                    (x) => ({ ...x, rows: x.rows.map((r, k) => (k === i ? { ...r, [key]: value } : r)) }),
-                    `data:cell:${s.id}:${i}:${key}`,
-                  )
-                }
-              />
-            ))}
-          </div>
-        )}
-      </div>
-    </div>
-  )
-}
-
-/** 字段类型的界面名：写成字面量，漏翻检查才能对上 */
-const typeLabel = (x: DataType) =>
-  ({
-    string: t('文字'),
-    number: t('数字'),
-    boolean: t('开关'),
-    image: t('图片'),
-    color: t('颜色'),
-  })[x]
-
-function SetCard({
-  set,
-  where,
-  bound,
-  bindOptions,
-  onBind,
-  images,
-  imageUrl,
-  collapsed,
-  onToggle,
-  onRemove,
-  onRename,
-  addField,
-  removeField,
-  editField,
-  addRow,
-  removeRow,
-  setCell,
-}: {
-  set: DataSet
-  where: string[]
-  /** 已经绑在这个集合上的列表控件 */
-  bound: DataListWidget[]
-  bindOptions: { value: string; label: string; where: { tree: string; id: string } }[]
-  onBind: (where: { tree: string; id: string }, key: string) => void
-  images: DesignImage[]
-  imageUrl: (img: DesignImage) => string | undefined
-  /** 折叠后只显示卡片头 */
-  collapsed: boolean
-  onToggle: () => void
-  onRemove: () => void
-  onRename: (label: string) => void
-  addField: () => void
-  removeField: (key: string) => void
-  editField: (key: string, patch: Partial<DataField>) => void
-  addRow: () => void
-  removeRow: (i: number) => void
-  setCell: (i: number, key: string, value: string | number | boolean) => void
-}) {
-  const cols = `2rem repeat(${Math.max(1, set.fields.length)}, minmax(112px, 1fr)) 2rem`
-  return (
-    <section className="ud:overflow-hidden ud:rounded-xl ud:bg-card ud:shadow-card">
-      {/* 整行都能折叠/展开；改名输入框和删除按钮阻止冒泡，避免误触 */}
-      <header
-        className={cn(
-          'ud:flex ud:cursor-pointer ud:items-center ud:gap-2 ud:px-3 ud:py-2',
-          !collapsed && 'ud:border-b',
-        )}
-        onClick={onToggle}
-      >
-        <IconButton
-          label={collapsed ? t('展开集合') : t('收起集合')}
-          aria-expanded={!collapsed}
-          onClick={(e) => {
-            e.stopPropagation()
-            onToggle()
-          }}
-        >
-          <ChevronDown className={cn('ud:h-3.5 ud:w-3.5 ud:transition-transform', collapsed && 'ud:-rotate-90')} />
-        </IconButton>
-        <Input
-          size="xs"
-          aria-label={t('集合名称')}
-          className="ud:w-[180px] ud:min-w-0 ud:font-medium"
-          value={set.label || set.name}
-          placeholder={set.name}
-          onClick={(e) => e.stopPropagation()}
-          onChange={(e) => onRename(e.target.value)}
-        />
-        <span className="ud:rounded-sm ud:bg-field ud:px-1.5 ud:py-0.5 ud:font-mono ud:text-caption ud:text-subtle">
-          {set.id}
-        </span>
-        <span className="ud:min-w-0 ud:truncate ud:text-caption ud:text-subtle">
-          {where.length ? t('用在 {where}', { where: where.join('、') }) : t('还没有控件绑定这个集合')}
-        </span>
-        <span className="ud:ml-auto ud:shrink-0 ud:text-caption ud:text-subtle">
-          {t('{n} 行', { n: set.rows.length })}
-        </span>
-        <IconButton
-          icon={Trash2}
-          tone="danger"
-          label={t('删除集合')}
-          onClick={(e) => {
-            e.stopPropagation()
-            onRemove()
-          }}
-        />
-      </header>
-      {!collapsed && (
-        <>
-          <div className="ud:flex ud:flex-wrap ud:items-center ud:gap-1.5 ud:border-b ud:px-3 ud:py-1.5">
-            <span className="ud:text-caption ud:text-subtle">{t('绑定到列表控件')}</span>
-            {bound.map((w) => (
-              <span
-                key={w.id}
-                className="ud:inline-flex ud:items-center ud:gap-1 ud:rounded-sm ud:bg-field ud:py-0.5 ud:pr-0.5 ud:pl-1.5 ud:text-caption"
-              >
-                {w.label}
-                <IconButton
-                  icon={X}
-                  size="2xs"
-                  tone="danger"
-                  label={t('解除绑定')}
-                  onClick={() => onBind({ tree: w.tree, id: w.id }, '')}
-                  className="ud:h-4 ud:w-4"
-                />
-              </span>
-            ))}
-            {bindOptions.length ? (
-              <Select
-                aria-label={t('绑定到列表控件')}
-                size="xs"
-                className="ud:ml-auto ud:w-[220px]"
-                value=""
-                placeholder={t('选择列表控件…')}
-                options={bindOptions}
-                onChange={(e) => {
-                  const hit = bindOptions.find((o) => o.value === e.target.value)
-                  if (hit) onBind(hit.where, set.id)
-                }}
-              />
-            ) : (
-              <span className="ud:ml-auto ud:text-caption ud:text-subtle">{t('没有可绑定的列表控件')}</span>
-            )}
-          </div>
-          {!set.fields.length ? (
-            <div className="ud:px-3 ud:py-4 ud:text-footnote ud:text-muted">
-              {t('这个集合还没有字段：加上字段以后，行里的值才能绑定到控件。')}
-              <Button className="ud:ml-2" size="sm" variant="ghost" onClick={addField}>
+            <div className="ud:mt-4 ud:flex ud:justify-center ud:gap-2">
+              <Button size="sm" onClick={() => addSet('record')}>
                 <Plus className="ud:h-3.5 ud:w-3.5" />
-                {t('添加字段')}
+                {t('新建单条数据')}
+              </Button>
+              <Button size="sm" variant="secondary" onClick={() => addSet('list')}>
+                <Plus className="ud:h-3.5 ud:w-3.5" />
+                {t('新建表')}
               </Button>
             </div>
-          ) : (
-            <>
-              <div
-                className="ud:grid ud:items-center ud:gap-1.5 ud:border-b ud:px-3 ud:py-1.5"
-                style={{ gridTemplateColumns: cols }}
-              >
-                <span className="ud:text-caption ud:text-subtle">#</span>
-                {set.fields.map((f) => (
-                  <FieldHead
-                    key={f.key}
-                    field={f}
-                    onEdit={(p) => editField(f.key, p)}
-                    onRemove={() => removeField(f.key)}
-                  />
-                ))}
-                <Button size="sm" variant="ghost" onClick={addField} title={t('添加字段')} aria-label={t('添加字段')}>
-                  <Plus className="ud:h-3.5 ud:w-3.5" />
-                </Button>
-              </div>
-              <div className="ud:flex ud:flex-col">
-                {set.rows.map((row, i) => (
-                  <div
-                    key={i}
-                    className="ud:grid ud:items-center ud:gap-1.5 ud:border-b ud:px-3 ud:py-1 ud:last:border-b-0"
-                    style={{ gridTemplateColumns: cols }}
-                  >
-                    <span className="ud:text-caption ud:text-subtle">{i + 1}</span>
-                    {set.fields.map((f) => (
-                      <Cell
-                        key={f.key}
-                        field={f}
-                        value={row[f.key]}
-                        images={images}
-                        imageUrl={imageUrl}
-                        onChange={(v) => setCell(i, f.key, v)}
-                      />
-                    ))}
-                    <IconButton icon={Trash2} tone="danger" label={t('删除这一行')} onClick={() => removeRow(i)} />
+          </EmptyPanel>
+        </div>
+      ) : (
+        <div className="ud:flex ud:min-h-0 ud:flex-1">
+          <nav
+            aria-label={t('数据列表')}
+            className="ud:relative ud:flex ud:shrink-0 ud:flex-col ud:gap-1 ud:overflow-auto ud:border-r ud:p-1.5"
+            style={{ width: nav.width }}
+          >
+            {group(
+              t('单条数据'),
+              () => addSet('record'),
+              t('新建单条数据'),
+              records.map((s) => ({
+                sel: { kind: 'set', id: s.id },
+                label: s.label || s.name,
+                sub: t('{n} 个字段', { n: s.fields.length }),
+                icon: FileText,
+              })),
+              t('标题、金币、头像这类单个控件读它'),
+            )}
+            {group(
+              t('表'),
+              () => addSet('list'),
+              t('新建表'),
+              tables.map((s) => ({
+                sel: { kind: 'set', id: s.id },
+                label: s.label || s.name,
+                sub: t('{n} 行', { n: s.rows.length }),
+                icon: List,
+              })),
+              t('列表和网格一行出一个条目'),
+            )}
+            {group(
+              t('预设'),
+              addPreset,
+              t('新建预设'),
+              presets.map((p) => ({
+                sel: { kind: 'preset', id: p.id },
+                label: p.name,
+                sub: '',
+                icon: SlidersHorizontal,
+                active: data.active === p.id,
+              })),
+              t('满背包、空背包这类运行状态，画板上一键切换'),
+            )}
+            <ResizeHandle pane={nav} side="right" label={t('拖动调整数据列表的宽度')} />
+          </nav>
+          <div className="ud:min-h-0 ud:min-w-0 ud:flex-1 ud:overflow-auto ud:p-4">
+            <div className="ud:mx-auto ud:flex ud:max-w-[980px] ud:flex-col ud:gap-4">
+              {issues.length > 0 && (
+                <div className="ud:flex ud:gap-2 ud:rounded-xl ud:bg-danger/8 ud:px-3 ud:py-2 ud:text-footnote ud:text-danger">
+                  <AlertTriangle className="ud:mt-0.5 ud:h-3.5 ud:w-3.5 ud:shrink-0" />
+                  <div className="ud:min-w-0">
+                    <p className="ud:font-medium">{t('数据绑定有问题')}</p>
+                    <ul className="ud:mt-1 ud:list-disc ud:pl-4 ud:leading-relaxed">
+                      {issues.map((e, i) => (
+                        <li key={`${i}:${e}`}>{e}</li>
+                      ))}
+                    </ul>
                   </div>
-                ))}
-              </div>
-              <footer className="ud:flex ud:items-center ud:gap-2 ud:px-3 ud:py-2">
-                <Button size="sm" variant="ghost" onClick={addRow}>
-                  <Plus className="ud:h-3.5 ud:w-3.5" />
-                  {t('添加一行')}
-                </Button>
-                {!set.rows.length && (
-                  <span className="ud:text-caption ud:text-subtle">{t('没有行时，绑定的列表在画板里是空的')}</span>
-                )}
-              </footer>
-            </>
-          )}
-        </>
+                </div>
+              )}
+              {curSet?.kind === 'record' && (
+                <RecordCard
+                  key={curSet.id}
+                  set={curSet}
+                  where={usage.get(curSet.id) ?? []}
+                  {...common}
+                  {...setOps(curSet)}
+                />
+              )}
+              {curSet && curSet.kind !== 'record' && (
+                <SetCard
+                  key={curSet.id}
+                  set={curSet}
+                  where={usage.get(curSet.id) ?? []}
+                  bound={lists.filter((w) => setOf(w.set)?.id === curSet.id)}
+                  bindOptions={bindOptions(curSet.id)}
+                  onBind={onBind}
+                  {...common}
+                  {...setOps(curSet)}
+                />
+              )}
+              {curPreset && (
+                <PresetCard
+                  key={curPreset.id}
+                  preset={curPreset}
+                  sets={data.sets}
+                  active={data.active === curPreset.id}
+                  {...common}
+                  onActive={(on) => edit((d) => ({ ...d, active: on ? curPreset.id : undefined }), `data:active`)}
+                  onChange={(fn, key) => setPreset(curPreset.id, fn, key)}
+                  onRemove={() =>
+                    edit(
+                      (d) => ({
+                        ...d,
+                        presets: (d.presets ?? []).filter((p) => p.id !== curPreset.id),
+                        active: d.active === curPreset.id ? undefined : d.active,
+                      }),
+                      `data:preset:remove:${curPreset.id}`,
+                    )
+                  }
+                />
+              )}
+            </div>
+          </div>
+        </div>
       )}
-    </section>
-  )
-}
-
-function FieldHead({
-  field,
-  onEdit,
-  onRemove,
-}: {
-  field: DataField
-  onEdit: (patch: Partial<DataField>) => void
-  onRemove: () => void
-}) {
-  return (
-    <div className="ud:flex ud:min-w-0 ud:items-center ud:gap-1">
-      {/* 字段名是控件绑定用的 key，改名会让绑定断开：这里只显示，由 AI 或重新生成调整 */}
-      <div className="ud:flex ud:min-w-0 ud:flex-1 ud:flex-col ud:gap-0.5">
-        <span
-          className="ud:truncate ud:font-mono ud:text-caption ud:text-muted"
-          title={[field.label, field.widget].filter(Boolean).join(' · ') || field.key}
-        >
-          {field.key}
-        </span>
-        <Select
-          aria-label={t('字段类型')}
-          className="ud:h-6 ud:min-w-0 ud:text-micro"
-          value={field.type}
-          onChange={(e) => onEdit({ type: e.target.value as DataType })}
-          options={DATA_TYPES.map((x) => ({ value: x, label: typeLabel(x) }))}
-        />
-      </div>
-      <IconButton icon={Trash2} size="2xs" tone="danger" label={t('删除这个字段')} onClick={onRemove} />
     </div>
-  )
-}
-
-function Cell({
-  field,
-  value,
-  images,
-  imageUrl,
-  onChange,
-}: {
-  field: DataField
-  value: string | number | boolean | undefined
-  images: DesignImage[]
-  imageUrl: (img: DesignImage) => string | undefined
-  onChange: (v: string | number | boolean) => void
-}) {
-  if (field.type === 'boolean')
-    return (
-      <Checkbox
-        ariaLabel={field.label || field.key}
-        checked={value === true || value === 'true'}
-        onChange={onChange}
-        label={
-          <span className="ud:text-footnote ud:text-muted">
-            {value === true || value === 'true' ? t('是') : t('否')}
-          </span>
-        }
-        className="ud:h-7 ud:items-center ud:gap-1.5"
-      />
-    )
-  if (field.type === 'number')
-    return (
-      <Input
-        size="xs"
-        type="number"
-        aria-label={field.label || field.key}
-        className="ud:min-w-0"
-        value={typeof value === 'number' ? value : Number(value) || 0}
-        onChange={(e) => onChange(Number(e.target.value) || 0)}
-      />
-    )
-  if (field.type === 'image') {
-    const cur = typeof value === 'string' ? value : ''
-    const img = cur.startsWith('img:') ? images.find((i) => i.id === cur.slice(4)) : undefined
-    return (
-      <div className="ud:flex ud:min-w-0 ud:items-center ud:gap-1">
-        {img && <Thumb src={imageUrl(img)} className="ud:h-6 ud:w-6" />}
-        <Select
-          aria-label={field.label || field.key}
-          size="xs"
-          className="ud:min-w-0"
-          value={cur}
-          onChange={(e) => onChange(e.target.value)}
-          options={[{ value: '', label: t('（空）') }, ...images.map((i) => ({ value: `img:${i.id}`, label: i.name }))]}
-        />
-      </div>
-    )
-  }
-  if (field.type === 'color')
-    return (
-      <div className="ud:flex ud:min-w-0 ud:items-center ud:gap-1">
-        <input
-          type="color"
-          aria-label={field.label || field.key}
-          className="ud:h-7 ud:w-7 ud:shrink-0 ud:cursor-pointer ud:rounded-md ud:border ud:border-line-strong ud:bg-field ud:p-0"
-          value={/^#[0-9a-f]{6}/i.test(String(value ?? '')) ? String(value).slice(0, 7) : '#ffffff'}
-          onChange={(e) => onChange(`${e.target.value.toUpperCase()}FF`)}
-        />
-        <Input
-          size="xs"
-          aria-label={t('{name} 颜色值', { name: field.label || field.key })}
-          className="ud:min-w-0 ud:font-mono"
-          value={String(value ?? '')}
-          onChange={(e) => onChange(e.target.value)}
-        />
-      </div>
-    )
-  return (
-    <Input
-      size="xs"
-      aria-label={field.label || field.key}
-      className="ud:min-w-0"
-      value={String(value ?? '')}
-      onChange={(e) => onChange(e.target.value)}
-    />
   )
 }

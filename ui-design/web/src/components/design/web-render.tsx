@@ -3,6 +3,7 @@ import type { Widget } from '@shared/umg'
 import { propsAt, webCss } from '@shared/web'
 import type { RenderCtx } from './umg-render'
 import { animKey } from '@shared/anim'
+import { scopeFor, withRow } from '@shared/design-data'
 
 /**
  * 网页 UI 的效果图：按 shared/web.ts 的规则画出来，和导出的 HTML 一致。
@@ -75,7 +76,11 @@ export function WebNode({
       return createElement(
         p.Href ? 'a' : 'div',
         { ...common, ...link },
-        (w.Children ?? []).map((c) => <WebNode key={c.id} w={c} parent={w} ctx={ctx} />),
+        (w.Children ?? []).map((c) => {
+          // 子控件也按数据画：由近到远读字段，套状态和绑定（UMG 的 UmgNode 里也是这样）
+          const row = scopeFor(ctx.data, c, ctx.row)
+          return <WebNode key={c.id} w={withRow(c, row)} parent={w} ctx={row === ctx.row ? ctx : { ...ctx, row }} />
+        }),
       )
     case 'Text':
       return createElement(

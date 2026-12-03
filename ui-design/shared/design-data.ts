@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { t } from './i18n.ts'
+import { bindMismatch, bindTarget } from './data/binding.ts'
 import { DATA_PROPS, WIDGETS, deepMerge, mapWidget, walk, type Component, type Widget, type WidgetType } from './umg.ts'
 
 /**
@@ -42,6 +43,11 @@ export type DataField = z.infer<typeof DataField>
 
 export const DataSet = z.object({
   id: z.string().trim().min(1).max(60),
+  /**
+   * list：表，绑在列表 / 网格上一行一个条目；record：单条（只用第一行），标题、金币、头像、血条这类单个控件读它。
+   * 单条数据到处都能读；绑在某个容器的 DataSet 上时，这个容器里优先用它（由近到远：条目行 → 外层容器绑的单条 → 其他单条）
+   */
+  kind: z.enum(['list', 'record']).optional(),
   /** 集合名（英文标识，绑定和 AI 都按它找） */
   name: z.string().trim().min(1).max(40),
   label: z.string().trim().max(60).default(''),
@@ -50,8 +56,23 @@ export const DataSet = z.object({
 })
 export type DataSet = z.infer<typeof DataSet>
 
+/**
+ * 预设：一组运行状态（满背包 / 空背包 / 选中第 3 格 / 金币不足），只记要换掉的集合的行，切换不改设计。
+ * 画板顶上切换，AI 截图也按当前预设画
+ */
+export const DataPreset = z.object({
+  id: z.string().trim().min(1).max(60),
+  name: z.string().trim().min(1).max(40),
+  /** 集合 id 或名字 → 这个预设下的行（没写的集合用默认的行） */
+  rows: z.record(z.string(), z.array(z.record(z.string(), DataValue)).max(100)).default({}),
+})
+export type DataPreset = z.infer<typeof DataPreset>
+
 export const DesignData = z.object({
   sets: z.array(DataSet).max(20).default([]),
+  presets: z.array(DataPreset).max(20).optional(),
+  /** 画板正在用的预设 id，空是默认数据 */
+  active: z.string().max(60).optional(),
 })
 export type DesignData = z.infer<typeof DesignData>
 
@@ -70,6 +91,8 @@ export type WidgetState = z.infer<typeof WidgetState>
 export const DATA_SET_PROP = 'DataSet'
 /** 控件显示哪个字段 */
 export const DATA_FIELD_PROP = 'DataField'
+/** 多个属性跟着数据变：{ "<属性名>": "<字段 key>" }，能绑什么见 data/binding.ts */
+export const BIND_PROP = 'Bind'
 /** 状态覆盖 */
 export const STATES_PROP = 'States'
 export { DATA_PROPS }
@@ -123,6 +146,15 @@ export const DATA_BINDING: Partial<Record<WidgetType, string>> = {
 
 const NONE = Symbol('none')
 
+/** 控件上的 Bind（不是对象就当没有） */
+export function bindMap(w: Widget): Record<string, string> | undefined {
+  const v = w.Properties?.[BIND_PROP]
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined
+  const out: Record<string, string> = {}
+  for (const [k, x] of Object.entries(v)) if (typeof x === 'string' && x) out[k] = x
+  return Object.keys(out).length ? out : undefined
+}
+
 /** 字段值换成控件属性；返回 NONE 表示这个值不适用这个控件 */
 function valueProp(w: Widget, value: DataValue | undefined): unknown {
   if (value === undefined) return NONE
@@ -164,7 +196,18 @@ export function withRow(w: Widget, row?: DataRow): Widget {
   } else {
     next[DATA_BINDING[w.Type]!] = out
   }
-  return props === w.Properties && next === props ? w : { ...w, Properties: next }
+  // Bind：按注册表把每个绑定的字段写进对应属性；行里没有这个字段的不动
+  const bind = bindMap(w)
+  let changed = next !== props
+  if (row && bind)
+    for (const [prop, key] of Object.entries(bind)) {
+      const v = row[key]
+      const target = bindTarget(w.Type, prop)
+      if (v === undefined || !target) continue
+      target.apply(next, v)
+      changed = true
+    }
+  return props === w.Properties && !changed ? w : { ...w, Properties: next }
 }
 
 /**
@@ -174,8 +217,55 @@ export function withRow(w: Widget, row?: DataRow): Widget {
 export function dataRows(data: DesignData | undefined, w: Widget): DataRow[] | undefined {
   const key = String(w.Properties?.[DATA_SET_PROP] ?? '')
   if (!key) return undefined
-  const set = findDataSet(data, key)
-  return set ? set.rows : undefined
+  const set = findDataSet(liveData(data), key)
+  return set && set.kind !== 'record' ? set.rows : undefined
+}
+
+const liveMemo = new WeakMap<DesignData, DesignData>()
+/** 套上当前预设后的数据（画板、截图都按它画）；同一份数据只算一次 */
+export function liveData(data: DesignData | undefined): DesignData | undefined {
+  if (!data?.active) return data
+  const hit = liveMemo.get(data)
+  if (hit) return hit
+  const preset = data.presets?.find((p) => p.id === data.active)
+  const out = !preset
+    ? data
+    : {
+        ...data,
+        sets: data.sets.map((set) => {
+          const rows = preset.rows[set.id] ?? preset.rows[set.name]
+          return rows ? { ...set, rows } : set
+        }),
+      }
+  liveMemo.set(data, out)
+  return out
+}
+
+const scopeMemo = new WeakMap<DesignData, DataRow>()
+/** 到处都能读的字段：所有单条数据的第一行合在一起（排在后面的同名字段盖掉前面的） */
+export function globalScope(data: DesignData | undefined): DataRow | undefined {
+  const live = liveData(data)
+  if (!live) return undefined
+  const hit = scopeMemo.get(live)
+  if (hit) return hit
+  const out: DataRow = {}
+  for (const set of live.sets) if (set.kind === 'record' && set.rows[0]) Object.assign(out, set.rows[0])
+  scopeMemo.set(live, out)
+  return out
+}
+
+/** 画这个控件时能读到的字段：外面传进来的（没有就是全局单条），再叠上它自己绑的单条 */
+export function scopeFor(data: DesignData | undefined, w: Widget, row: DataRow | undefined) {
+  return recordScope(data, w, row ?? globalScope(data))
+}
+
+/** 容器绑了单条数据时，它里面优先读这一条（由近到远） */
+export function recordScope(data: DesignData | undefined, w: Widget, outer: DataRow | undefined): DataRow | undefined {
+  const key = String(w.Properties?.[DATA_SET_PROP] ?? '')
+  if (!key) return outer
+  const set = findDataSet(liveData(data), key)
+  if (set?.kind !== 'record' || !set.rows[0]) return outer
+  return { ...outer, ...set.rows[0] }
 }
 
 /** 设计里的列表控件和它绑定的集合：面板按它给每个控件换绑 */
@@ -287,7 +377,16 @@ export function normalizeData(input: unknown, existing: DesignData = emptyData()
     ids.add(id)
     return { ...s, id }
   })
-  return { sets }
+  // 预设和当前预设沿用原来的（AI 只改集合时不要把预设冲掉）
+  const raw = input as { presets?: unknown; active?: unknown } | undefined
+  const presets = raw?.presets !== undefined ? z.array(DataPreset).safeParse(raw.presets) : undefined
+  const list = presets?.success ? presets.data : (existing.presets ?? [])
+  const active = typeof raw?.active === 'string' ? raw.active : (existing.active ?? '')
+  return {
+    sets,
+    ...(list.length ? { presets: list } : {}),
+    ...(active && list.some((x) => x.id === active) ? { active } : {}),
+  }
 }
 
 /** 数据有没有问题：集合 id / 名字重复、字段重复、行里的图片引用不存在 */
@@ -335,6 +434,27 @@ export function checkData(
           )
       }
   }
+  for (const p of data.presets ?? [])
+    for (const key of Object.keys(p.rows))
+      if (!findDataSet(data, key)) out.push(t('预设 {name} 里的集合 {key} 不存在', { name: p.name, key }))
+  // Bind 写错：属性不能绑、字段不存在、类型对不上（例如把数字绑到画刷）
+  if (o.root) {
+    const types = new Map<string, DataType>()
+    for (const set of data.sets) for (const f of set.fields) types.set(f.key, f.type)
+    const trees = [{ in: '', root: o.root }, ...(o.components ?? []).map((c) => ({ in: c.Name, root: c.Root }))]
+    for (const tr of trees)
+      walk(tr.root, (w) => {
+        const bind = bindMap(w)
+        if (!bind) return
+        const who = `${tr.in ? `${tr.in} / ` : ''}${w.Name}`
+        for (const [prop, key] of Object.entries(bind)) {
+          if (!types.has(key))
+            out.push(t('{widget} 的 Bind.{prop} 用的字段 {key} 不在任何数据集合里', { widget: who, prop, key }))
+          const bad = bindMismatch(w.Type, prop, types.get(key))
+          if (bad) out.push(`${who}：${bad}`)
+        }
+      })
+  }
   // 列表控件绑定了不存在的集合
   if (o.root) {
     const trees = [{ in: '', root: o.root }, ...(o.components ?? []).map((c) => ({ in: c.Name, root: c.Root }))]
@@ -367,7 +487,13 @@ export function dataBrief(data: DesignData | undefined) {
             `  - ${f.key}（${f.type}${f.label ? `，${f.label}` : ''}${f.widget ? `，对应控件 ${f.widget}` : ''}${f.example !== undefined ? `，示例 ${JSON.stringify(f.example)}` : ''}）`,
         )
         .join('\n')
-      return `- ${s.name}（${s.id}）${s.label ? `：${s.label}` : ''}，${s.rows.length} 行\n${fields || '  （没有字段）'}`
+      const size = s.kind === 'record' ? '单条（任何控件都能读）' : `${s.rows.length} 行`
+      return `- ${s.name}（${s.id}）${s.label ? `：${s.label}` : ''}，${size}\n${fields || '  （没有字段）'}`
     })
+    .concat(
+      data.presets?.length
+        ? [`预设：${data.presets.map((p) => `${p.name}${p.id === data.active ? '（画板正在用）' : ''}`).join('、')}`]
+        : [],
+    )
     .join('\n')
 }
