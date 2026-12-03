@@ -101,7 +101,7 @@ import { Hierarchy, Palette } from '@/components/design/Hierarchy'
 import type { WidgetLayer, WidgetMenuActions } from '@/components/design/WidgetMenu'
 import { Details } from '@/components/design/Details'
 import { ImageDetails, ImagePreview, ImagesPanel, readFile, type WidgetRef } from '@/components/design/ImagesPanel'
-import { designStages } from '@/lib/design-stages'
+import { designStages, runningStage } from '@/lib/design-stages'
 import { StageSteps } from '@/components/design/StageSteps'
 import { ComponentsPanel } from '@/components/design/ComponentsPanel'
 import { VersionCompare, VersionsButton } from '@/components/design/Versions'
@@ -981,6 +981,9 @@ function Designer({ id }: { id: string }) {
   // ---- 原画 ----
   const conceptUrl = (c: ConceptImage) => designFileUrl(id, c.file)
   const approvedConcept = concept.images.find((i) => i.id === concept.approved)
+  // 流程条用：模板的件表到哪一步、控件树里有没有东西
+  const tplPartsStatus = approvedConcept && parts?.concept === approvedConcept.id ? parts.status : undefined
+  const hasTree = !!(doc.root.Children?.length || doc.components.length)
   // 画布上「对照」用的原画：确认的模板，或者还原模式里上传的原画
   const compareUrl = approvedConcept
     ? conceptUrl(approvedConcept)
@@ -1150,7 +1153,8 @@ function Designer({ id }: { id: string }) {
             }
             inpaint={inpaint}
             onInpaint={setInpaint}
-            conceptDefault={server.kind === 'game' && !doc.root.Children?.length && !server.messages.length}
+            // 还没搭界面就默认先出原画（游戏和网页都一样，用户 2026-12-03）
+            conceptDefault={!doc.root.Children?.length && !doc.components.length}
             hasConcepts={conceptCount > 0}
             conceptCount={conceptN}
             onConceptCount={setConceptN}
@@ -1191,28 +1195,24 @@ function Designer({ id }: { id: string }) {
           ) : (
             <StageSteps
               stages={designStages({
-                style: doc.style,
                 concepts: conceptCount,
                 approved: !!approvedConcept,
-                hasTree: !!(doc.root.Children?.length || doc.components.length),
-                images: doc.images.map((i) => ({ status: i.status, variants: i.variants.length })),
-                running: conceptsRunning
-                  ? 'concepts'
-                  : ed.aiEditing
-                    ? 'design'
-                    : server.job?.status === 'running' && server.job.phase === 'images'
-                      ? 'images'
-                      : undefined,
+                parts: tplPartsStatus,
+                hasTree,
+                running: runningStage({
+                  phase: server.job?.phase,
+                  running: conceptsRunning || ed.aiEditing || server.job?.status === 'running',
+                  approved: !!approvedConcept,
+                  parts: tplPartsStatus,
+                  hasTree,
+                }),
               })}
               onPick={(id) => {
-                if (id === 'concept' || id === 'template') {
+                // 原画、拆件都在原画面板里看（拆件看的是模板上的件）；还没有原画时先打开对话
+                if (id === 'concept' || id === 'parts') {
                   if (conceptCount || conceptsRunning) setView('concept')
                   else setChatOpen(true)
-                } else if (id === 'ui' || id === 'export') setView('ui')
-                else if (id === 'slices') {
-                  setView('ui')
-                  setTab('images')
-                } else if (id === 'style') setChatOpen(true)
+                } else setView('ui')
               }}
             />
           )}

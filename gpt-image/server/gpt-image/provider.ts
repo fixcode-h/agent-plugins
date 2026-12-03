@@ -2,7 +2,7 @@
  * 登记成面板的网页生图提供方（面板 server/image-gen/providers.ts）：UI 设计插件这类要出图的插件按 id `gpt-image` 取来调，
  * 不再各自接一遍浏览器扩展（用户 2026-12-02「ChatGPT 网页生图统一走 GPT 生图插件」）。
  * 和 Agent 工具走同一个本机服务：排队、并发上限、额度熔断、页签复用只有一份。
- * 调用方自己拼好了提示词，这里原样发送（不套需求单）；默认每次开新 ChatGPT 对话，几张图能并发；
+ * 调用方自己拼好了提示词，这里原样发送（不套需求单）；同一个调用方的图复用它开过的 ChatGPT 对话（对话池，最多并发上限个），几张图仍能并发；
  * 调用方给了 conversation 就接着那个对话出（UI 设计让拆解图和原画留在同一个对话里，画风连贯），并经 onConversation 交回这次的对话。
  * edit 在本机原图上改：原图作为附件上传（说法和 Agent 工具 gpt_image_edit 的 image_path 共用 localEditPrompt）。
  */
@@ -10,13 +10,16 @@ import { decodePng, encodePng } from '../image.ts'
 import { registerImageProvider } from '../image-gen/providers.ts'
 import { chromaKey } from '../../shared/raster.ts'
 import { localEditPrompt } from './brief.ts'
+import { ConvPool } from './conv-pool.ts'
 import { convUrl } from './convs.ts'
 import { convIdOf, type BridgeHost } from './host.ts'
 import { readReferences } from './save.ts'
 
-export function registerProvider(o: { host: BridgeHost; t: (zh: string) => string }) {
+export function registerProvider(o: { host: BridgeHost; t: (zh: string) => string; maxParallel: () => number }) {
   const { host, t } = o
-  const run = (p: Parameters<typeof send>[2], req: Common, x: Parameters<typeof send>[4]) => send(host, t, p, req, x)
+  const pool = new ConvPool(o.maxParallel)
+  const run = (p: Parameters<typeof send>[3], req: Common, x: Parameters<typeof send>[5]) =>
+    send(host, t, pool, p, req, x)
   return registerImageProvider({
     id: 'gpt-image',
     // 取值时再翻译：插件启动时面板的界面语言可能还没定，固定成那一刻的语言会和 detail 不一致
@@ -76,28 +79,40 @@ type Common = {
 async function send(
   host: BridgeHost,
   t: (zh: string) => string,
+  pool: ConvPool,
   payload: { prompt: string; expectCount: number; references: unknown },
   req: Common,
   o: { count: number; summary: string; edit?: boolean },
 ) {
-  const r = await host.generate(
-    {
-      ...payload,
-      // 给了对话就接着那个对话出；没给开新对话，几张图能并发
-      ...(req.conversation ? { conversationUrl: convUrl(req.conversation) } : { newChat: true }),
-      activate: false,
-      useImageTool: false,
-    },
-    {
-      timeoutMs: (4 + o.count * 2) * 60_000,
-      taskId: req.owner || 'plugin',
-      summary: o.summary.slice(0, 80),
-      ...(o.edit ? { edit: true } : {}),
-      onProgress: (m) => req.onProgress?.(m),
-      signal: req.signal,
-    },
-  )
+  // 给了对话就接着那个对话出；没给就从这个调用方的对话池里取（复用空闲的，都忙且没到上限才开新的）
+  const owner = req.owner || 'plugin'
+  const lease = req.conversation ? undefined : await pool.acquire(owner, req.signal)
+  const target = req.conversation || lease?.conversation
+  let r: any
+  try {
+    r = await host.generate(
+      {
+        ...payload,
+        ...(target ? { conversationUrl: convUrl(target) } : { newChat: true }),
+        activate: false,
+        useImageTool: false,
+      },
+      {
+        timeoutMs: (4 + o.count * 2) * 60_000,
+        taskId: owner,
+        summary: o.summary.slice(0, 80),
+        ...(o.edit ? { edit: true } : {}),
+        onProgress: (m) => req.onProgress?.(m),
+        signal: req.signal,
+      },
+    )
+  } catch (e) {
+    lease?.release(undefined, true)
+    throw e
+  }
   const conv = r?.conversationId || convIdOf(r?.conversationUrl)
+  lease?.release(conv)
+  if (conv && req.conversation) pool.remember(owner, conv)
   if (conv) req.onConversation?.(conv)
   const out: Buffer[] = []
   for (const img of (r?.images ?? []) as { base64: string }[]) {
