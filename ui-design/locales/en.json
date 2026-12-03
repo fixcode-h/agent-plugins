@@ -532,7 +532,7 @@
   "桌面": "Desktop",
   "桌面（{w}）": "Desktop ({w})",
   "检查器": "Inspector",
-  "检查当前的对话和设计是否合理，列出需要修改的地方": "Check whether the current conversation and design make sense and list what needs changing",
+  "AI 分析：检查当前的对话和设计是否合理，列出需要修改的地方": "AI analysis: check whether the current conversation and design make sense and list what needs changing",
   "检查设计": "Check design",
   "模型标注失败，先用算法的类型和名字：{error}": "Model labeling failed, using the detected types and names for now: {error}",
   "模型说漏了：{text}": "Model says missing: {text}",
