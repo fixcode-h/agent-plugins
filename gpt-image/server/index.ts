@@ -52,7 +52,12 @@ const activate: ActivateServer = (ctx) => {
   })
   void host.listen()
   const convs = new ConvBook(ctx.dataDir)
-  const service = createService({ host, convs, bundledVersion: () => bundled })
+  const service = createService({
+    host,
+    convs,
+    bundledVersion: () => bundled,
+    transparentMode: () => (cfg().transparentMode === 'green' ? 'green' : 'native'),
+  })
   const unregister = registerProvider({ host, t: ctx.t, maxParallel })
 
   /** 默认存哪：插件参数「保存目录」（相对路径按对话的工作目录算），空时是对话目录下的 images/ */

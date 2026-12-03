@@ -17,11 +17,20 @@ export interface BriefArgs {
   text?: string
   count?: number
   transparent_background?: boolean
+  /** 透明背景怎么做：native 让 ChatGPT 直接出透明 PNG；green 出纯绿底再抠成透明（不填按插件设置） */
+  transparent_mode?: 'native' | 'green'
   avoid?: string
   extra?: string
   reference_images?: string[]
   reference_mode?: string
   raw?: boolean
+}
+
+/** 透明背景的那一行：绿幕时让它画纯绿平涂底，保存时再抠成透明（ChatGPT 网页直接出的透明底有时带棋盘格或半透明脏边） */
+export function transparentLine(a: BriefArgs) {
+  return a.transparent_mode === 'green'
+    ? '背景：主体以外全部是纯绿色 #00FF00 平涂（绿幕，之后要抠成透明），背景上不要阴影、渐变、纹理、地面；主体里不要用纯绿色，主体边缘干净完整'
+    : '背景：透明背景（PNG，主体以外完全透明，不要画棋盘格），主体边缘干净完整'
 }
 
 export const clampCount = (c: unknown) => Math.min(Math.max(Math.round(Number(c) || 1), 1), 4)
@@ -69,7 +78,7 @@ function buildMatchPrompt(a: BriefArgs) {
     `表面光滑度：和参考图一致，照参考图里每种材质的样子画：哑光还是反光、粗糙还是光滑、高光的大小和亮度、表面颗粒的粗细${a.surface ? `（${a.surface}）` : ''}`,
   )
   if (a.aspect_ratio) lines.push(`画幅：${describeAspect(a.aspect_ratio)}`)
-  if (a.transparent_background) lines.push('背景：透明背景（PNG，主体以外完全透明，不要画棋盘格），主体边缘干净完整')
+  if (a.transparent_background) lines.push(transparentLine(a))
   else if (a.background) lines.push(`背景：${a.background}`)
   if (a.text) lines.push(`图中文字（逐字照写，字形清晰，不增不减）：「${a.text}」`)
   else lines.push('图中文字：不出现任何文字、字母、数字、水印或签名')
@@ -99,7 +108,7 @@ export function buildPrompt(a: BriefArgs) {
       '表面光滑度：和参考图一致，照参考图里每种材质的样子画：哑光还是反光、粗糙还是光滑、高光的大小和亮度、表面颗粒的粗细',
     )
   if (a.aspect_ratio) lines.push(`画幅：${describeAspect(a.aspect_ratio)}`)
-  if (a.transparent_background) lines.push('背景：透明背景（PNG，主体以外完全透明，不要画棋盘格），主体边缘干净完整')
+  if (a.transparent_background) lines.push(transparentLine(a))
   else if (a.background) lines.push(`背景：${a.background}`)
   if (a.text) lines.push(`图中文字（逐字照写，字形清晰，不增不减）：「${a.text}」`)
   else lines.push('图中文字：不出现任何文字、字母、数字、水印或签名')

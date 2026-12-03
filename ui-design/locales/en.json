@@ -1018,5 +1018,8 @@
   "拆件": "Parts",
   "看一眼切好的件，没问题点「确认件，开始拼界面」": "Check the cut parts; if they look right, click \"Confirm parts and build\"",
   "确认模板后 GPT 出拆解图，AI 切件、贴回原画对位": "After you approve a template, GPT draws parts sheets and the AI cuts and places the parts",
-  "让 AI 照着件或描述搭界面，之后在对话里改": "Have the AI build the screen from the parts or a description, then refine it in chat"
+  "让 AI 照着件或描述搭界面，之后在对话里改": "Have the AI build the screen from the parts or a description, then refine it in chat",
+  "图里文字的语言": "Language of text in images",
+  "生成和修改原画时，图里的标题、按钮等文字用哪种语言": "Language for titles, buttons and other text drawn in generated or edited concept art",
+  "跟随面板语言": "Follow panel language"
 }

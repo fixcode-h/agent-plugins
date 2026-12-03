@@ -298,6 +298,8 @@ export const DesignDoc = z.object({
   designSize: Vec2Schema.default({ X: 1920, Y: 1080 }),
   /** 整体美术风格，生成每张图时都带上，保持一致 */
   style: z.string().max(2000).default(''),
+  /** 图里文字的语言（shared/concept/text-lang.ts 的 TEXT_LANGS）；空字符串是跟随面板的界面语言 */
+  textLang: z.string().max(20).default(''),
   root: z.any(),
   components: z.array(ComponentSchema).default([]),
   images: z.array(DesignImage).default([]),
@@ -1080,6 +1082,12 @@ export function resolveDesignResult(
     )
   // 列出来的图都要用在控件上：只列图不引用，图生成完了效果图上也看不到
   const used = usedImages([root ?? d.root, ...(after ?? d.components).map((c) => c.Root)])
+  // 预览数据的行里也能引用图（背包物品的 icon 写 "img:<id>"，条目里的 Image 用 DataField 绑它）：这也算用上了。
+  // 以前只看控件树，按数据绑定显示的物品图标全被报成「没被用到」，整轮显示成执行失败（用户 2026-12-03）
+  const rowsData = r.data ? normalizeData(r.data, d.data) : d.data
+  for (const set of rowsData?.sets ?? [])
+    for (const row of set.rows)
+      for (const v of Object.values(row)) if (typeof v === 'string' && v.startsWith('img:')) used.add(v.slice(4))
   const unused = r.images.filter((i) => !used.has(i.id)).map((i) => i.id)
   if (unused.length)
     errors.push(

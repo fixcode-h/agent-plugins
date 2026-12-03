@@ -75,7 +75,8 @@ import {
 import type { Project } from '../shared/schema.ts'
 import { agentRun, cliSettings, defaultCli } from '../shared/settings.ts'
 import { migrateGrids, normalizeTree, uniqueName } from '../shared/umg.ts'
-import { t } from '../shared/i18n.ts'
+import { getLang, t } from '../shared/i18n.ts'
+import { resolveTextLang, textLangLine } from '../shared/concept/text-lang.ts'
 import { askSession, askingScopes, setAskUser } from './asks.ts'
 import {
   isWebSource,
@@ -1270,7 +1271,7 @@ export function designsApi(deps: {
             role: 'system',
             text: `${t('检查还有这些问题：')}\n${problems}`,
             at: now(),
-            error: true,
+            // 不是执行失败：这一轮正常做完了，只是收尾检查还有问题（以前标成 error，显示成「Agent 执行失败」，用户 2026-12-03）
             // 页面在这条下面放「让 AI 修」按钮，点了才发一轮新的对话
             fixable: true,
           })
@@ -1532,14 +1533,16 @@ export function designsApi(deps: {
       // 直接出图带了局部意见：能在原图上改就局部改，不能就把意见写进描述整张改
       const editHere = !!req.regions && !!ref && webCanEdit(source)
       const regionNote = req.regions && !editHere ? regionsText(req.regions) : ''
-      const prompt = conceptPrompt(
+      // 图里文字的语言：设计里选的，没选跟随面板的界面语言
+      const langLine = textLangLine(resolveTextLang(cur.textLang, getLang()))
+      const prompt = `${conceptPrompt(
         { ...req, prompt: regionNote ? `${req.prompt}\n${regionNote}` : req.prompt },
         cur.designSize,
         cur.style,
         style,
         cur.kind,
         !!ref,
-      )
+      )}\n${langLine}`
       // 画布上已经有文字 / 带描述的图片时，把它们的位置一起交给布局工作流；
       // 还没搭控件树、或者控件不在 CanvasPanel 里量不出位置时为空，自动退化成普通文生图
       const items = designLayoutItems(cur.root, cur.images, cur.designSize)
@@ -1604,7 +1607,7 @@ export function designsApi(deps: {
                   source,
                   {
                     image: ref!,
-                    instruction: req.prompt,
+                    instruction: `${req.prompt}\n${langLine}`,
                     regions: req.regions ?? [],
                     owner: `ui-design:${cur.id}`,
                     conversation: baseImg?.conversation,
@@ -1848,6 +1851,7 @@ export function designsApi(deps: {
         title: p.data.title,
         designSize: p.data.designSize,
         style: '',
+        textLang: '',
         root: emptyRoot(p.data.kind),
         components: [],
         images: [],
@@ -1947,6 +1951,8 @@ export function designsApi(deps: {
         title: doc.title,
         images,
         annotations: doc.annotations,
+        // 只影响之后出的图，AI 改树时也照收
+        textLang: doc.textLang,
         ...(keepStructure
           ? {}
           : {

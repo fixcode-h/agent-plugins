@@ -12,6 +12,7 @@ const docOf = (d: DesignFull): DesignDoc => ({
   data: d.data ?? { sets: [] },
   designSize: d.designSize,
   style: d.style,
+  textLang: d.textLang ?? '',
   root: d.root,
   components: d.components,
   images: d.images,
