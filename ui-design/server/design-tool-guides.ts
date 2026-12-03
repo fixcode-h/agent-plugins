@@ -153,11 +153,11 @@ export const DESIGN_GUIDES: Record<string, Guide> = {
     group: CHECK,
   },
   parts_sheets: {
-    title: '看部件图',
-    summary: '列出这张模板的零部件图（透明底、不带字）和背景图，给标好块编号的预览图',
+    title: '部件图',
+    summary: '列部件清单（面板照它并发出零部件图和背景图），或看已出好的部件图和块编号',
     useWhen:
-      '模板确认以后：搭白模前调一次认清有哪些部件；生图前再调一次，按块编号给 add_images 写 part {sheet, blocks}',
-    avoidWhen: '看原画本身用 view_image；还没确认模板时没有部件图',
+      '模板确认后还没有部件图的那一轮：看完原画，plan 写全部部件的清单（分几张、每张几件）交上去就结束这一轮；部件图出好以后：搭白模前不带参数调一次认清有哪些部件，生图前再调一次，按块编号给 add_images 写 part {sheet, blocks}',
+    avoidWhen: '看原画本身用 view_image；还没确认模板时没有部件图；部件图出好后不要再写 plan',
     group: PARTS,
   },
 

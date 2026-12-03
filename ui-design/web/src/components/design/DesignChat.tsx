@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState, type ComponentType } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ComponentType } from 'react'
 import {
   AlertCircle,
   Brush,
@@ -849,7 +849,8 @@ export function DesignChat(props: DesignChatProps) {
   }, [request?.id, taskId])
 
   const TaskView = uiDesignHost()?.ui.TaskView as
-    ComponentType<{ taskId: string; pane?: boolean; toolbarSlot?: HTMLElement | null }> | undefined
+    | ComponentType<{ taskId: string; pane?: boolean; toolbarSlot?: HTMLElement | null }>
+    | undefined
   if (error)
     return (
       <p className="ud:m-4 ud:rounded-lg ud:bg-danger/10 ud:px-3 ud:py-2 ud:text-footnote ud:text-danger">{error}</p>
@@ -1090,6 +1091,9 @@ function CitationChips({
 }
 
 /** 固定在输入框上方的进度：设计时是一行状态，生成图片时是每张图的进度 */
+/** 进度列表最多直接列几行，多了限高滚动 */
+const MAX_JOB_ROWS = 5
+
 function JobProgress({ job, onRetry }: { job: DesignJob; onRetry?: (imageId: string) => Promise<void> }) {
   const [, tick] = useState(0)
   const [open, setOpen] = useState(true)
@@ -1108,6 +1112,19 @@ function JobProgress({ job, onRetry }: { job: DesignJob; onRetry?: (imageId: str
   const want = items.reduce((n, i) => n + i.want, 0)
   const got = items.reduce((n, i) => n + Math.min(i.got, i.want), 0)
   const active = items.filter((i) => i.status === 'generating')
+  // 列表限高滚动时，跟着正在出的那一行（只滚列表自己，不带动对话）
+  const current = active[0]?.id ?? ''
+  const followCurrent = useCallback(
+    (el: HTMLUListElement | null) => {
+      if (!el || !current || el.scrollHeight <= el.clientHeight) return
+      const row = [...el.children].find((c) => (c as HTMLElement).dataset.item === current) as HTMLElement | undefined
+      if (!row) return
+      const top = row.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop
+      if (top < el.scrollTop || top + row.offsetHeight > el.scrollTop + el.clientHeight)
+        el.scrollTop = top - el.clientHeight + row.offsetHeight + 4
+    },
+    [current],
+  )
   return (
     <div className="ud:mb-2 ud:flex ud:flex-col ud:gap-2 ud:rounded-xl ud:bg-card ud:shadow-card ud:px-3 ud:py-2.5 ud:text-footnote ud:shadow-card">
       <button
@@ -1163,15 +1180,17 @@ function JobProgress({ job, onRetry }: { job: DesignJob; onRetry?: (imageId: str
         </p>
       )}
       {open && items.length > 0 && (
-        // 转圈的图标旋转时外框比自身大，挨着底边会撑出滚动条、一闪一闪：行数少时不滚动；多了才限高滚动，留出上下余量
+        // 转圈的图标旋转时外框比自身大，挨着底边会撑出滚动条、一闪一闪：行数少时不滚动；
+        // 超过 5 行（用户 2026-12-03）限高到 5 行滚动，留出上下余量，并滚到正在出的那一行
         <ul
+          ref={followCurrent}
           className={cn(
             'ud:flex ud:flex-col ud:gap-1',
-            items.length > 6 && 'ud:max-h-40 ud:overflow-x-hidden ud:overflow-y-auto ud:py-0.5',
+            items.length > MAX_JOB_ROWS && 'ud:max-h-[7.75rem] ud:overflow-x-hidden ud:overflow-y-auto ud:py-0.5',
           )}
         >
           {items.map((i) => (
-            <li key={i.id} className="ud:flex ud:min-w-0 ud:items-center ud:gap-2 ud:text-footnote">
+            <li key={i.id} data-item={i.id} className="ud:flex ud:min-w-0 ud:items-center ud:gap-2 ud:text-footnote">
               {i.status === 'done' ? (
                 <Check className="ud:h-3.5 ud:w-3.5 ud:shrink-0 ud:text-success" />
               ) : i.status === 'failed' ? (

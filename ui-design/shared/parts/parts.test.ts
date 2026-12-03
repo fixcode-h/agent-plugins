@@ -6,7 +6,7 @@ import { restoreFromParts } from './build.ts'
 import { cutFromSheet, unionBox } from './cut.ts'
 import { placeContext, placePart } from './place.ts'
 import { PartsManifest } from './schema.ts'
-import { backgroundSheetPrompt, partsSheetPrompt } from './prompt.ts'
+import { backgroundSheetPrompt, plannedSheetPrompt } from './prompt.ts'
 
 type C = [number, number, number, number]
 function frame(img: Img, x: number, y: number, w: number, h: number, edge: C, fill: C) {
@@ -119,21 +119,28 @@ test('件表变成还原的元素表：重复的位置展开成元素、各态�
   assert.equal(r.source?.kind, 'concept')
 })
 
-test('零部件图需求单：透明底（退回纯绿底）、不带编号文字、一张有上限、容器画空、各态一行；后几张接着要没画过的', () => {
-  const p = partsSheetPrompt(1, { perSheet: 8 })
+test('零部件图需求单照清单写：只画列出的几件、透明底（退回纯绿底）、不带编号文字、容器画空、各态一行；背景图带描述', () => {
+  const p = plannedSheetPrompt(
+    {
+      title: 'buttons',
+      parts: [
+        { name: '主按钮', look: 'gold pill button; states: normal / hover / pressed / disabled' },
+        { name: '页签', look: '' },
+      ],
+    },
+    {},
+  )
+  assert.match(p, /EXACTLY these 2 parts \(buttons\)/)
+  assert.match(p, /1\. 主按钮 — gold pill button/)
+  assert.match(p, /2\. 页签\n|2\. 页签$/m)
   assert.match(p, /TRANSPARENT background/)
   assert.match(p, /#00FF00/)
   assert.match(p, /NO numbers, labels/)
-  assert.match(p, /At most 8 parts/)
   assert.match(p, /EMPTY/)
-  assert.match(p, /only ONCE/)
   assert.match(p, /normal, hover, pressed, disabled/)
-  assert.match(p, /Decide yourself how many images/)
-  const next = partsSheetPrompt(2, { perSheet: 8 })
-  assert.match(next, /NOT in the earlier parts images/)
-  assert.match(next, /DONE/)
-  const bg = backgroundSheetPrompt({})
+  const bg = backgroundSheetPrompt({ look: 'blurred castle hall' })
   assert.match(bg, /ONLY its full-screen BACKGROUND/)
+  assert.match(bg, /blurred castle hall/)
   assert.match(bg, /Remove every UI element/)
 })
 

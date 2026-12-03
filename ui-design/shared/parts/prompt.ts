@@ -6,9 +6,9 @@ import type { PartsManifest } from './schema.ts'
  */
 
 /** 背景图的需求单：附件是模板，只要整屏背景，不带任何界面元素 */
-export function backgroundSheetPrompt(o: { web?: boolean; note?: string }) {
+export function backgroundSheetPrompt(o: { web?: boolean; note?: string; look?: string }) {
   return [
-    `The attached image is the approved ${o.web ? 'web page' : 'game UI'} design. Redraw ONLY its full-screen BACKGROUND, at the same size and aspect ratio, for use as the bottom layer of the screen.`,
+    `The attached image is the approved ${o.web ? 'web page' : 'game UI'} design. Redraw ONLY its full-screen BACKGROUND, at the same size and aspect ratio, for use as the bottom layer of the screen.${o.look ? ` The background: ${o.look}` : ''}`,
     [
       'Rules:',
       '1. Remove every UI element: no panels, frames, windows, bars, buttons, tabs, slots, icons, characters in front, text, numbers or watermark. Fill where they were with the background that would be behind them.',
@@ -21,26 +21,31 @@ export function backgroundSheetPrompt(o: { web?: boolean; note?: string }) {
 }
 
 /**
- * 一张零部件图的需求单（用户 2026-12-03 定：整张透明底、不标编号、一张别放太多，分几张由出图工具自己定）。
- * 第一张附模板；之后几张在同一个出图对话里接着要「还没画过的」，出图工具说都画完了就停（index 从 1 开始）
+ * 一张零部件图的需求单：照设计 AI 列的部件清单画这一张（用户 2026-12-03：先列清单、各张并发出）。
+ * 每张都是新的出图对话、附模板，所以清单要写全，不靠「前面画过什么」
  */
-export function partsSheetPrompt(index: number, o: { web?: boolean; note?: string; perSheet: number }) {
-  const first = index === 1
+export function plannedSheetPrompt(
+  sheet: { title: string; parts: { name: string; look: string }[] },
+  o: { web?: boolean; note?: string; styleRef?: boolean },
+) {
   return [
-    first
-      ? `The attached image is the approved ${o.web ? 'web page' : 'game UI'} design. Draw UI PARTS SHEETS from it for slicing into game-engine assets: every distinct visual part of the screen, split over several images. Decide yourself how many images are needed. This is image 1: draw the first group of at most ${o.perSheet} parts.`
-      : `Draw parts image ${index}: the next group of at most ${o.perSheet} parts of the same design that are NOT in the earlier parts images of this conversation. If every part has already been drawn, do not draw an image; just answer with the single word DONE.`,
+    `The attached image is the approved ${o.web ? 'web page' : 'game UI'} design. Draw ONE image of the UI PARTS SHEETS made from it for slicing into game-engine assets, containing EXACTLY these ${sheet.parts.length} parts${sheet.title ? ` (${sheet.title})` : ''} and nothing else:`,
+    sheet.parts.map((x, i) => `${i + 1}. ${x.name}${x.look ? ` — ${x.look}` : ''}`).join('\n'),
     [
       'Rules:',
       // 用户 2026-12-03 定：零部件图整张透明底；出不了透明才退回纯绿底
       '1. TRANSPARENT background: a real transparent PNG (alpha channel); nothing is drawn behind or between the parts. Do NOT draw a checkerboard. Only if you truly cannot output transparency, use ONE flat pure green #00FF00 instead.',
       '2. NO numbers, labels, captions, grid lines, text or watermark anywhere in the image.',
-      `3. At most ${o.perSheet} parts in this image, drawn large and crisp, with clear gaps between them (at least 10% of the part width). Parts never overlap or touch.`,
-      '4. Every state of the same control goes in ONE ROW, left to right: normal, hover, pressed, disabled (or selected).',
+      // 用户 2026-12-03 晚：一张多放些件，清晰度可以低一点，样式一致更要紧
+      '3. Lay the parts out in the order listed, left to right then top to bottom, with clear gaps between them (at least 10% of the part width). Parts never overlap or touch. They do not need to be drawn large or highly detailed: a moderate size is fine, as long as every shape, color and material reads clearly.',
+      '4. When a part lists several states, draw them in ONE ROW, left to right: normal, hover, pressed, disabled (or selected).',
       '5. Containers are drawn EMPTY: panels, slots, buttons and tabs contain no icons, text or child elements; keep their own texture and material. Buttons and tabs have no text.',
-      '6. Repeated identical elements are drawn only ONCE. The full-screen background is NOT a part (it is drawn separately).',
-      '7. Stretchable frames have complete corner ornaments and even edges and center that can be 9-slice stretched. Art style, materials, outline and lighting match the attached design exactly.',
+      '6. Stretchable frames have complete corner ornaments and even edges and center that can be 9-slice stretched.',
+      '7. ALL parts share ONE consistent style: the same art style, materials, outline thickness, lighting direction, color palette and level of detail as the attached design. Consistency matters more than detail.',
     ].join('\n'),
+    o.styleRef
+      ? 'The SECOND attached image is another parts sheet already drawn for this same UI: match its style, materials, outline, lighting, colors and level of detail exactly, so the sheets look like one set.'
+      : '',
     o.note ? `Extra request from the user: ${o.note}` : '',
   ]
     .filter(Boolean)
@@ -55,19 +60,40 @@ const sheetsList = (m: PartsManifest) =>
     )
     .join('\n')
 
-/** 白模轮（部件图出好了、用户还没确认白模）：照部件图和原画搭正式布局，不出图，搭完停下 */
+/** 列清单轮（模板确认了、还没有部件图）：AI 看原画列出所有部件、分成几张，面板照清单并发出部件图 */
+export function partsPlanSection(
+  tpl: { id: string; width: number; height: number },
+  size: string,
+  perSheet: number,
+  maxSheets: number,
+) {
+  return `## 部件清单：先列出要出的部件（这一轮只列清单）
+模板：${tpl.id}（${tpl.width}×${tpl.height}，看图时 source 写 "concept:${tpl.id}"），设计稿 ${size}。
+生图会照你的清单出零部件图（透明底、不带字）和一张背景图：第一张零部件图和背景图同时出，其余几张拿第一张当样式参考再同时出，出好后面板自动让你照部件图搭白模。
+1. view_image 看原画（必要时 inspect_image 放大看局部），找出界面上**所有不同的视觉部件**：面板底框、标题栏、按钮、页签、格子底框、进度条、图标、装饰、分隔线、徽章……
+   - 重复的只列一次（30 个格子底框列一件）；同一控件的几种状态（常态、悬停、按下、禁用 / 选中）算一件，在 look 里写出有哪些状态；
+   - 文字不是部件（之后用 TextBlock 写）；整屏背景不列进零部件图，写在 background 里。
+2. **部件一件都不要少，但尽量少分张**（用户定：每张多放些部件，总张数变少，部件总数不减）：部件不多就全放一张；放不下再按类分（例如「框体、按钮和页签」「格子、品质框和图标」），一张最多 ${perSheet} 件、最多 ${maxSheets} 张。张数越多画风越容易不一致；一张里件多、画得小一点没关系，样式一致最要紧。最重要、最能定下画风的部件（主面板框、主按钮）放第一张。
+3. 调 parts_sheets，plan 写 {"sheets":[{"title":"按钮和页签","parts":[{"name":"主按钮","look":"英文：shape, material, colors, size ratio; states: normal / hover / pressed / disabled"}]}],"background":"英文：背景是什么场景、颜色、光线"}。name 写中文短名，look 用英文写清楚形状、材质、颜色、长宽比（会原样交给图片模型）。
+4. 调完回复一句列了几张、多少件，就结束这一轮。这一轮不要搭控件、不要 add_images、不要出原画。
+`
+}
+
+/** 白模轮（部件图出好了、用户还没确认白模）：AI 自己设计布局（不量原画和部件图），截图自查调整，不出图，搭完停下 */
 export function partsWhiteSection(m: PartsManifest, tpl: { id: string; width: number; height: number }, size: string) {
   const sheets = sheetsList(m)
-  return `## 白模：照部件图和原画搭正式布局（这一轮不出图）
+  return `## 白模：自己设计界面布局（这一轮不出图）
 模板：${tpl.id}（${tpl.width}×${tpl.height}，看图时 source 写 "concept:${tpl.id}"），设计稿 ${size}。
 ${sheets ? `生图已经把原画拆成部件图（背景图一张，零部件图透明底、不带字）：\n${sheets}` : '这次没有部件图（生图方式出不了），照原画搭。'}
 ${m.status === 'review' ? '\n白模已经搭过一版了：这一轮按用户说的改，不要从头重搭。\n' : ''}
 白模是正式的界面布局，只是还没有图片：
-1. 先 parts_sheets 看部件图和每块的编号（预览图用读图的能力看），再用 view_image / inspect_image 看原画，量准位置、尺寸和颜色，换算到设计稿 ${size}。
+**布局由你自己设计（用户 2026-12-03 定）：不要测量原画和部件图**——不用 inspect_image 量、不用 view_image 放大局部去对位置和尺寸，上面「照参考图先量准再换算」的规则这一轮不适用。原画只看一眼整体（view_image 看全图，知道有哪些区域、大致怎么摆、是什么风格），部件图只用 parts_sheets 知道有哪些部件，然后按设计稿 ${size} 自己判断怎么排最合适：对齐、留白、层级、阅读顺序、可点区域的大小。
+1. 先想清楚界面分几块、每块放什么，再动手。
 2. 搭控件树：先 replace_widget 换成几个大区块的骨架，再按区域 add_widgets。结构要有语义：谁在谁里面、重复的（格子、列表行、页签）抽成子控件 + 列表 / 网格 + 假数据。
-3. 文字全部是正式的：内容、字号、颜色、粗细、描边 / 阴影照原画写进 TextBlock；进度条写好颜色和数值。
-4. 要图的地方放 Image 控件（背景、面板底框、按钮底、格子底、图标、装饰），名字带类型前缀（Bg_、Panel_、Btn_、Slot_、Icon_、Deco_），**先不挂图、不调 add_images**；它们在画布上按现有的样子显示范围。在控件的说明或名字里能看出它对应部件图的哪一块，下一步生图要用。
-5. 搭完截一次全图（screenshot），回复两三句说搭了哪些区域、哪些图片位，然后**停下**：用户要先看白模、可能要调整，确认后才开始生图。这一轮不要 add_images、不要出原画。
+3. 文字全部是正式的：内容照原画写进 TextBlock，字号、粗细按你的布局定，颜色可以照原画的大致色调（不用量）。
+4. 要图的地方放 Image 控件（背景、面板底框、按钮底、格子底、图标、装饰），名字带类型前缀（Bg_、Panel_、Btn_、Slot_、Icon_、Deco_），**先不挂图、不调 add_images，也不设颜色**（Brush 的 TintColor、ColorAndOpacity、Border 的 BrushColor 都不写：白模画布只按控件类型画虚线框和斜线，颜色留给生图）；它们在画布上只显示范围。在控件的说明或名字里能看出它对应部件图的哪一块，下一步生图要用。
+5. 搭完自己检查：screenshot 截全图看布局合不合适（有没有挤、空、歪、重叠、出界，层级和对齐清不清楚），不合适就改，再截图看，直到满意。不要拿截图去和原画逐像素对比。
+6. 满意了回复两三句说搭了哪些区域、哪些图片位，然后**停下**：用户要先看白模、可能要调整，确认后才开始生图。这一轮不要 add_images、不要出原画。
 `
 }
 
@@ -79,7 +105,7 @@ export function partsImagesSection(m: PartsManifest, tpl: { id: string; width: n
 ${sheets ? `部件图：\n${sheets}` : '这次没有部件图，照原画写 ref。'}
 1. parts_sheets 看部件图的块编号；get_tree 列出白模里所有的图片位（还没挂图的 Image 控件）。
 2. 一次 add_images 列出全部要出的图（一次最多 16 张，多了分几次）：**每个部件都重画**，不直接用部件图里的那块。每张写：
-   - part：{"sheet": 部件图 id, "blocks": [块编号]}（几块合成一件写几个；建议不对时写 "box" 部件图像素）。面板从部件图截下这一块当第一张参考图、原画当风格参考交给生图；
+   - part：{"sheet": 部件图 id, "blocks": [块编号]}（几块合成一件写几个；建议不对时写 "box" 部件图像素）。面板从部件图截下这一块，只把这一块交给生图照着重画（不再带整张原画）；
    - width、height：这张图在白模里的**精确显示尺寸**（就是图片位控件的尺寸，设计稿像素），生图按这个尺寸出；
    - prompt：英文写清楚是什么、形状、材质、颜色；transparent 保持默认 true（透明底）；能拉伸的框写 nineSlice；
    - widgets：挂到哪几个图片位控件（重复的格子只出一张，挂到全部）；列表里每行不同的物品图标是数据，同尺寸的写同一个 sheet 一起出。

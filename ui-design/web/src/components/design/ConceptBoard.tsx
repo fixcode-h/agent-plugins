@@ -40,14 +40,15 @@ export function ConceptBoard({
   onParts,
   activePart,
   onActivePart,
+  redoing,
 }: {
   concept: ConceptState
   /** 原画的图片地址 */
   url: (c: ConceptImage) => string
-  /** 全部原画上的标注（target 是 concept:<id>） */
+  /** 全部原画和部件图上的标注（target 是 concept:<id> 或 sheet:<部件图 id>） */
   marks: Annotation[]
-  /** 换掉某张原画上的标注 */
-  onMarks: (id: string, list: Annotation[]) => void
+  /** 换掉某张图上的标注（target 同上） */
+  onMarks: (target: string, list: Annotation[]) => void
   onSelect: (id: string) => void
   /** 确认作为模板；空字符串是取消确认 */
   onApprove: (id: string) => void
@@ -68,6 +69,8 @@ export function ConceptBoard({
   /** 正在大图位置看的部件图 id（空是看模板）：模板下面的缩略图和右侧部件图页一起用，所以状态在页面上 */
   activePart: string
   onActivePart: (id: string) => void
+  /** 正在按标注重出一张部件图 */
+  redoing?: boolean
 }) {
   const [tool, setTool] = useState<Tool>('select')
   const [kind, setKind] = useState<AnnotationKind>('change')
@@ -79,12 +82,14 @@ export function ConceptBoard({
   const file = useRef<HTMLInputElement>(null)
   const [scale, setScale] = useState(0)
   const cur = concept.images.find((i) => i.id === concept.selected) ?? concept.images.at(-1)
-  const size = { X: cur?.width || 1, Y: cur?.height || 1 }
-  const target = cur ? `concept:${cur.id}` : ''
   // 正在看的就是确认的模板：下面列它的部件图（只认这张模板拆出来的），点了在大图位置看那一张
   const isTemplate = !!cur && concept.approved === cur.id
   const tplParts = isTemplate && parts?.concept === cur.id ? parts : undefined
   const sheet = tplParts?.sheets.find((s) => s.id === activePart && s.file)
+  // 大图上看的是部件图时标注挂在部件图上（按标注重出那一张，用户 2026-12-03）；否则挂在原画上
+  const size = sheet ? { X: sheet.width || 1, Y: sheet.height || 1 } : { X: cur?.width || 1, Y: cur?.height || 1 }
+  const target = sheet ? `sheet:${sheet.id}` : cur ? `concept:${cur.id}` : ''
+  const widgetsOf = sheet ? sheet.id : (cur?.id ?? '')
   const mine = marks.filter((m) => m.target === target)
   // 一张原画只有一个蒙版：后续的涂抹和橡皮擦都并到这一条里，撤销就是去掉最后一笔
   const maskMark = mine.find((m) => m.shape === 'mask')
@@ -94,7 +99,7 @@ export function ConceptBoard({
     const strokes = maskMark.strokes.slice(0, -1)
     if (!strokes.some((s) => !s.erase)) {
       onMarks(
-        cur.id,
+        target,
         mine.filter((m) => m.id !== maskMark.id),
       )
       setActive('')
@@ -102,7 +107,7 @@ export function ConceptBoard({
     }
     const b = maskBox(strokes)
     onMarks(
-      cur.id,
+      target,
       mine.map((m) => (m.id === maskMark.id ? { ...m, strokes, points: [b.x, b.y, b.w, b.h] } : m)),
     )
   }
@@ -114,7 +119,7 @@ export function ConceptBoard({
     const ro = new ResizeObserver(fit)
     ro.observe(el)
     return () => ro.disconnect()
-  }, [size.X, cur?.id])
+  }, [size.X, cur?.id, sheet?.id])
   // 还在出的几张：在列表最后放占位
   const pending = progress ? Math.max(0, progress.want - progress.got) : 0
   const rounds = [...new Set(concept.images.map((i) => i.round))]
@@ -190,7 +195,10 @@ export function ConceptBoard({
       {cur && (
         <div className="ud:flex ud:shrink-0 ud:items-start ud:justify-center ud:px-3 ud:pb-2">
           <AnnotationToolbar
-            tools={['select', 'rect', 'arrow', 'pen', 'pin', 'mask']}
+            // 部件图上不用蒙版（局部重绘只对原画）
+            tools={
+              sheet ? ['select', 'rect', 'arrow', 'pen', 'pin'] : ['select', 'rect', 'arrow', 'pen', 'pin', 'mask']
+            }
             labels
             tool={tool}
             onTool={(x) => {
@@ -207,7 +215,7 @@ export function ConceptBoard({
             visible={shown}
             onToggleVisible={() => setShown((x) => !x)}
             onClear={() => {
-              onMarks(cur.id, [])
+              onMarks(target, [])
               setActive('')
             }}
             mask={{
@@ -224,33 +232,27 @@ export function ConceptBoard({
       {/* 图片按这块区域的实际大小缩放（container 查询单位）：以前按整个窗口高度减固定值算，
           动画面板、区块提示行一多图片下半截就被裁掉 */}
       <div className="ud:grid ud:min-h-0 ud:flex-1 ud:place-items-center ud:overflow-hidden ud:p-4 ud:[container-type:size]">
-        {sheet ? (
-          // 看部件图：透明底用棋盘格衬着，不能标注（标注只对原画）
+        {sheet || cur ? (
+          // 看部件图时透明底用棋盘格衬着；部件图和原画一样能标注
           <div
-            className="ud:relative ud:max-h-full ud:max-w-full ud:bg-canvas-checker ud:shadow-canvas"
-            data-sheet-view
+            className={cn('ud:relative ud:max-h-full ud:max-w-full', sheet && 'ud:bg-canvas-checker ud:shadow-canvas')}
+            data-sheet-view={sheet ? '' : undefined}
           >
             <img
-              src={fileUrl(sheet.file)}
-              alt={sheet.id}
-              draggable={false}
-              className="ud:block ud:max-h-[calc(100cqh-2rem)] ud:max-w-[calc(100cqw-2rem)] ud:object-contain"
-            />
-          </div>
-        ) : cur ? (
-          <div className="ud:relative ud:max-h-full ud:max-w-full">
-            <img
               ref={img}
-              src={url(cur)}
-              alt={cur.id}
+              src={sheet ? fileUrl(sheet.file) : url(cur!)}
+              alt={sheet ? sheet.id : cur!.id}
               draggable={false}
-              className="ud:block ud:max-h-[calc(100cqh-2rem)] ud:max-w-[calc(100cqw-2rem)] ud:object-contain ud:shadow-canvas"
+              className={cn(
+                'ud:block ud:max-h-[calc(100cqh-2rem)] ud:max-w-[calc(100cqw-2rem)] ud:object-contain',
+                !sheet && 'ud:shadow-canvas',
+              )}
             />
             {scale > 0 && (
               <AnnotationLayer
                 size={size}
                 scale={scale}
-                tool={tool}
+                tool={sheet && tool === 'mask' ? 'select' : tool}
                 kind={kind}
                 list={mine}
                 visible={shown}
@@ -270,11 +272,11 @@ export function ConceptBoard({
                           id: crypto.randomUUID(),
                           note: '',
                           target,
-                          widgets: [cur.id],
+                          widgets: [widgetsOf],
                           strokes,
                           points: [b.x, b.y, b.w, b.h],
                         }
-                    onMarks(cur.id, maskMark ? mine.map((m) => (m.id === maskMark.id ? mark : m)) : [...mine, mark])
+                    onMarks(target, maskMark ? mine.map((m) => (m.id === maskMark.id ? mark : m)) : [...mine, mark])
                     setActive(mark.id)
                     return
                   }
@@ -283,21 +285,21 @@ export function ConceptBoard({
                     id: crypto.randomUUID(),
                     note: '',
                     target,
-                    widgets: [cur.id],
+                    widgets: [widgetsOf],
                     strokes: [],
                   }
-                  onMarks(cur.id, [...mine, mark])
+                  onMarks(target, [...mine, mark])
                   setActive(mark.id)
                 }}
                 onChange={(a) =>
                   onMarks(
-                    cur.id,
+                    target,
                     mine.map((x) => (x.id === a.id ? a : x)),
                   )
                 }
                 onRemove={(id) => {
                   onMarks(
-                    cur.id,
+                    target,
                     mine.filter((x) => x.id !== id),
                   )
                   setActive('')
@@ -316,7 +318,7 @@ export function ConceptBoard({
       {isTemplate && (
         <PartsStrip
           parts={tplParts}
-          busy={!!busy}
+          busy={redoing ? 'redo' : !!busy}
           fileUrl={fileUrl}
           activeSheet={activePart}
           onActiveSheet={onActivePart}

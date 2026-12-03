@@ -64,7 +64,7 @@ import {
   type DesignJob,
   type DesignMeta,
   type ImageJobItem,
-  type ImageSource,
+  ImageSource,
 } from '../shared/design.ts'
 import type { Project } from '../shared/schema.ts'
 import { agentRun, cliSettings, defaultCli } from '../shared/settings.ts'
@@ -81,7 +81,7 @@ import {
   webGenerate,
   webParallel,
 } from './design-web-image.ts'
-import { directPlan, regionsText } from '../shared/concept/direct.ts'
+import { directPlan, editRegions, regionsText } from '../shared/concept/direct.ts'
 import { imageProviders } from './image-gen/providers.ts'
 import { localGenerate } from './comfy.ts'
 import { imageUse, type WorkflowUse } from '../shared/local-image.ts'
@@ -99,6 +99,7 @@ import {
   partCropPng,
   partsSession,
   partsStageOf,
+  redoSheet,
   writeManifest,
   type PartsDeps,
 } from './parts/flow.ts'
@@ -113,6 +114,7 @@ import { clipTranscript, saveTextUpload } from './uploads.ts'
 import { withAttachments } from '../shared/task.ts'
 import { buildDesignAnalysisPrompt } from '../shared/design-analysis.ts'
 import { imageSize } from './zip.ts'
+import { PartsManifest, type PartsPlan } from '../shared/parts/schema.ts'
 import { designPusher } from './design-push.ts'
 import { ImageProcessInput } from '../shared/image-tools/schema.ts'
 import { processDesignImage } from './image-tools/design-image.ts'
@@ -331,7 +333,43 @@ export function designsApi(deps: {
    * 白模轮开始前：这张模板还没有部件图就先出（零部件图若干张 + 背景图，同一个出图对话里一张张出），算好每块的框。
    * 出图进度和出原画一样显示在对话里；某一张失败不卡流程，那一类让设计 AI 从原画抠
    */
-  async function prepareSheets(d: Design, tpl: ConceptImage, source: ImageSource, job: Job) {
+  /** 出一张部件图：照设置里的生图方式出一张，带参考图（出部件图、按标注重出一张共用） */
+  function sheetGenerator(cur: Design, source: ImageSource, job: Job, progress: { text?: string }) {
+    return async (
+      prompt: string,
+      refs: string[],
+      signal: AbortSignal,
+      onConversation?: (id: string) => void,
+      onText?: (text: string) => void,
+    ) => {
+      let got: Buffer | undefined
+      const rest = isWebSource(source)
+        ? await webGenerate(
+            source,
+            {
+              prompt,
+              count: 1,
+              chroma: false,
+              concurrency: (await getSettings()).imageGen.concurrency,
+              references: refs,
+              owner: `ui-design:${cur.id}`,
+              onConversation,
+              onProgress: (text) => {
+                progress.text = text
+                onText?.(text)
+              },
+              onImage: (b) => (got ??= b),
+            },
+            signal,
+          )
+        : await cliGenerate(prompt, 1, job, (b) => (got ??= b), refs)
+      got ??= rest[0]
+      if (!got) throw new Error(t('没有取到图片'))
+      return got
+    }
+  }
+
+  async function prepareSheets(d: Design, tpl: ConceptImage, source: ImageSource, job: Job, plan: PartsPlan) {
     const cur = cache.get(d.id)!
     if (cur.parts?.concept === tpl.id) return
     const progress = { want: 0, got: 0, text: undefined as string | undefined }
@@ -340,11 +378,21 @@ export function designsApi(deps: {
     // 每一张部件图一行进度（和生成切图一样列在对话里）：零部件图几张由出图工具定，出到哪张加哪行，背景图最后
     const items: ImageJobItem[] = []
     job.images = refersImages(source) ? items : undefined
+    // 出好一张就放进作业的临时件表（推给页面）：页面切到「部件图」页、出一张显示一张（用户 2026-12-03：出部件图时还停在原画上）
+    const live = PartsManifest.parse({
+      concept: tpl.id,
+      art: { width: tpl.width || cur.designSize.X, height: tpl.height || cur.designSize.Y },
+      designSize: cur.designSize,
+      // 来源记成 live：页面据此知道这是还在出的临时件表（提示语说「在出部件图」，不说「在搭白模」）
+      source: { sheets: 'live', at: '' },
+    })
+    job.partsLive = live
     try {
       await ensureSheets(partsDeps, cur, tpl, {
         templateFile: conceptFile(cur, tpl.id)!,
         canRefer: refersImages(source),
-        conversational: isWebSource(source),
+        plan,
+        concurrency: await imageConcurrency(source),
         onItem: (id, name, patch) => {
           let it = items.find((x) => x.id === id)
           if (!it) {
@@ -356,32 +404,13 @@ export function designsApi(deps: {
           if (patch.text !== undefined) it.text = patch.text || undefined
           if (patch.status === 'done') it.got = 1
         },
-        generate: async (prompt, refs, signal, onConversation, onText) => {
-          let got: Buffer | undefined
-          const rest = isWebSource(source)
-            ? await webGenerate(
-                source,
-                {
-                  prompt,
-                  count: 1,
-                  chroma: false,
-                  concurrency: (await getSettings()).imageGen.concurrency,
-                  references: refs,
-                  owner: `ui-design:${cur.id}`,
-                  onConversation,
-                  onProgress: (text) => {
-                    progress.text = text
-                    onText?.(text)
-                  },
-                  onImage: (b) => (got ??= b),
-                },
-                signal,
-              )
-            : await cliGenerate(prompt, 1, job, (b) => (got ??= b), refs)
-          got ??= rest[0]
-          if (!got) throw new Error(t('没有取到图片'))
-          return got
+        onSheet: (s) => {
+          // 背景图排在零部件图后面，和出完后的件表顺序一致
+          live.sheets = [...live.sheets, { ...s, blocks: [] }].sort(
+            (a, b) => Number(a.category === 'background') - Number(b.category === 'background'),
+          )
         },
+        generate: sheetGenerator(cur, source, job, progress),
         progress,
         signal: job.abort.signal,
       })
@@ -400,6 +429,7 @@ export function designsApi(deps: {
       job.phase = 'design'
       job.concepts = undefined
       job.images = undefined
+      job.partsLive = undefined
     }
   }
   /**
@@ -517,7 +547,8 @@ export function designsApi(deps: {
     const sink = variantSink(d, img, source, item)
     sink.set({ status: 'generating', error: undefined })
     item.status = 'generating'
-    const ref = templateRef(d, source)
+    // 照部件图那一块画的不带整张原画：生图只看裁下来的那一块（用户 2026-12-03：不要再把整张原画发给生图）
+    const ref = img.part ? undefined : templateRef(d, source)
     // 九宫格图按透明处理：四周的圆角/花纹外面必须能抠掉，白底会被边距放大出来
     const transparent = img.transparent || !!img.nineSlice
     // 生图（GPT 网页版、提供方、图片 CLI）按设计里选的底色出：默认直接要透明 PNG，选了纯绿底才让它画绿底；
@@ -610,7 +641,14 @@ export function designsApi(deps: {
                 source,
                 {
                   prompt: withRevision(
-                    imagePrompt(img, cache.get(d.id)!.style, chroma, style, d.kind, !!ref || !!cropFile),
+                    imagePrompt(
+                      img,
+                      cache.get(d.id)!.style,
+                      chroma,
+                      style,
+                      d.kind,
+                      img.part && cropFile ? 'part' : !!ref || !!cropFile,
+                    ),
                     revision,
                   ),
                   count,
@@ -627,7 +665,14 @@ export function designsApi(deps: {
             : await cliGenerate(
                 // 底色按设计里选的（见上面的 chroma）；出来的图面板再抠一遍
                 withRevision(
-                  imagePrompt(img, cache.get(d.id)!.style, chroma, style, d.kind, !!ref || !!cropFile),
+                  imagePrompt(
+                    img,
+                    cache.get(d.id)!.style,
+                    chroma,
+                    style,
+                    d.kind,
+                    img.part && cropFile ? 'part' : !!ref || !!cropFile,
+                  ),
                   revision,
                 ),
                 count,
@@ -787,6 +832,12 @@ export function designsApi(deps: {
     return []
   }
 
+  /** 这个生图方式同时能出几张：设置里的并发数；只能一张张来的提供方、本机 ComfyUI（一块显卡排队画，一次交一张进度看得清）是 1 */
+  async function imageConcurrency(source: ImageSource) {
+    if ((isWebSource(source) && !webParallel(source)) || source.kind === 'local') return 1
+    return Math.max(1, (await getSettings()).imageGen.concurrency)
+  }
+
   async function generateImages(
     d: Design,
     ids: string[],
@@ -806,10 +857,7 @@ export function designsApi(deps: {
     job.images = items
     const style = await projectStyle(d)
     // 每张图单独一个会话（CLI 进程或浏览器里的新对话），同时跑的个数在设置里调；旧版扩展只能一张张来
-    const settings = await getSettings()
-    // 本机只有一块显卡，ComfyUI 也是排队一张张画：一次交一张，进度看得清楚
-    const width =
-      (isWebSource(source) && !webParallel(source)) || source.kind === 'local' ? 1 : settings.imageGen.concurrency
+    const width = await imageConcurrency(source)
     // 失败的图：图片 id → 原因；点了重试、重新生成成功的从这里去掉
     const failed = new Map<string, string>()
     await preparePartCrops(d, list, source, job)
@@ -824,6 +872,8 @@ export function designsApi(deps: {
       // 有模板、写了 ref 的从模板里抠，不进图集
       if (!sheet || source.kind === 'local' || Math.max(img.width, img.height) > SHEET_MAX_SIDE) return
       if (img.ref && conceptOf(d).approved && !job.refine?.has(img.id)) return
+      // 照部件图那一块画的一张张出：各自只带自己那一块，不拼图集
+      if (img.part) return
       const key = `${sheet}:${img.transparent}:${img.width}x${img.height}`
       groups.set(key, [...(groups.get(key) ?? []), k])
     })
@@ -1081,22 +1131,23 @@ export function designsApi(deps: {
       const extra = extrasText(d, input)
       return extra ? { text: input.text ? `${input.text}\n\n${extra}` : extra } : {}
     }
-    // 模板确认后：这张模板还没有部件图就先出（进度在运行区），出好再把这句话发出去（AI 照部件图搭白模）。
-    // 出部件图要好几分钟，不能放在 tools(run) 里等（面板只等几秒）
+    // 模板确认后还没有部件图：这一轮 AI 先列部件清单（parts_sheets plan），这一轮结束面板照清单并发出部件图，
+    // 出好再自动让 AI 搭白模（用户 2026-12-03）。生图方式带不了参考图的直接记一句、跳过部件图
     const tpl = conceptOf(d).approved ? conceptOf(d).images.find((i) => i.id === conceptOf(d).approved) : undefined
     if (input.mode !== 'analyze' && tpl && d.parts?.concept !== tpl.id) {
       if (input.source.kind === 'none') throw new Error(t('出部件图要先在对话框下面选生成图片的方式'))
-      turnInputs.set(d.id, input)
-      await deps.tasks!.note(taskId, {
-        text: t('先出这张模板的部件图，出好后接着把你这句话交给 AI 搭白模'),
-        error: false,
-      })
-      startJob(d, async (job) => {
-        await prepareSheets(d, tpl, input.source, job)
-        const r = await deps.tasks!.send(taskId, withAttachments(input.text || t('照部件图搭白模'), input.attachments))
-        if (!r.ok) throw new Error(t('部件图出好了，但你那句话没发出去：{error}。请重新发送', { error: r.info }))
-      })
-      return { handled: true }
+      if (!refersImages(input.source)) {
+        const cur = cache.get(d.id)!
+        await ensureSheets(partsDeps, cur, tpl, {
+          templateFile: conceptFile(cur, tpl.id)!,
+          canRefer: false,
+          concurrency: 1,
+          generate: async () => Buffer.alloc(0),
+          progress: { want: 0, got: 0 },
+          signal: new AbortController().signal,
+        })
+        await save(cur)
+      }
     }
     turnInputs.set(d.id, input)
     return {}
@@ -1197,9 +1248,10 @@ export function designsApi(deps: {
       )
     ).filter(Boolean)
     const partsSess =
-      mode === 'template' && partsStage && d.parts?.concept === approved?.id
+      mode === 'template' && partsStage && approved && (partsStage === 'plan' || d.parts?.concept === approved.id)
         ? partsSession(partsDeps, d, partsStage, {
-            templateFile: conceptFile(d, approved!.id)!,
+            tpl: approved,
+            templateFile: conceptFile(d, approved.id)!,
             dir: path.join(cwd, 'parts'),
             thresholds: settings.designRestore,
           })
@@ -1419,6 +1471,17 @@ export function designsApi(deps: {
         job.status = 'done'
         return
       }
+      // 列清单轮：照 AI 列的清单并发出部件图，出好自动让它搭白模（用户 2026-12-03）
+      if (o.partsSess?.stage === 'plan') {
+        const plan = o.partsSess.plan
+        if (!plan) {
+          await note(t('AI 这一轮没有列出部件清单，部件图还没出：让它「先列部件清单」再试一次'))
+          job.status = 'done'
+          return
+        }
+        await sheetsFromPlan(d, plan, input, job)
+        return
+      }
       // 原画、切图：不经 AI 的活，作为对话的作业接着做
       // 这一轮开始时已经确认了模板：AI 顺手出的原画不能把模板作废
       const hadTemplate = o.hadTemplate
@@ -1448,6 +1511,29 @@ export function designsApi(deps: {
     } catch (e) {
       await failJob(d, job, e)
     }
+  }
+
+  /** 照清单出部件图（这一轮的作业接着跑，进度在对话里按张列），出好让 AI 照部件图搭白模 */
+  async function sheetsFromPlan(d: Design, plan: PartsPlan, input: DesignTurnInput, job: Job) {
+    const cur = cache.get(d.id)!
+    const tpl = conceptOf(cur).images.find((i) => i.id === conceptOf(cur).approved)
+    if (!tpl) {
+      job.status = 'done'
+      return
+    }
+    watchBusy(d, job)
+    await prepareSheets(cur, tpl, input.source, job, plan)
+    if (job.abort.signal.aborted) return
+    job.status = 'done'
+    const taskId = cur.taskId
+    if (!taskId || !deps.tasks) return
+    // 发给 Agent 的话不翻译
+    const r = await deps.tasks.send(taskId, '部件图出好了，照部件图和原画搭白模。')
+    if (!r.ok)
+      systemNote(
+        d.id,
+        t('部件图出好了，但没能让 AI 接着搭白模：{error}。在对话里说「照部件图搭白模」就行', { error: r.info }),
+      )
   }
 
   /**
@@ -2246,6 +2332,55 @@ export function designsApi(deps: {
       else return bad(c, t('不认识的操作'))
       await save(d)
       if (d.parts) await writeManifest(partsDeps, d)
+      return c.json({ ...d, job: view(jobs.get(d.id)) })
+    })
+    // 按标注重出一张部件图：标注挂在这张部件图上（target sheet:<id>），照出它时的描述 + 标注的意见再画一次，成了换掉这一张
+    .post('/:id/parts/sheet', async (c) => {
+      const d = await get(c.req.param('id'))
+      if (!d) return bad(c, t('设计不存在'), 404)
+      if (jobs.get(d.id)?.status === 'running') return bad(c, t('正在处理上一个请求，等它完成或先停止'), 409)
+      const p = z.object({ sheet: z.string(), source: ImageSource }).safeParse(await c.req.json().catch(() => ({})))
+      if (!p.success) return bad(c, z.prettifyError(p.error))
+      const { sheet: sheetId, source } = p.data
+      const tplId = conceptOf(d).approved
+      const sheet = d.parts?.concept === tplId ? d.parts.sheets.find((s) => s.id === sheetId) : undefined
+      if (!sheet) return bad(c, t('没有这张部件图：{id}', { id: sheetId }), 404)
+      if (!refersImages(source)) return bad(c, t('现在的生图方式带不了参考图，重出不了部件图：换成图片模型或网页生图'))
+      const target = `sheet:${sheetId}`
+      const marks = d.annotations.filter((a) => a.target === target)
+      if (!marks.length) return bad(c, t('先在部件图上标出要改的地方'))
+      const fixes = regionsText(editRegions(marks, { width: sheet.width || 1, height: sheet.height || 1 }))
+      const templateFile = conceptFile(d, tplId)!
+      const name = sheet.category === 'background' ? t('背景图') : t('部件图 {id}', { id: sheetId })
+      startJob(d, async (job) => {
+        job.phase = 'parts'
+        const progress = { want: 1, got: 0, text: undefined as string | undefined }
+        job.concepts = progress
+        const item: ImageJobItem = { id: sheetId, name, status: 'generating', got: 0, want: 1 }
+        job.images = [item]
+        try {
+          const cur = cache.get(d.id)!
+          await redoSheet(partsDeps, cur, sheetId, {
+            templateFile,
+            fixes,
+            generate: sheetGenerator(cur, source, job, progress),
+            signal: job.abort.signal,
+          })
+          item.status = 'done'
+          item.got = 1
+          progress.got = 1
+          // 意见用掉了：去掉这张上的标注
+          cur.annotations = cur.annotations.filter((a) => a.target !== target)
+          await save(cur)
+        } catch (e) {
+          item.status = 'failed'
+          throw e
+        } finally {
+          job.phase = 'design'
+          job.concepts = undefined
+          job.images = undefined
+        }
+      })
       return c.json({ ...d, job: view(jobs.get(d.id)) })
     })
     // 上传自己的原画（例如美术画好的效果图），和 AI 出的一样可以挑、标注、确认作为模板

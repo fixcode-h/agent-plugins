@@ -3,7 +3,7 @@ import path from 'node:path'
 import type { Img } from '../image.ts'
 import { encodePng } from '../image.ts'
 import { drawBlocks } from '../../shared/parts/blocks.ts'
-import type { PartsManifest } from '../../shared/parts/schema.ts'
+import { MAX_PART_SHEETS, MAX_PARTS_PER_SHEET, PartsPlan, type PartsManifest } from '../../shared/parts/schema.ts'
 import type { RestoreThresholds } from '../../shared/restore/thresholds.ts'
 
 /**
@@ -13,7 +13,9 @@ import type { RestoreThresholds } from '../../shared/restore/thresholds.ts'
  */
 
 export interface PartsSession {
-  stage: 'white' | 'images' | 'built'
+  stage: 'plan' | 'white' | 'images' | 'built'
+  /** 列清单轮 AI 交上来的部件清单：这一轮结束面板照它并发出部件图 */
+  plan?: PartsPlan
   /** 这一轮的件表（改在这份上，这一轮结束后存进设计） */
   manifest: PartsManifest
   /** 模板原画的本机路径 */
@@ -36,9 +38,18 @@ export const PARTS_TOOLS = [
   {
     name: 'parts_sheets',
     description:
-      '列出这张模板的部件图：零部件图（透明底、不带字，一块一个部件，同一控件各态一行，从左到右常态、悬停、按下、禁用 / 选中）和背景图。' +
+      '列部件清单（模板确认后还没有部件图的那一轮）：plan 写 {sheets:[{title, parts:[{name, look}]}], background}，面板照它同时出几张零部件图和背景图，出好后自动让你搭白模。' +
+      '之后不带参数调：列出这张模板的部件图：零部件图（透明底、不带字，一块一个部件，同一控件各态一行，从左到右常态、悬停、按下、禁用 / 选中）和背景图。' +
       '每张零部件图给一张画好块编号的预览图（文件，用读图的能力看）和块的列表（编号 n 和部件图像素坐标）。搭白模时用它认清有哪些部件；生图时 add_images 的 part 写 {sheet, blocks}。',
-    inputSchema: { type: 'object', properties: {} },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        plan: {
+          type: 'object',
+          description: `只在列清单那一轮写：sheets 是几张零部件图（最多 ${MAX_PART_SHEETS} 张，每张 parts 最多 ${MAX_PARTS_PER_SHEET} 件，name 中文短名、look 英文描述形状材质颜色和状态），background 是背景图的英文描述`,
+        },
+      },
+    },
   },
 ] as const
 
@@ -93,9 +104,39 @@ async function sheetsTool(p: PartsSession): Promise<Result> {
   }
 }
 
-/** 部件图工具的入口：design-mcp.ts 在有部件图的这几轮转过来 */
-export async function callPartsTool(p: PartsSession, name: string): Promise<Result> {
+function planTool(p: PartsSession, raw: unknown): Result {
+  if (p.stage !== 'plan')
+    return err('部件图已经出好了，不用再列清单：不带参数调 parts_sheets 看部件图。要整套重出，让用户点「重出部件图」。')
+  const r = PartsPlan.safeParse(typeof raw === 'string' ? safeJson(raw) : raw)
+  if (!r.success)
+    return err(
+      `清单格式不对：${r.error.issues.map((i) => `${i.path.join('.') || 'plan'}：${i.message}`).join('；')}。` +
+        `sheets 最多 ${MAX_PART_SHEETS} 张、每张 parts 1–${MAX_PARTS_PER_SHEET} 件，每件 {name, look}，plan 原样传 JSON 对象。`,
+    )
+  p.plan = r.data
+  p.changed = true
+  const n = r.data.sheets.reduce((k, s) => k + s.parts.length, 0)
+  return {
+    text: `清单记下了：${r.data.sheets.length} 张零部件图、${n} 件，加一张背景图。这一轮结束后面板同时出这些图，出好后会自动让你照部件图搭白模。现在回复一句列了什么，然后结束这一轮，不要搭控件、不要 add_images。`,
+  }
+}
+
+const safeJson = (s: string) => {
   try {
+    return JSON.parse(s)
+  } catch {
+    return s
+  }
+}
+
+/** 部件图工具的入口：design-mcp.ts 在有部件图的这几轮转过来 */
+export async function callPartsTool(
+  p: PartsSession,
+  name: string,
+  args: Record<string, unknown> = {},
+): Promise<Result> {
+  try {
+    if (name === 'parts_sheets' && (p.stage === 'plan' || args.plan !== undefined)) return planTool(p, args.plan)
     if (name === 'parts_sheets') return await sheetsTool(p)
     return err(RETIRED_PARTS_TOOLS[name] ?? `没有这个工具：${name}`)
   } catch (e) {

@@ -20,15 +20,19 @@ export function sheetLabel(s: PartsSheet, list: PartsSheet[]) {
 }
 
 /** 状态说明：模板下面和右侧部件图页共用 */
-export function partsHint(parts: PartsManifest | undefined, busy: boolean) {
+/** busy 是 'redo'：正在按标注重出一张部件图 */
+export function partsHint(parts: PartsManifest | undefined, busy: boolean | 'redo') {
+  if (busy === 'redo') return t('正在按标注重出这张部件图，出好后换掉它')
   const status = parts?.status
   if (busy)
     return !parts
-      ? t('生图在出部件图（零部件图 + 背景图），出好后 AI 照它搭白模')
-      : status === 'confirmed'
-        ? t('正在生图：每个图片位照部件图那一块重画')
-        : t('AI 在照部件图搭白模，搭完会停下来等你看')
-  if (!parts) return t('确认模板后先出部件图：生图把原画拆成零部件图（透明底、不带字）和一张背景图')
+      ? t('AI 在看原画列部件清单，列好后生图同时出几张零部件图和背景图')
+      : parts.source.sheets === 'live'
+        ? t('生图在同时出部件图（零部件图 + 背景图），出好后 AI 照它搭白模')
+        : status === 'confirmed'
+          ? t('正在生图：每个图片位照部件图那一块重画')
+          : t('AI 在照部件图搭白模，搭完会停下来等你看')
+  if (!parts) return t('确认模板后 AI 先列部件清单，生图再照清单同时出几张零部件图（透明底、不带字）和一张背景图')
   if (status === 'review') return t('白模搭好了：在画布上看看、直接改或在对话里说，没问题点「白模好了，开始生图」')
   if (status === 'confirmed') return t('白模已确认，下一轮生图')
   if (status === 'built') return t('生图出完了，之后在对话里接着改')
@@ -56,7 +60,7 @@ export function PartsStrip({
 }: {
   parts?: PartsManifest
   /** 在出部件图、AI 在搭白模或生图 */
-  busy: boolean
+  busy: boolean | 'redo'
   fileUrl: (file: string) => string
   /** 正在大图位置看的部件图（空是看模板） */
   activeSheet: string

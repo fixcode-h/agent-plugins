@@ -118,6 +118,7 @@ import { ConceptInspector } from '@/components/design/stages/ConceptInspector'
 import { stageView } from '@/components/design/stages/registry'
 import { ConceptBoard } from '@/components/design/ConceptBoard'
 import { ConfirmWhiteButton, type PartsAction } from '@/components/design/PartsStrip'
+import { WireLegend } from '@/components/design/wire-style'
 import type { CompareMode } from '@/components/design/CompareOverlay'
 import { CanvasCapture } from '@/components/design/CanvasCapture'
 import { ComfyWebDialog } from '@/components/comfy/ComfyWeb'
@@ -376,17 +377,30 @@ function Designer({ id }: { id: string }) {
   // 这一阶段要哪些区域（阶段视图注册表）：原画阶段只有原画和右侧原画面板，没有动画、控件树
   const stage = stageView(view === 'concept' && !(conceptCount > 0 || conceptsRunning) ? 'ui' : view)
   const curConcept = concept.images.find((i) => i.id === concept.selected) ?? concept.images.at(-1)
-  const conceptMarksOf = (cid: string) => (doc?.annotations ?? []).filter((a) => a.target === `concept:${cid}`)
-  const setConceptMarks = (cid: string, list: Annotation[]) =>
+  // 原画（concept:<id>）和部件图（sheet:<id>）上的标注
+  const marksOf = (target: string) => (doc?.annotations ?? []).filter((a) => a.target === target)
+  const setMarks = (target: string, list: Annotation[]) =>
     ed.change(
-      (d) => ({ ...d, annotations: [...d.annotations.filter((a) => a.target !== `concept:${cid}`), ...list] }),
-      `ann:concept:${cid}`,
+      (d) => ({ ...d, annotations: [...d.annotations.filter((a) => a.target !== target), ...list] }),
+      `ann:${target}`,
     )
   const sidePane = stage.inspector === 'concept' ? conceptPane : treePane
   const sheetsReady = !!concept.approved && parts?.concept === concept.approved
   useEffect(() => {
     if (concept.approved) setView(sheetsReady ? 'ui' : 'concept')
   }, [concept.approved, sheetsReady])
+  // 正在出部件图：出好的几张先显示（作业里的临时件表），大图换成刚出的那张，右边切到「部件图」页（用户 2026-12-03：出部件图时还停在原画上）
+  const liveSheets = server?.job?.status === 'running' ? server.job.partsLive : undefined
+  // 出部件图的作业但没有临时件表：是在按标注重出一张
+  const redoingSheet = server?.job?.status === 'running' && server.job.phase === 'parts' && !liveSheets
+  const shownParts =
+    parts?.concept === concept.approved ? parts : liveSheets?.concept === concept.approved ? liveSheets : parts
+  const liveLast = liveSheets?.sheets.filter((x) => x.file).at(-1)?.id
+  useEffect(() => {
+    if (!liveLast) return
+    setView('concept')
+    setActivePart(liveLast)
+  }, [liveLast])
   // 照原画还原：没交付前打开就是还原工作区，看的是还没确认的第一步；那一步变了（确认了上一步）就跟过去
   const restore = server?.restore
   const nextRestore = activeStep(restore)
@@ -886,7 +900,8 @@ function Designer({ id }: { id: string }) {
     // 图上的标记：这条消息就是这些图的修改意见，按它重新生成，不用让 AI 改设计。
     // 这一轮正在跑时生成不了，标记随消息一起交给这一轮
     const imgMarks = doc.annotations.filter((a) => a.target.startsWith('img:'))
-    const annotations = running ? doc.annotations : doc.annotations.filter((a) => !a.target.startsWith('img:'))
+    const chatMarks = doc.annotations.filter((a) => !a.target.startsWith('sheet:'))
+    const annotations = running ? chatMarks : chatMarks.filter((a) => !a.target.startsWith('img:'))
     if (imgMarks.length && !running) {
       if (source.kind === 'none') throw new Error(t('先在对话框下面选生成图片的方式'))
       for (const imgId of new Set(imgMarks.map((a) => a.target.slice(4)))) {
@@ -931,6 +946,8 @@ function Designer({ id }: { id: string }) {
   // 流程条用：模板的件表到哪一步、控件树里有没有东西
   const tplPartsStatus = approvedConcept && parts?.concept === approvedConcept.id ? parts.status : undefined
   const hasTree = !!(doc.root.Children?.length || doc.components.length)
+  // 白模这一步（照部件图搭、等确认）：画布只画结构，不画颜色
+  const wireStage = tplPartsStatus === 'sheets' || tplPartsStatus === 'review'
   // 画布上「对照」用的原画：确认的模板，或者还原模式里上传的原画
   const compareUrl = approvedConcept
     ? conceptUrl(approvedConcept)
@@ -952,7 +969,7 @@ function Designer({ id }: { id: string }) {
     // 对话栏收起时没人接这个请求：先打开，不然要等用户自己打开对话栏才发出去
     setChatOpen(true)
     // 五步流程：先出部件图，出好后 AI 照它搭白模，搭完停下等用户（服务端按件表的状态决定这一轮做什么）
-    setRequest({ id: crypto.randomUUID(), text: t('照确认的模板出部件图、搭白模') })
+    setRequest({ id: crypto.randomUUID(), text: t('照确认的模板列部件清单、出部件图') })
   }
   /** 部件图 / 白模的按钮：确认白模就回到画布让 AI 生图；重出部件图发一轮新的对话（发之前先重出） */
   const partsAction = async (action: PartsAction) => {
@@ -972,6 +989,18 @@ function Designer({ id }: { id: string }) {
             ? t('照部件图重新搭白模')
             : t('重出部件图，再照它改白模'),
     })
+  }
+
+  // 按部件图上的标注重出这一张：先把标注存好（服务端从设计里读），再交给生图
+  const redoSheet = async (sheet: string) => {
+    if (!sheet) return
+    try {
+      await ed.saveNow()
+      ed.absorb(await api.designRedoSheet(id, sheet, source))
+    } catch (e) {
+      return toast.error((e as Error).message)
+    }
+    setChatOpen(true)
   }
 
   const exportFile = async (format: 'zip' | 'json' | 'react') => {
@@ -1063,7 +1092,8 @@ function Designer({ id }: { id: string }) {
                 toast.error((e as Error).message)
               }
             }}
-            annotations={doc.annotations}
+            // 部件图上的标注只给「按标注重出这张」用，不随对话发
+            annotations={doc.annotations.filter((a) => !a.target.startsWith('sheet:'))}
             onRemoveAnnotation={(aid) =>
               ed.change((d) => ({ ...d, annotations: d.annotations.filter((a) => a.id !== aid) }), `ann:rm:${aid}`)
             }
@@ -1304,6 +1334,9 @@ function Designer({ id }: { id: string }) {
             // 12px 是切换按钮离左边的距离（left-3），再留 8px 空隙
             style={{ '--board-switch-w': switchW ? `${switchW + 20}px` : '0px' } as React.CSSProperties}
           >
+            {wireStage && board === 'canvas' && view === 'ui' && (
+              <WireLegend className="ud:pointer-events-none ud:absolute ud:bottom-14 ud:left-3 ud:z-20 ud:max-w-[60%]" />
+            )}
             {/* AI 正在改树时画布只读（结构修改会被挡下）：在画布上说清楚，不让人以为拖不动是坏了 */}
             {ed.aiEditing && (
               <div
@@ -1356,6 +1389,7 @@ function Designer({ id }: { id: string }) {
               }
               images={renderImages}
               data={(shownDoc ?? doc).data ?? emptyData()}
+              wire={wireStage}
               overlay={overlay && compareUrl && !target ? compareUrl : undefined}
               overlayMode={overlay || undefined}
               components={shownDoc?.components ?? doc.components}
@@ -1391,8 +1425,8 @@ function Designer({ id }: { id: string }) {
               <ConceptBoard
                 concept={concept}
                 url={conceptUrl}
-                marks={doc.annotations.filter((a) => a.target.startsWith('concept:'))}
-                onMarks={setConceptMarks}
+                marks={doc.annotations.filter((a) => a.target.startsWith('concept:') || a.target.startsWith('sheet:'))}
+                onMarks={setMarks}
                 onSelect={(cid) => void conceptAction('select', cid)}
                 onMore={
                   curConcept
@@ -1416,7 +1450,8 @@ function Designer({ id }: { id: string }) {
                 }}
                 progress={conceptsRunning ? server.job?.concepts : undefined}
                 busy={ed.running}
-                parts={parts}
+                redoing={redoingSheet}
+                parts={shownParts}
                 fileUrl={(file) => designFileUrl(id, file)}
                 onParts={(a) => void partsAction(a)}
               />
@@ -1672,8 +1707,8 @@ function Designer({ id }: { id: string }) {
             onTextLang={(v) => ed.change((d) => ({ ...d, textLang: v }), 'textLang')}
             imageBg={doc?.imageBg ?? 'alpha'}
             onImageBg={(v) => ed.change((d) => ({ ...d, imageBg: v }), 'imageBg')}
-            marks={curConcept ? conceptMarksOf(curConcept.id) : []}
-            onMarks={(list) => curConcept && setConceptMarks(curConcept.id, list)}
+            marks={curConcept ? marksOf(`concept:${curConcept.id}`) : []}
+            onMarks={(list) => curConcept && setMarks(`concept:${curConcept.id}`, list)}
             onSendMarks={() => {
               // 对话栏收起时 DesignChat 没挂载，request 没人消费：先打开对话栏再发，
               // 不然点了看着像没反应（标注不消失、不出新原画）
@@ -1682,12 +1717,18 @@ function Designer({ id }: { id: string }) {
             }}
             busy={ed.running}
             parts={
-              curConcept && concept.approved === curConcept.id && parts?.concept === curConcept.id ? parts : undefined
+              curConcept && concept.approved === curConcept.id && shownParts?.concept === curConcept.id
+                ? shownParts
+                : undefined
             }
             fileUrl={(file) => designFileUrl(id, file)}
             activePart={activePart}
             onActivePart={setActivePart}
             onParts={(a) => void partsAction(a)}
+            sheetMarks={activePart ? marksOf(`sheet:${activePart}`) : []}
+            onSheetMarks={(list) => activePart && setMarks(`sheet:${activePart}`, list)}
+            onRedoSheet={() => void redoSheet(activePart)}
+            redoing={redoingSheet}
           />
         ) : (
           <>

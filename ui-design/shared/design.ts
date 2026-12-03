@@ -22,8 +22,8 @@ import { DesignAnalysis } from './design-analysis.ts'
 import { DesignData, checkData, dataBrief, normalizeData } from './design-data.ts'
 import { RestoreState } from './restore/schema.ts'
 import { PartsManifest } from './parts/schema.ts'
-import { partsImagesSection, partsWhiteSection } from './parts/prompt.ts'
-import { PartRef } from './parts/schema.ts'
+import { partsImagesSection, partsPlanSection, partsWhiteSection } from './parts/prompt.ts'
+import { MAX_PART_SHEETS, MAX_PARTS_PER_SHEET, PartRef } from './parts/schema.ts'
 import {
   DESIGN_KINDS,
   PROMPT_CATEGORIES,
@@ -709,6 +709,8 @@ export interface DesignJob {
   run?: { cli: string; model: string; effort: string }
   /** 生成图片的进度 */
   images?: ImageJobItem[]
+  /** 正在出部件图时已经出好的几张（还没切块）：页面边出边显示，出完以设计上的 parts 为准 */
+  partsLive?: PartsManifest
   outChars: number
   /** AI 用工具改的过程中，改到现在的样子；页面在 AI 改的过程中显示它，applied 是已经应用了几步 */
   preview?: {
@@ -1036,7 +1038,7 @@ export interface ConceptContext {
   /** 用户在输入框选的这一轮出几张 */
   count?: number
   /** 五步流程：white 照部件图搭白模（搭好停下）；images 用户确认了白模，这一轮生图；built 生图出完了 */
-  parts?: { stage: 'white' | 'images' | 'built'; manifest: PartsManifest }
+  parts?: { stage: 'plan' | 'white' | 'images' | 'built'; manifest: PartsManifest }
 }
 
 function conceptSection(c: ConceptContext, d: Design) {
@@ -1045,6 +1047,7 @@ function conceptSection(c: ConceptContext, d: Design) {
     `- ${i.id}（第 ${i.round} 轮，${i.width}×${i.height}${i.base ? `，在 ${i.base} 上改的` : ''}）：${i.prompt.slice(0, 400)}${i.negative ? `\n  negative：${i.negative.slice(0, 200)}` : ''}`
   if (c.mode === 'template') {
     const tpl = c.state.images.find((i) => i.id === c.state.approved)!
+    if (c.parts?.stage === 'plan') return partsPlanSection(tpl, size, MAX_PARTS_PER_SHEET, MAX_PART_SHEETS)
     if (c.parts?.stage === 'white') return partsWhiteSection(c.parts.manifest, tpl, size)
     if (c.parts?.stage === 'images') return partsImagesSection(c.parts.manifest, tpl, size)
     return `## 已确认的效果图模板
@@ -1325,8 +1328,8 @@ export function imagePrompt(
   projectStyle = '',
   /** 网页 UI 的图（插图、头像、图标）和游戏 UI 的描述不一样 */
   kind: DesignKind = 'game',
-  /** 生成时一起交给图片模型的参考图（确认的原画模板） */
-  reference = false,
+  /** 生成时一起交给图片模型的参考图：true 是确认的原画模板，part 是只带部件图里裁下的那一块 */
+  reference: boolean | 'part' = false,
 ) {
   const ratio = aspect(img.width, img.height)
   const parts = [
@@ -1334,7 +1337,7 @@ export function imagePrompt(
     kind === 'web' ? WEB_QUALITY : GAME_QUALITY,
     projectStyle.trim(),
     style ? `${projectStyle.trim() ? 'Additional style for this screen' : 'Art style'}: ${style.trim()}` : '',
-    reference ? REFERENCE_NOTE : '',
+    reference === 'part' ? PART_NOTE : reference ? REFERENCE_NOTE : '',
     kind === 'web'
       ? `Aspect ratio ${ratio} (about ${img.width}x${img.height} px). The image fills the whole canvas, no text, no watermark, no browser window or device mockup around it.`
       : `Aspect ratio ${ratio} (about ${img.width}x${img.height} px). One single isolated UI element, centered, filling the canvas, no text, no watermark, no mockup or screen around it.`,
@@ -1359,6 +1362,8 @@ const GAME_QUALITY =
   'Production-ready game UI asset, as delivered by a senior game UI artist for direct use in the engine: crisp clean edges, precise readable silhouette, consistent soft top-left lighting, rich but controlled detail that stays readable at the target size, high resolution, sharp focus, clean flat-on front view.'
 const WEB_QUALITY =
   'Production-ready image for a shipped website: professional, polished, high resolution, sharp focus, clean composition with breathing room, consistent lighting and color grading.'
+const PART_NOTE =
+  'The attached image is exactly this UI part, cut from the approved parts sheet: redraw it as a clean production-ready asset with the same shape, design, ornaments, materials, colors and style, filling the requested size. Do not change the design and do not add anything that is not in the attached part.'
 const REFERENCE_NOTE =
   'The attached image is the approved concept art of the whole screen: match its art style, materials, colors, lighting and level of detail exactly, but draw only the single element described here, cleanly isolated (not cropped from the screenshot).'
 

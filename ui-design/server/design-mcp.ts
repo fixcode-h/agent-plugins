@@ -317,7 +317,7 @@ const BASE_TOOLS = [
       'widgets 写要用这张图的控件名数组（子控件里的写 "子控件名/控件名"，控件要是 Image、Border 或 Button），面板马上把画刷挂好（九宫格的按 Box），图一出来画布上就是它；先搭好控件再列图，每张图都写 widgets，不用再另外 update_widgets 设 "img:<id>"。只给预览数据用的图标（数据行里写 "img:<id>"）不写 widgets。' +
       'prompt 是英文的正向描述（画什么、形状、材质、颜色、细节），negative 是反向提示词（不能出现的东西）。' +
       `尺寸统一的同类小图标（边长不超过 ${SHEET_MAX_SIDE}，例如 96×96 的背包物品、技能、货币图标）写成一组：同一个 sheet（例如 "items"），面板让图片模型在一张干净的底色上把它们等间距排成格子，再自动切开，快很多；大图（底框、按钮、面板、插图）和尺寸不一样的不要写 sheet，一张张生成。一次最多 ${MAX_TOOL_IMAGES} 张。` +
-      '有部件图时（模板确认以后的生图）每张写 part：{"sheet": 部件图 id, "blocks": [块编号]}（或 "box" 部件图像素；背景图只写 sheet），面板从部件图截下那一块当第一张参考图、原画当风格参考交给生图重画，width、height 写图片位控件的精确尺寸；写了 part 就不写 ref。' +
+      '有部件图时（模板确认以后的生图）每张写 part：{"sheet": 部件图 id, "blocks": [块编号]}（或 "box" 部件图像素；背景图只写 sheet），面板从部件图截下那一块，只把这一块交给生图重画（不带整张原画），width、height 写图片位控件的精确尺寸；写了 part 就不写 ref。' +
       'images 原样传 JSON 数组，不要写成字符串。需要 1080p 以上的背景时直接写 2048×1152，提交前自检 width、height 都 ≤ 2048。背景图重出失败时只重试一次：prompt 去掉「高分辨率」这类容易让模型崩掉的词，尺寸降到 1920×1080，再失败就停手等用户决定；其他图重试时按原宽高比缩小，不要统一改成 16:9。',
     inputSchema: obj({ images: { type: 'array', items: { type: 'object' } } }, ['images']),
   },
@@ -863,6 +863,11 @@ async function callToolInner(s: Session, raw: string, args: any) {
       true,
     )
   // 白模轮：用户确认白模之前不出图（白模可能要调整，图片花钱）
+  if (s.parts?.stage === 'plan' && (MUTATING.has(name) || name === 'generate_concepts'))
+    return text(
+      '现在是列部件清单这一轮：只看原画、调 parts_sheets 写 plan，不搭控件、不出图。清单交上去后面板出部件图，出好会自动让你搭白模。',
+      true,
+    )
   if (s.parts?.stage === 'white' && (name === 'add_images' || name === 'generate_concepts'))
     return text(
       '现在是白模这一轮：搭正式布局（控件、文字样式和颜色），图片位先不挂图、不出图、不出原画。搭完截一次全图、回复两三句就停下，等用户确认白模后下一轮再生图。',
@@ -870,7 +875,7 @@ async function callToolInner(s: Session, raw: string, args: any) {
     )
   if (PARTS_TOOL_NAMES.has(name) || RETIRED_PARTS_TOOLS[name]) {
     if (!s.parts) return text(RETIRED_PARTS_TOOLS[name] ?? '现在没有部件图：确认模板以后面板才出部件图', true)
-    const r = await callPartsTool(s.parts, name)
+    const r = await callPartsTool(s.parts, name, a)
     return text(r.text, !!r.isError)
   }
   if (s.conceptOnly && MUTATING.has(name))

@@ -18,6 +18,7 @@ import { WebNode } from './web-render'
 import type { Device } from '@shared/web'
 import { animKey } from '@shared/anim'
 import { dataRows, scopeFor, withRow, type DataRow, type DesignData } from '@shared/design-data'
+import { wireStyle } from './wire-style'
 
 /**
  * 用 HTML 近似 UMG 的布局，在设计器里预览。视觉都来自图片（画刷），HTML 只负责摆位置：
@@ -48,6 +49,8 @@ export interface RenderCtx {
   data?: DesignData
   /** 当前条目用的是哪一行数据：列表渲染条目时传进来 */
   row?: DataRow
+  /** 白模：不画画刷和颜色，控件按类型画虚线框和斜线，文本照真实的画（见 wire-style.tsx）；值是画布缩放，线按屏幕像素画 */
+  wire?: number
 }
 
 const H_JUSTIFY: Record<string, string> = {
@@ -98,7 +101,7 @@ export function BrushLayer({
   /** 层自己的位置大小，不写就是铺满控件 */
   style?: CSSProperties
 }) {
-  if (!b || b.DrawAs === 'NoDrawType') return null
+  if (!b || b.DrawAs === 'NoDrawType' || ctx.wire) return null
   const color = mulColor(b.TintColor ?? '#FFFFFFFF', tint)
   const id =
     typeof b.ResourceObject === 'string' && b.ResourceObject.startsWith('img:') ? b.ResourceObject.slice(4) : ''
@@ -466,7 +469,7 @@ function UmgBody({
       data-wid={id}
       data-type={w.Type}
       data-an={animKey(ctx.tree ?? '', w.Name)}
-      style={{ ...base, ...style }}
+      style={{ ...base, ...style, ...(ctx.wire ? wireStyle(w.Type, ctx.wire, w.Name) : undefined) }}
       {...extra}
     >
       {children}

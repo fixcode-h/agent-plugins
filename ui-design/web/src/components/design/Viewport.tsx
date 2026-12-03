@@ -90,6 +90,7 @@ export function Viewport({
   actions,
   onRename,
   data,
+  wire,
 }: {
   /** 控件右键菜单的动作：和控件树共用一套 */
   actions: WidgetMenuActions
@@ -134,6 +135,8 @@ export function Viewport({
   animCommand?: AnimCommand | null
   /** 画板的运行时假数据：列表按它渲染条目、控件按它显示状态 */
   data?: DesignData
+  /** 白模这一步：控件只画虚线框和斜线（运行模式照常画） */
+  wire?: boolean
 }) {
   const wrap = useRef<HTMLDivElement>(null)
   const stage = useRef<HTMLDivElement>(null)
@@ -654,6 +657,7 @@ export function Viewport({
     device,
     tree: target,
     data,
+    wire: wire && !play ? scale : undefined,
   }
 
   // 动画：运行模式里按触发方式自动播放（打开时、悬停、点击、滚动到可见）；平时只在动画面板拖播放头、点播放时动
