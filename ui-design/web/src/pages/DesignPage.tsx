@@ -207,6 +207,8 @@ function Designer({ id }: { id: string }) {
   /** 图上的修改标记和效果图的标注放在一起（target 是 img:<图片 id>），在右边对话框上面列出来，发送时一起发 */
   const imgTarget = (imgId: string) => `img:${imgId}`
   const [chatOpen, setChatOpen] = useState(true)
+  // 对话栏标题行里留给对话状态和操作按钮的位置（面板 TaskView 的 toolbarSlot）
+  const [chatSlot, setChatSlot] = useState<HTMLSpanElement | null>(null)
   const [deleting, setDeleting] = useState(false)
   // 生成图片的方式和每张几版：每个设计各自记住，在这个设计里改不影响别的设计
   const [source, setSource] = useScopedSetting<ImageSource>(SOURCE_KEY, id, (v) => parseSource(v ?? 'cli'), sourceKey)
@@ -1006,7 +1008,7 @@ function Designer({ id }: { id: string }) {
         onChange={(e) => ed.change((d) => ({ ...d, title: e.target.value }), 'title')}
         className="ud:h-8 ud:min-w-0 ud:flex-1 ud:rounded-md ud:bg-transparent ud:px-1.5 ud:text-body ud:font-semibold ud:outline-none ud:hover:bg-sel/60 ud:focus:bg-field ud:focus:ring-1 ud:focus:ring-focus"
       />
-      <SaveIndicator status={ed.save.status} error={ed.save.error} />
+      <SaveIndicator status={ed.save.status} error={ed.save.error} compact />
     </>
   )
 
@@ -1023,7 +1025,8 @@ function Designer({ id }: { id: string }) {
           <ResizeHandle pane={chatPane} side="right" label={t('拖动调整 AI 对话的宽度')} />
           <div className="ud:flex ud:h-[46px] ud:shrink-0 ud:items-center ud:gap-1.5 ud:border-b ud:pr-2 ud:pl-2">
             {titleField}
-            <span className="ud:shrink-0 ud:text-caption ud:text-subtle">{t('AI 对话')}</span>
+            {/* 对话的状态和操作（活动、三个点）挂在这一行，不再单独占一行（用户 2026-12-03） */}
+            <span ref={setChatSlot} className="ud:flex ud:shrink-0 ud:items-center ud:gap-0.5" />
             {/* 收起按钮放在对话栏自己的标题行：画板标题行夹在两栏中间，位置要留给阶段条和导出 */}
             <Button
               size="icon-sm"
@@ -1072,6 +1075,7 @@ function Designer({ id }: { id: string }) {
             conceptCount={conceptN}
             onConceptCount={setConceptN}
             questions={server.questions}
+            toolbarSlot={chatSlot}
           />
         </aside>
       )}

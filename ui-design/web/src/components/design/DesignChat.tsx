@@ -235,7 +235,9 @@ export function SourceSelect({
               : onChange(parseSource(e.target.value))
         }
         options={options}
-        className="ud:h-7 ud:w-auto ud:max-w-[200px] ud:min-w-16 ud:justify-start ud:rounded-md ud:border-transparent ud:bg-transparent ud:px-2 ud:text-footnote ud:text-muted ud:hover:bg-sel"
+        // 窄栏里限宽、超出省略（「GPT 生图（ChatGPT 网页）」太长），悬停看全名
+        title={options.find((o) => o.value === key)?.label}
+        className="ud:h-7 ud:w-auto ud:max-w-32 ud:min-w-16 ud:justify-start ud:rounded-md ud:border-transparent ud:bg-transparent ud:px-2 ud:text-footnote ud:text-muted ud:hover:bg-sel"
       />
       <BrowserHelp
         open={help}
@@ -662,6 +664,8 @@ export interface DesignChatProps {
   cites?: WidgetCitation[]
   onRemoveCite?: (id: string) => void
   onClearCites?: () => void
+  /** 标题行里放对话状态和操作按钮的位置：给了就不画对话自己那一行标题栏 */
+  toolbarSlot?: HTMLElement | null
 }
 
 /** 输入框上的控件（面板对话的 ConversationKit）要用的：页面的状态，加上这一栏自己的开关 */
@@ -691,6 +695,7 @@ export const designConversationKit = (): ConversationKit => ({
   taskPlugin: DESIGN_TASK,
   Toolbar: DesignToolbar,
   Above: DesignAbove,
+  Over: DesignOver,
   beforeSend: async (req) => senders.get(req.task.id)?.(req),
   placeholder: (task, working) => {
     const c = placeholders.get(task.id)
@@ -768,8 +773,7 @@ export function DesignChat(props: DesignChatProps) {
       conceptCount: props.conceptCount,
       working,
       // 附件、引用的控件、风格只有设计 AI 读得懂：带了这些就交给设计 AI
-      direct:
-        working || attachments.length || cites.length || styleRef ? undefined : directMode(false, fromBoard),
+      direct: working || attachments.length || cites.length || styleRef ? undefined : directMode(false, fromBoard),
       ...(styleRef ? { style: styleRef.en, styleName: styleRef.name } : {}),
       ...extra,
     })
@@ -836,7 +840,9 @@ export function DesignChat(props: DesignChatProps) {
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [request?.id, taskId])
 
-  const TaskView = uiDesignHost()?.ui.TaskView as ComponentType<{ taskId: string; pane?: boolean }> | undefined
+  const TaskView = uiDesignHost()?.ui.TaskView as
+    | ComponentType<{ taskId: string; pane?: boolean; toolbarSlot?: HTMLElement | null }>
+    | undefined
   if (error)
     return (
       <p className="ud:m-4 ud:rounded-lg ud:bg-danger/10 ud:px-3 ud:py-2 ud:text-footnote ud:text-danger">{error}</p>
@@ -863,7 +869,7 @@ export function DesignChat(props: DesignChatProps) {
   return (
     <ConvCtx.Provider value={value}>
       <div className="ud:flex ud:min-h-0 ud:flex-1 ud:flex-col">
-        <TaskView key={taskId} taskId={taskId} pane />
+        <TaskView key={taskId} taskId={taskId} pane toolbarSlot={props.toolbarSlot} />
       </div>
     </ConvCtx.Provider>
   )
@@ -938,27 +944,37 @@ function DesignToolbar({ working }: ConversationKitProps) {
         onClick={() => void c.sendText(t('分析当前设计'), { mode: 'analyze', concept: false })}
         aria-label={t('AI 分析')}
         title={
-          working || busy
-            ? t('等当前这一轮结束再分析')
-            : t('检查当前的对话和设计是否合理，列出需要修改的地方')
+          working || busy ? t('等当前这一轮结束再分析') : t('AI 分析：检查当前的对话和设计是否合理，列出需要修改的地方')
         }
         className={cn(
-          'ud:inline-flex ud:h-7 ud:shrink-0 ud:cursor-pointer ud:items-center ud:gap-1 ud:rounded-md ud:px-2 ud:text-footnote ud:text-muted ud:transition-colors ud:hover:bg-sel ud:hover:text-fg',
+          // 对话栏窄，只放图标（名字在悬停提示和读屏标签里），让发送键和这些开关排在同一行
+          'ud:inline-flex ud:h-7 ud:w-7 ud:shrink-0 ud:cursor-pointer ud:items-center ud:justify-center ud:rounded-md ud:text-muted ud:transition-colors ud:hover:bg-sel ud:hover:text-fg',
           (working || busy) && 'ud:cursor-default ud:opacity-45 ud:hover:bg-transparent ud:hover:text-muted',
         )}
       >
         <ScanSearch className="ud:h-3.5 ud:w-3.5" />
-        {t('AI 分析')}
       </button>
     </>
   )
 }
 
-/** 输入框上方：选的风格、标注、引用的控件，AI 问的问题（选风格的面板），出图进度 */
+/** 输入框外面正上方：出原画、拆解图、切图的进度卡（用户 2026-12-03：放在输入框上方，不塞进输入框里） */
+function DesignOver(_: ConversationKitProps) {
+  const c = useContext(ConvCtx)
+  const job = c?.job
+  const showJob =
+    job &&
+    job.phase !== 'design' &&
+    (job.status === 'running' || (job.phase === 'images' && job.images?.some((i) => i.status === 'failed')))
+  if (!c || !showJob) return null
+  return <JobProgress job={job} onRetry={job.phase === 'images' ? c.onRetry : undefined} />
+}
+
+/** 输入框上方：选的风格、标注、引用的控件，AI 问的问题（选风格的面板） */
 function DesignAbove({ working }: ConversationKitProps) {
   const c = useContext(ConvCtx)
   if (!c) return null
-  const { annotations = [], cites = [], styleRef, job } = c
+  const { annotations = [], cites = [], styleRef } = c
   const qs = c.questions ?? []
   const qKey = qs.map((q) => q.text).join('|')
   const asking = !working && qs.length > 0 && c.dismissed !== qKey
@@ -972,11 +988,7 @@ function DesignAbove({ working }: ConversationKitProps) {
       answers: qs.map((q, i) => ({ question: q.text, answer: answers[i] ?? '' })),
     })
   }
-  const showJob =
-    job &&
-    job.phase !== 'design' &&
-    (job.status === 'running' || (job.phase === 'images' && job.images?.some((i) => i.status === 'failed')))
-  if (!asking && !showJob && !styleRef && !annotations.length && !cites.length) return null
+  if (!asking && !styleRef && !annotations.length && !cites.length) return null
   return (
     <div className="ud:flex ud:flex-col ud:gap-1.5 ud:px-2.5 ud:pt-2.5 ud:pb-2">
       {asking && (
@@ -995,7 +1007,6 @@ function DesignAbove({ working }: ConversationKitProps) {
           closeLabel={t('不回答')}
         />
       )}
-      {showJob && <JobProgress job={job} onRetry={job.phase === 'images' ? c.onRetry : undefined} />}
       {styleRef && (
         <span className="ud:inline-flex ud:w-fit ud:max-w-full ud:items-center ud:gap-1.5 ud:rounded-lg ud:bg-accent-soft ud:px-2 ud:py-1 ud:text-footnote ud:text-accent-text">
           <Palette className="ud:h-3.5 ud:w-3.5 ud:shrink-0" />
@@ -1138,7 +1149,13 @@ function JobProgress({ job, onRetry }: { job: DesignJob; onRetry?: (imageId: str
         </p>
       )}
       {open && items.length > 0 && (
-        <ul className="ud:flex ud:max-h-36 ud:flex-col ud:gap-1 ud:overflow-y-auto">
+        // 转圈的图标旋转时外框比自身大，挨着底边会撑出滚动条、一闪一闪：行数少时不滚动；多了才限高滚动，留出上下余量
+        <ul
+          className={cn(
+            'ud:flex ud:flex-col ud:gap-1',
+            items.length > 6 && 'ud:max-h-40 ud:overflow-x-hidden ud:overflow-y-auto ud:py-0.5',
+          )}
+        >
           {items.map((i) => (
             <li key={i.id} className="ud:flex ud:min-w-0 ud:items-center ud:gap-2 ud:text-footnote">
               {i.status === 'done' ? (
