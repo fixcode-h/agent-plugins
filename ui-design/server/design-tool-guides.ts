@@ -12,7 +12,7 @@ const COMP = '子控件'
 const ART = '图片与原画'
 const ANIM = '动画与数据'
 const CHECK = '对照与检查'
-const PARTS = '拆件'
+const PARTS = '部件图'
 
 export const DESIGN_SUMMARY =
   'UI 设计对话专用：像在 UMG 控件树和属性面板里一样改这份设计，改动实时显示在画布上，这一轮整体检查通过后才存下。'
@@ -116,7 +116,9 @@ export const DESIGN_GUIDES: Record<string, Guide> = {
   add_images: {
     title: '列图片',
     summary: '列出这一轮要新建或重新生成的图片，本轮结束后出图',
-    useWhen: '界面需要背景、图标、按钮底图等美术资源时；列完要设到控件上才显示',
+    useWhen:
+      '界面需要背景、图标、按钮底图等美术资源时，写 widgets 当场挂上；模板确认后的生图这一轮每张写 part（部件图的块）和图片位的精确尺寸',
+    avoidWhen: '白模这一轮（用户确认白模之前）不出图',
     group: ART,
   },
   generate_concepts: {
@@ -151,33 +153,14 @@ export const DESIGN_GUIDES: Record<string, Guide> = {
     group: CHECK,
   },
   parts_sheets: {
-    title: '看拆解图',
-    summary: '列出 GPT 按类别出的拆解图和标好编号的切块建议图',
-    useWhen: '拆件这一轮开始时调一次，看建议图判断每块是什么，再 crop_parts',
-    group: PARTS,
-  },
-  crop_parts: {
-    title: '切件',
-    summary: '按块编号或框批量切件（去底、存透明 PNG），也能从原画抠、记文字项',
+    title: '看部件图',
+    summary: '列出这张模板的零部件图（透明底、不带字）和背景图，给标好块编号的预览图',
     useWhen:
-      '拆件这一轮：看完 parts_sheets 的建议图后一次切一批（最多 40 件）；对位分低、拆解图里没有的件写 from "concept" 从原画抠',
-    avoidWhen: '平常改切图用 add_images；不在拆件这一轮时没有这个工具',
+      '模板确认以后：搭白模前调一次认清有哪些部件；生图前再调一次，按块编号给 add_images 写 part {sheet, blocks}',
+    avoidWhen: '看原画本身用 view_image；还没确认模板时没有部件图',
     group: PARTS,
   },
-  place_parts: {
-    title: '对位',
-    summary: '把切下的件贴回原画找位置，给出框、分数和重复的位置',
-    useWhen: '切完件以后调一次（不写 ids 是全部）；分数低的看一眼，再用 near 缩小范围重找',
-    avoidWhen: '从原画抠的件和文字项位置已经定了，不用对位',
-    group: PARTS,
-  },
-  build_from_parts: {
-    title: '按件拼界面',
-    summary: '按确认的件表一次编好控件树、切图和重复的子控件，返回校验分',
-    useWhen: '用户确认件以后的这一轮，先调一次，再按返回的 off 改几处、补语义',
-    avoidWhen: '不要再用 add_widgets 从零手搭模板里的界面',
-    group: PARTS,
-  },
+
   compare_template: {
     title: '对照模板',
     summary: '截画布和模板同一块逐像素对比，给出相似度和偏移',

@@ -8,7 +8,6 @@ import { emptyRoot, type Design } from '../../shared/design.ts'
 import { keySheet, sheetBlocks } from '../../shared/parts/blocks.ts'
 import { PartsManifest } from '../../shared/parts/schema.ts'
 import { DEFAULT_THRESHOLDS } from '../../shared/restore/thresholds.ts'
-import { walk } from '../../shared/umg.ts'
 import { decodePng, encodePng } from '../image.ts'
 import { designMcpApi, openDesignSession } from '../design-mcp.ts'
 import type { PartsSession } from './tools.ts'
@@ -40,7 +39,7 @@ function sheet(): Img {
   return img
 }
 
-function setup(stage: 'cut' | 'build', manifest?: PartsManifest) {
+function setup(stage: 'white' | 'images', manifest?: PartsManifest) {
   const dir = mkdtempSync(path.join(tmpdir(), 'parts-mcp-'))
   const write = (name: string, img: Img) => {
     writeFileSync(path.join(dir, name), encodePng(img))
@@ -58,8 +57,8 @@ function setup(stage: 'cut' | 'build', manifest?: PartsManifest) {
       designSize: { X: 1920, Y: 1080 },
       sheets: [
         {
-          id: 'sheet-medium',
-          category: 'medium',
+          id: 'sheet-parts-1',
+          category: 'parts',
           file: 'sheet.png',
           width: 500,
           height: 300,
@@ -119,73 +118,80 @@ function setup(stage: 'cut' | 'build', manifest?: PartsManifest) {
   return { call, names, parts, session: s.session, close: s.close }
 }
 
-test('拆件轮：只给切件、对位、看图、提问的工具，搭界面和旧的 propose_layout 都说清楚改用什么', async () => {
-  const { call, names, close } = setup('cut')
-  assert.deepEqual((await names()).sort(), [
-    'ask_user',
-    'crop_parts',
-    'inspect_image',
-    'parts_sheets',
-    'place_parts',
-    'view_image',
-  ])
-  const blocked = await call('add_widgets', { items: [{ parent: 'RootCanvas', widget: { Type: 'Image', Name: 'X' } }] })
-  assert.ok(blocked.error)
-  assert.match(blocked.text, /拆件这一轮/)
-  const old = await call('propose_layout', { regions: [] })
-  assert.ok(old.error)
-  assert.match(old.text, /改成拆件/)
-  const early = await call('build_from_parts')
-  assert.ok(early.error, '确认前不能拼界面')
+test('白模轮：照常给搭界面的工具和 parts_sheets，不能出图；旧的拆件工具说清楚改用什么', async () => {
+  const { call, names, close } = setup('white')
+  const list = await names()
+  assert.ok(list.includes('parts_sheets'))
+  assert.ok(list.includes('add_widgets'))
+  assert.ok(!list.includes('crop_parts'))
+  const sheets = await call('parts_sheets')
+  assert.ok(!sheets.error)
+  assert.match(sheets.text, /sheet-parts-1/)
+  assert.match(sheets.text, /"blocks":\[\[1,/)
+  const ok = await call('add_widgets', {
+    items: [{ parent: 'RootCanvas', widget: { Type: 'Image', Name: 'Slot_Item' } }],
+  })
+  assert.ok(!ok.error, '白模轮能搭控件')
+  const img = await call('add_images', {
+    images: [
+      {
+        id: 'slot',
+        name: 'Slot',
+        prompt: 'slot',
+        width: 64,
+        height: 64,
+        part: { sheet: 'sheet-parts-1', blocks: [1] },
+      },
+    ],
+  })
+  assert.ok(img.error)
+  assert.match(img.text, /白模这一轮/)
+  for (const old of ['crop_parts', 'place_parts', 'build_from_parts']) {
+    const r = await call(old, {})
+    assert.ok(r.error)
+    assert.match(r.text, /已经去掉了/)
+  }
+  const layout = await call('propose_layout', { regions: [] })
+  assert.ok(layout.error)
+  assert.match(layout.text, /部件图 → 白模 → 生图/)
   close()
 })
 
-test('切件 → 对位 → 确认后拼界面：按块编号切、从原画抠、文字项，对上位置，编出控件树和切图', async () => {
-  const cut = setup('cut')
-  const sheets = await cut.call('parts_sheets')
-  assert.match(sheets.text, /"blocks":\[\[1,30,30,90,90\],\[2,30,180,180,60\]\]/)
-  const crop = await cut.call('crop_parts', {
-    items: [
-      { id: 'slot', name: 'Slot_Item', kind: 'slot', sheet: 'sheet-medium', blocks: [1], nineSlice: true },
-      { id: 'use', name: 'Btn_Use', kind: 'button', sheet: 'sheet-medium', blocks: [2] },
-      { id: 'bag', name: 'Panel_Bag', kind: 'panel', from: 'concept', box: { x: 40, y: 30, w: 320, h: 160 } },
-      { id: 'title', name: 'Txt_Title', kind: 'text', box: { x: 50, y: 34, w: 80, h: 20 }, text: { content: '背包' } },
-      { id: 'bad', kind: 'slot', sheet: 'sheet-medium', blocks: [9] },
+test('生图轮：add_images 的 part 要指向真有的部件图和块，写对了照常记下', async () => {
+  const { call, session, close } = setup('images')
+  const bad = await call('add_images', {
+    images: [{ id: 'slot', name: 'Slot', prompt: 'slot', width: 64, height: 64, part: { sheet: 'nope', blocks: [1] } }],
+  })
+  assert.ok(bad.error)
+  assert.match(bad.text, /没有部件图 nope/)
+  const noBlock = await call('add_images', {
+    images: [
+      {
+        id: 'slot',
+        name: 'Slot',
+        prompt: 'slot',
+        width: 64,
+        height: 64,
+        part: { sheet: 'sheet-parts-1', blocks: [99] },
+      },
     ],
   })
-  assert.ok(!crop.error, crop.text)
-  assert.match(crop.text, /切好 4 件/)
-  assert.match(crop.text, /bad：sheet-medium 里没有块 9/)
-  assert.match(crop.text, /总览图/)
-  const placed = await cut.call('place_parts')
-  assert.ok(!placed.error, placed.text)
-  const m = cut.parts.manifest
-  const slot = m.elements.find((e) => e.id === 'slot')!
-  assert.ok(slot.box && Math.abs(slot.box.y - 70) <= 3, JSON.stringify(slot))
-  assert.equal(slot.instances.length, 2, '三个格子：一个本体两个重复')
-  assert.equal(m.elements.find((e) => e.id === 'bag')?.score, 1, '从原画抠的位置就是抠的那块')
-  assert.equal(m.sheets[0].blocks[0].part, 'slot', '块记上被切进了哪一件')
-  assert.ok(cut.parts.changed)
-  cut.close()
-
-  // 用户确认后的下一轮：按件拼界面
-  const build = setup('build', PartsManifest.parse({ ...structuredClone(m), status: 'confirmed' }))
-  assert.ok((await build.names()).includes('build_from_parts'))
-  assert.ok(!(await build.names()).includes('crop_parts'))
-  // 件的 PNG 在上一轮的目录里：读的时候按文件名去那里找
-  build.parts.read = cut.parts.read
-  const r = await build.call('build_from_parts')
-  assert.ok(!r.error, r.text)
-  const out = JSON.parse(r.text)
-  assert.ok(out.widgets >= 6, r.text)
-  assert.equal(build.parts.manifest.status, 'built')
-  const names: string[] = []
-  walk(build.session.state.root, (w) => names.push(w.Name))
-  assert.ok(names.includes('Btn_Use'), names.join(','))
-  assert.ok(names.includes('Txt_Title'), names.join(','))
-  assert.ok(
-    build.session.design.images.some((i) => i.nineSlice),
-    '标了九宫格的格子量了边距',
-  )
-  build.close()
+  assert.ok(noBlock.error)
+  assert.match(noBlock.text, /没有块 99/)
+  const ok = await call('add_images', {
+    images: [
+      {
+        id: 'slot',
+        name: 'Slot',
+        prompt: 'slot',
+        width: 64,
+        height: 64,
+        part: { sheet: 'sheet-parts-1', blocks: [1] },
+      },
+    ],
+  })
+  assert.ok(!ok.error, ok.text)
+  assert.deepEqual(session.images[0].part, { sheet: 'sheet-parts-1', blocks: [1] })
+  assert.equal(session.images[0].transparent, true, '默认透明底')
+  close()
 })

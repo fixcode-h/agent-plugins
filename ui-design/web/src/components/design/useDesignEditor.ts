@@ -6,6 +6,10 @@ import { api, type DesignFull } from '@/lib/api'
 import type { SaveStatus } from '@/lib/useAutosave'
 import { useDesignData } from '@/lib/design-store'
 import { t } from '@shared/i18n'
+import { uiDesignHost } from '../../plugin/host'
+
+/** 和服务端 design-push.ts 的 DESIGN_CHANGED 同名 */
+const DESIGN_CHANGED = 'design:changed'
 
 const docOf = (d: DesignFull): DesignDoc => ({
   title: d.title,
@@ -57,6 +61,9 @@ export function useDesignEditor(id: string) {
 
   const current = useRef(id)
   current.current = id
+  /** 最新的本地副本：absorb 在更新函数外判断要不要换成服务端的（同一次渲染前连着来两次也看得到上一次换的） */
+  const docNow = useRef(doc)
+  docNow.current = doc
   const absorb = useCallback(
     (d: DesignFull) => {
       // 切到别的设计后，上一个设计迟到的响应不要用
@@ -74,21 +81,25 @@ export function useDesignEditor(id: string) {
         next[i] = { ...cur, title: d.title, updatedAt: d.updatedAt, running }
         return next
       })
-      setDoc((cur) => {
-        if (!cur) {
-          rev.current = d.rev
-          saved.current = JSON.stringify(docOf(d))
-          return docOf(d)
-        }
-        if (d.rev > rev.current) {
-          rev.current = d.rev
+      // 换成服务端新版本的判断放在 setDoc 的更新函数外面：更新函数里改 rev、撤销栈不纯，开发模式（StrictMode）
+      // 会把更新函数跑两遍，第二遍看到 rev 已经是新的、就留着旧树，页面和自动保存从此拿旧树盖掉 AI 刚改好的
+      // （2026-12-03 实点：白模搭好后点确认，白模被清空）
+      const cur = docNow.current
+      if (!cur || d.rev > rev.current) {
+        rev.current = d.rev
+        saved.current = JSON.stringify(docOf(d))
+        if (cur) {
           past.current.push(cur)
           future.current = []
-          const deletedNow = deleted.current
-          const next = { ...docOf(d), images: d.images.filter((i) => !deletedNow.has(i.id)) }
-          saved.current = JSON.stringify(docOf(d))
-          return next
         }
+        const deletedNow = deleted.current
+        const next = cur ? { ...docOf(d), images: d.images.filter((i) => !deletedNow.has(i.id)) } : docOf(d)
+        docNow.current = next
+        setDoc(next)
+        return
+      }
+      setDoc((cur) => {
+        if (!cur) return cur
         const images = mergeImages(cur.images, d.images, deleted.current)
         if (JSON.stringify(images) === JSON.stringify(cur.images)) return cur
         const next = { ...cur, images }
@@ -104,6 +115,7 @@ export function useDesignEditor(id: string) {
   useEffect(() => {
     setServer(undefined)
     setDoc(undefined)
+    docNow.current = undefined
     setError('')
     past.current = []
     future.current = []
@@ -114,16 +126,21 @@ export function useDesignEditor(id: string) {
       .catch((e) => setError((e as Error).message))
   }, [id, absorb])
 
-  // 有 AI 对话、生成图片或者还原的某一步在进行时轮询
-  const running =
-    server?.job?.status === 'running' ||
-    !!server?.images.some((i) => i.status === 'generating') ||
-    Object.values(server?.restore?.steps ?? {}).some((st) => st?.status === 'running')
+  // 设计变了服务端推 design:changed（design-push.ts），收到再取一次；以前只在页面认为「在跑」时轮询，
+  // 发消息后立刻拉的那次常比服务端建作业早，拉到「没在跑」就不再拉，AI 改树时右边一直不动。
+  // 同一时间只取一次，取的过程中又来了事件就取完再取一次；断线重连后补取一次（断开时的变化收不到）
   useEffect(() => {
-    if (!running) return
-    // 轮询失败不能一直默默转圈：连续失败 3 次提示一次「连不上」，连上后再提示一次
+    const events = uiDesignHost()?.events
+    if (!events) return
+    let busy = false
+    let again = false
     let fails = 0
-    const timer = setInterval(() => {
+    const pull = () => {
+      if (busy) {
+        again = true
+        return
+      }
+      busy = true
       api
         .design(id)
         .then((d) => {
@@ -136,9 +153,23 @@ export function useDesignEditor(id: string) {
           if (fails === 3)
             toast.error(t('连不上面板服务，正在重试：{error}', { error: (e as Error).message || t('未知错误') }))
         })
-    }, 1200)
-    return () => clearInterval(timer)
-  }, [running, id, absorb])
+        .finally(() => {
+          busy = false
+          if (again) {
+            again = false
+            pull()
+          }
+        })
+    }
+    const off = events.on(DESIGN_CHANGED, (data) => {
+      if ((data as { id?: string } | null)?.id === id) pull()
+    })
+    const offConn = events.onConnect(() => pull())
+    return () => {
+      off()
+      offConn()
+    }
+  }, [id, absorb])
 
   // AI 要的截图走长轮询：后台标签页里 setInterval 会被浏览器节流到一分钟一次，
   // 而已经挂着的 fetch 一有响应就继续执行，截图请求才不会等到 20 秒超时。
@@ -225,6 +256,22 @@ export function useDesignEditor(id: string) {
       setSave({ status: 'error', error: (e as Error).message })
     }
   }, [id, absorb])
+  /**
+   * 马上存一份再做别的（发消息、生图、导出、存版本前）：用最新的编辑内容和它基于的版本号。
+   * 以前各处直接 saveDesign(id, doc)：doc 是那次渲染时的旧值、又不带版本号，AI 刚改好的树会被页面的旧树整棵盖掉
+   * （2026-12-03 实点：白模搭好、点「白模好了，开始生图」，发消息前这一存把白模清空了）。edit 在最新内容上再改一处
+   */
+  const saveNow = useCallback(
+    async (edit?: (d: DesignDoc) => DesignDoc) => {
+      const cur = latest.current
+      if (!cur) throw new Error(t('设计还没加载好'))
+      const v = edit ? edit(cur) : cur
+      const res = await api.saveDesign(id, v, rev.current)
+      if (id === current.current) absorb(res)
+      return res
+    },
+    [id, absorb],
+  )
   useEffect(() => {
     if (!doc || JSON.stringify(doc) === saved.current) return
     setSave((s) => ({ ...s, status: 'pending' }))
@@ -300,6 +347,7 @@ export function useDesignEditor(id: string) {
     save,
     /** 马上存下还没存的改动（让 CLI 读设计前用） */
     flush,
+    saveNow,
     change,
     absorb,
     undo,

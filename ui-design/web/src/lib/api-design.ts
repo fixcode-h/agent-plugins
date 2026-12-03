@@ -21,6 +21,7 @@ import type {
   SavedStyleInput,
 } from '@shared/design'
 import { json, request, type DesignFull } from './api'
+import type { ImageProcessBody } from '@shared/image-tools/schema'
 
 /** /turn 的请求体：带默认值的字段可以不写 */
 type DesignTurnInputBody = Partial<DesignTurnInput>
@@ -53,7 +54,7 @@ export const designApi = {
     request<{ handled?: boolean; text?: string }>(`/designs/${id}/turn`, json('POST', input)),
   designConcept: (id: string, action: 'select' | 'approve' | 'remove', conceptId: string) =>
     request<DesignFull>(`/designs/${id}/concept`, json('POST', { action, id: conceptId })),
-  /** 拆件：确认件、重新切件、重出拆解图 */
+  /** 五步流程：确认白模（开始生图）、照部件图重搭白模、重出部件图 */
   designParts: (id: string, action: 'confirm' | 'recut' | 'resheet') =>
     request<DesignFull>(`/designs/${id}/parts`, json('POST', { action })),
   uploadConcept: (id: string, data: string) =>
@@ -77,6 +78,9 @@ export const designApi = {
   stopDesign: (id: string) => request<DesignJob | null>(`/designs/${id}/stop`, json('POST', {})),
   uploadDesignImage: (id: string, body: { data: string; name?: string; imageId?: string }) =>
     request<DesignFull>(`/designs/${id}/images`, json('POST', body)),
+  /** 图片资源的本地处理（缩放、高清化、裁透明边），结果是这张图的新一版 */
+  processDesignImage: (id: string, imageId: string, body: ImageProcessBody) =>
+    request<DesignFull>(`/designs/${id}/images/${imageId}/process`, json('POST', body)),
   generateDesignImage: (
     id: string,
     imageId: string,

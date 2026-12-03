@@ -240,23 +240,25 @@ test('模板确认后先拆件：切件轮只切件、对位，确认后的一�
     sheets: [{ id: 'sheet-medium', category: 'medium', file: 's.png', width: 1024, height: 1024, blocks: [] }],
     elements: [{ id: 'slot', name: 'Slot_Item', kind: 'slot', states: { normal: 'a.png' } }],
   })
-  const ctx = (stage: 'cut' | 'build' | 'built') => ({
+  const ctx = (stage: 'white' | 'images' | 'built') => ({
     mode: 'template' as const,
     state: d.concept!,
     marks: [],
     parts: { stage, manifest },
   })
-  const cut = buildDesignPrompt(d, [], '做', [], [], undefined, [], ctx('cut'))
-  assert.match(cut, /拆件：把模板切成一件件素材/)
-  assert.match(cut, /sheet-medium（medium，1024×1024/)
-  assert.match(cut, /slot（Slot_Item，slot，要看）/, '之前切的件带上，没对位的标要看')
-  assert.match(cut, /停下/)
-  assert.doesNotMatch(cut, /propose_layout/)
-  const build = buildDesignPrompt(d, [], '做', [], [], undefined, [], ctx('build'))
-  assert.match(build, /先调一次 build_from_parts/)
-  assert.doesNotMatch(build, /拆件：把模板切成/)
+  const white = buildDesignPrompt(d, [], '做', [], [], undefined, [], ctx('white'))
+  assert.match(white, /白模：照部件图和原画搭正式布局/)
+  assert.match(white, /sheet-medium（零部件图，1024×1024/)
+  assert.match(white, /先不挂图、不调 add_images/)
+  assert.match(white, /停下/)
+  assert.doesNotMatch(white, /propose_layout|crop_parts|build_from_parts/)
+  const images = buildDesignPrompt(d, [], '做', [], [], undefined, [], ctx('images'))
+  assert.match(images, /每个部件都重画/)
+  assert.match(images, /精确显示尺寸/)
+  assert.match(images, /"blocks"/)
+  assert.doesNotMatch(images, /白模：照部件图/)
   const built = buildDesignPrompt(d, [], '做', [], [], undefined, [], ctx('built'))
-  assert.match(built, /已经按用户确认的件拼好了/)
+  assert.match(built, /白模和生图都做完了/)
 })
 
 test('设计还没选美术风格时先问风格；项目里有画风时「沿用项目风格」排第一个选项', () => {

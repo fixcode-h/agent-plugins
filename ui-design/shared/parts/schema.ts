@@ -28,9 +28,16 @@ export type PartKind = (typeof PART_KINDS)[number]
 export const PART_STATES = ['normal', 'hover', 'pressed', 'disabled', 'selected'] as const
 export type PartState = (typeof PART_STATES)[number]
 
-/** 拆解图按类别分张：一张图一个类别，几张之间互不依赖、并发出 */
-export const SHEET_CATEGORIES = ['large', 'medium', 'icon'] as const
+/**
+ * 部件图分两类（用户 2026-12-03 定）：background 一张背景图（整屏背景，不带任何界面元素），
+ * parts 零部件图（整张透明底、不标编号，一张不放太多，分几张由出图工具自己定）。
+ * large / medium / icon 是以前按类别出三张的旧数据，读得出来，不再出
+ */
+export const SHEET_CATEGORIES = ['background', 'parts'] as const
 export type SheetCategory = (typeof SHEET_CATEGORIES)[number]
+const ALL_SHEET_CATEGORIES = [...SHEET_CATEGORIES, 'large', 'medium', 'icon'] as const
+/** 零部件图最多几张：出图工具一直说还有时也到此为止 */
+export const MAX_PART_SHEETS = 6
 
 /** 面板按连通块算出的切块建议：编号从 1 开始，坐标是拆解图像素 */
 export const PartsBlock = Box.extend({
@@ -42,7 +49,7 @@ export type PartsBlock = z.infer<typeof PartsBlock>
 
 export const PartsSheet = z.object({
   id: z.string(),
-  category: z.enum(SHEET_CATEGORIES),
+  category: z.enum(ALL_SHEET_CATEGORIES),
   /** 设计目录 images/ 下的文件 */
   file: z.string(),
   width: z.number(),
@@ -96,8 +103,9 @@ export const PartsElement = z.object({
 export type PartsElement = z.infer<typeof PartsElement>
 
 /**
- * 拆件的进度：sheets 拆解图出好了（或出图失败、只能从原画抠）→ review 设计 AI 切完、对完位，等用户确认 →
- * confirmed 用户确认了，下一轮拼界面 → built 已经按件拼好控件树
+ * 五步流程（用户 2026-12-03 定：原画 → 部件图 → 白模 → 生图 → 导出）里部件之后的进度：
+ * sheets 部件图出好了，AI 搭白模 → review 白模搭好了，停下等用户调整、确认 →
+ * confirmed 用户确认白模，这一轮生图 → built 生图出完了（出完自动交给 AI 校对一次），之后就是平常的设计对话
  */
 export const PARTS_STATUS = ['sheets', 'review', 'confirmed', 'built'] as const
 export type PartsStatus = (typeof PARTS_STATUS)[number]
@@ -124,6 +132,14 @@ export const PartsManifest = z.object({
   warnings: z.array(z.string()).max(40).default([]),
 })
 export type PartsManifest = z.infer<typeof PartsManifest>
+
+/** 切图照部件图的哪一块画：哪张部件图 + 块编号（几块合成一件），或自己画的框（部件图像素） */
+export const PartRef = z.object({
+  sheet: z.string().min(1),
+  blocks: z.array(z.number().int().min(1)).max(40).optional(),
+  box: Box.optional(),
+})
+export type PartRef = z.infer<typeof PartRef>
 
 /** 对位分低于它的件标「要看」，界面上默认先列出来 */
 export const PARTS_MIN_SCORE = 0.6

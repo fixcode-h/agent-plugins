@@ -62,7 +62,7 @@ function open(opts: { conceptOnly?: boolean } = {}, files: Partial<DesignFiles> 
     const j = (await post('tools/call', { name, arguments: args })) as {
       result: { content: { text: string }[]; isError?: boolean }
     }
-    return { text: j.result.content[0].text, error: !!j.result.isError }
+    return { text: j.result.content.map((c) => c.text).join('\n'), error: !!j.result.isError }
   }
   const list = async () => {
     const j = (await post('tools/list', {})) as { result: { tools: { name: string; description: string }[] } }
@@ -73,26 +73,28 @@ function open(opts: { conceptOnly?: boolean } = {}, files: Partial<DesignFiles> 
 
 const text = (name: string) => ({ Type: 'TextBlock', Name: name, Text: name })
 
-test('一次提交太多控件会被退回，让 AI 分几次提交', async () => {
+test('一次超了建议批量照样应用并提醒，超过三倍才退回', async () => {
   const { call, session, close } = open()
   const many = Array.from({ length: MAX_TOOL_WIDGETS }, (_, i) => text(`T${i}`))
   const r = await call('replace_widget', {
     name: 'RootCanvas',
     widget: { Type: 'CanvasPanel', Name: 'RootCanvas', Children: many },
   })
-  assert.ok(r.error)
-  assert.match(r.text, /一次最多 30 个控件/)
-  assert.equal(session.applied, 0, '退回的不应用')
-  // 骨架加上分块填充就可以
-  assert.ok(
-    !(
-      await call('replace_widget', {
-        name: 'RootCanvas',
-        widget: { Type: 'CanvasPanel', Name: 'RootCanvas', Children: [{ Type: 'VerticalBox', Name: 'Box' }] },
-      })
-    ).error,
-  )
-  assert.ok(!(await call('add_widgets', { items: many.slice(0, 10).map((w) => ({ parent: 'Box', widget: w })) })).error)
+  assert.ok(!r.error, '已经发过来的不整批退回')
+  assert.match(r.text, /已经照样应用/)
+  assert.equal(session.applied, 1)
+  const huge = Array.from({ length: MAX_TOOL_WIDGETS * 3 }, (_, i) => text(`H${i}`))
+  const r2 = await call('replace_widget', {
+    name: 'RootCanvas',
+    widget: { Type: 'CanvasPanel', Name: 'RootCanvas', Children: huge },
+  })
+  assert.ok(r2.error)
+  assert.match(r2.text, /一次最多 30 个控件/)
+  assert.equal(session.applied, 1, '退回的不应用')
+  // 正常大小的不带提醒
+  const ok = await call('add_widgets', { items: [{ parent: 'RootCanvas', widget: text('One') }] })
+  assert.ok(!ok.error)
+  assert.doesNotMatch(ok.text, /照样应用/)
   close()
 })
 

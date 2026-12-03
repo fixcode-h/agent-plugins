@@ -10,13 +10,7 @@ import { DESIGN_SUMMARY } from './design-tool-guides.ts'
 import type { PluginRun, PluginRunSkip, PluginRunTools, PluginTasks } from '../../sdk/server.ts'
 import { DesignCaptures } from './design-capture.ts'
 import { HeadlessPages } from './headless.ts'
-import {
-  normalizeSlices,
-  resetStuckImages,
-  restoredVariants,
-  templateCrop,
-  templateImg2Img,
-} from './design-images.ts'
+import { normalizeSlices, resetStuckImages, restoredVariants, templateCrop, templateImg2Img } from './design-images.ts'
 import { treeChanges } from '../shared/design-diff.ts'
 import { EXPORT_MARK, pickExportDir } from './design-export-dir.ts'
 import { designExporter } from './design-export.ts'
@@ -99,9 +93,16 @@ import { cropTemplateFile, pickRefined, templatePartCrops } from './design-crop.
 import { cliGenerate } from './design-cli-image.ts'
 import { restoreRoutes } from './design-restore.ts'
 import { restoreRunning, unstick } from '../shared/restore/schema.ts'
-import { ensureSheets, finishParts, partsSession, partsStageOf, writeManifest, type PartsDeps } from './parts/flow.ts'
-import { sheetName } from './parts/sources.ts'
-import { SHEET_CATEGORIES } from '../shared/parts/schema.ts'
+import {
+  ensureSheets,
+  finishParts,
+  partCropPng,
+  partsSession,
+  partsStageOf,
+  writeManifest,
+  type PartsDeps,
+} from './parts/flow.ts'
+import './parts/sources.ts'
 import { BUILTIN_STYLES } from '../shared/styles.ts'
 import { childEnv } from './exec/process.ts'
 import { log } from './log.ts'
@@ -112,6 +113,9 @@ import { clipTranscript, saveTextUpload } from './uploads.ts'
 import { withAttachments } from '../shared/task.ts'
 import { buildDesignAnalysisPrompt } from '../shared/design-analysis.ts'
 import { imageSize } from './zip.ts'
+import { designPusher } from './design-push.ts'
+import { ImageProcessInput } from '../shared/image-tools/schema.ts'
+import { processDesignImage } from './image-tools/design-image.ts'
 
 /**
  * UI 设计：每个设计一个 JSON（designs/<id>.json），生成和上传的图片放在 designs/<id>/images/。
@@ -169,11 +173,25 @@ export function designsApi(deps: {
   enable?: (projectId: string) => Promise<void>
   /** 面板的对话（插件接口 23）：设计对话建在面板里；旧面板没有，单测不给 */
   tasks?: PluginTasks
+  /** 推给页面（插件接口 7 的 ctx.pages.push）：设计变了页面再取一次；单测不给 */
+  push?: (event: string, data: unknown) => number
 }) {
   const cache = new Map<string, Design>()
   let loaded = false
   const writing = new Map<string, Promise<void>>()
-  const jobs = new Map<string, Job>()
+  const pusher = designPusher(deps.push)
+  /** 作业登记进来就盯着它的进度推给页面（design-push.ts），页面不用猜什么时候该拉 */
+  const jobs = new (class extends Map<string, Job> {
+    override set(id: string, job: Job) {
+      super.set(id, job)
+      pusher.watch(
+        id,
+        () => JSON.stringify({ ...view(job), preview: undefined }),
+        () => job.status === 'running',
+      )
+      return this
+    }
+  })()
   // 设计页没打开时，截图交给无头浏览器里的截图页（同一个画布组件）；
   // 正式版前端由面板自己托管，开发时由 Vite（5173）服务，AGENT_PANEL_WEB_URL 可以改
   const headless = new HeadlessPages({
@@ -263,6 +281,7 @@ export function designsApi(deps: {
   function save(d: Design, touch = true) {
     if (touch) d.updatedAt = now()
     cache.set(d.id, d)
+    pusher.changed(d.id)
     const prev = writing.get(d.id) ?? Promise.resolve()
     const next = prev.catch(() => {}).then(() => writeJsonAtomic(fileOf(d.id), cache.get(d.id), true))
     writing.set(d.id, next)
@@ -309,7 +328,7 @@ export function designsApi(deps: {
     now,
   }
   /**
-   * 拆件轮开始前：这张模板还没有拆解图就按类别出几张（GPT 生图时并发，每张附上模板照它的画风），算好切块建议。
+   * 白模轮开始前：这张模板还没有部件图就先出（零部件图若干张 + 背景图，同一个出图对话里一张张出），算好每块的框。
    * 出图进度和出原画一样显示在对话里；某一张失败不卡流程，那一类让设计 AI 从原画抠
    */
   async function prepareSheets(d: Design, tpl: ConceptImage, source: ImageSource, job: Job) {
@@ -318,23 +337,21 @@ export function designsApi(deps: {
     const progress = { want: 0, got: 0, text: undefined as string | undefined }
     job.phase = 'parts'
     job.concepts = progress
-    // 每一张拆解图一行进度（和生成切图一样列在对话里）：大件、中件、图标各自在出、出好、失败了
-    const items: ImageJobItem[] = SHEET_CATEGORIES.map((c) => ({
-      id: `sheet-${c}`,
-      name: sheetName(c),
-      status: 'waiting',
-      got: 0,
-      want: 1,
-    }))
+    // 每一张部件图一行进度（和生成切图一样列在对话里）：零部件图几张由出图工具定，出到哪张加哪行，背景图最后
+    const items: ImageJobItem[] = []
     job.images = refersImages(source) ? items : undefined
     try {
       await ensureSheets(partsDeps, cur, tpl, {
         templateFile: conceptFile(cur, tpl.id)!,
         canRefer: refersImages(source),
-        parallel: isWebSource(source) ? webParallel(source) : false,
-        onItem: (c, patch) => {
-          const it = items.find((x) => x.id === `sheet-${c}`)
-          if (!it) return
+        conversational: isWebSource(source),
+        onItem: (id, name, patch) => {
+          let it = items.find((x) => x.id === id)
+          if (!it) {
+            it = { id, name, status: 'waiting', got: 0, want: 1 }
+            items.push(it)
+            progress.want = Math.max(progress.want, items.length)
+          }
           it.status = patch.status
           if (patch.text !== undefined) it.text = patch.text || undefined
           if (patch.status === 'done') it.got = 1
@@ -369,12 +386,12 @@ export function designsApi(deps: {
         signal: job.abort.signal,
       })
       await save(cur)
-      // 拆解图出图失败也要让用户看到（不悄悄降级成从原画抠）
+      // 部件图出图失败也要让用户看到（不悄悄降级成照原画做）
       const failed = cur.parts?.sheets.filter((x) => x.error) ?? []
       if (failed.length)
         systemNote(
           d.id,
-          t('有 {n} 张拆解图没出来，这几类让 AI 从原画抠：{error}', {
+          t('有 {n} 张部件图没出来，这部分照原画做：{error}', {
             n: failed.length,
             error: [...new Set(failed.map((x) => x.error))].join('\n'),
           }),
@@ -509,13 +526,19 @@ export function designsApi(deps: {
     // 写了它在模板里的位置：从确认的模板裁下这一块做参考（图片 CLI 当参考图，本机 ComfyUI 从它图生图）
     const tplId = conceptOf(cache.get(d.id) ?? d).approved
     const approvedFile = tplId ? conceptFile(cache.get(d.id) ?? d, tplId) : undefined
+    // 五步流程的生图：照部件图的那一块重画（用户 2026-12-03 定：每个部件都重画，不直接用部件图里的那块）
+    const partPng = img.part
+      ? await partCropPng(partsDeps, cache.get(d.id) ?? d, img.part).catch(() => undefined)
+      : undefined
     const crop =
-      img.ref && approvedFile ? await templateCrop(approvedFile, cache.get(d.id)!.designSize, img.ref) : undefined
+      partPng ??
+      (img.ref && approvedFile ? await templateCrop(approvedFile, cache.get(d.id)!.designSize, img.ref) : undefined)
     // 有模板、写了 ref：默认直接从模板里抠（和原画一模一样），点了「精修」才往下重新画
-    const fromParts = job.partCrops?.get(img.id)
-    const exact =
-      fromParts?.png ??
-      (img.ref && approvedFile ? await cropTemplateFile(approvedFile, cache.get(d.id)!.designSize, img) : undefined)
+    const fromParts = img.part ? undefined : job.partCrops?.get(img.id)
+    const exact = img.part
+      ? undefined
+      : (fromParts?.png ??
+        (img.ref && approvedFile ? await cropTemplateFile(approvedFile, cache.get(d.id)!.designSize, img) : undefined))
     if (exact && !job.refine?.has(img.id)) {
       sink.add(exact, true, { source: 'crop', score: fromParts?.score ?? 1 })
       await sink.done()
@@ -868,7 +891,7 @@ export function designsApi(deps: {
   function chatRun(
     settings: Awaited<ReturnType<typeof getSettings>>,
     pick?: DesignChatInput['run'],
-    /** 这一轮默认用的档位（拆件轮用中档）：用户在对话框里换过模型时按用户选的 */
+    /** 这一轮默认用的档位（白模轮用中档）：用户在对话框里换过模型时按用户选的 */
     tier = '@high',
   ) {
     if (pick?.cli && getCli(pick.cli) && cliSettings(settings, pick.cli).enabled) {
@@ -935,13 +958,13 @@ export function designsApi(deps: {
     phase === 'concepts'
       ? t('出原画')
       : phase === 'parts'
-        ? t('出拆解图')
+        ? t('出部件图')
         : phase === 'images'
           ? t('生成切图')
           : t('改设计')
 
   /**
-   * 设计里不经 AI 的活（出原画、拆解图、切图）登记成对话的作业：对话算「等结果」，运行区有进度和终止按钮。
+   * 设计里不经 AI 的活（出原画、部件图、生图）登记成对话的作业：对话算「等结果」，运行区有进度和终止按钮。
    * 每秒按 job 的阶段和进度更新一次（面板每秒比一次运行状态再推给页面），做完撤掉
    */
   function watchBusy(d: Design, job: Job) {
@@ -1034,7 +1057,7 @@ export function designsApi(deps: {
       : ''
 
   /**
-   * 发消息前（页面的 beforeSend）：直接出原画、要先出拆解图的，插件自己接走（handled）；
+   * 发消息前（页面的 beforeSend）：直接出原画、要先出部件图的，插件自己接走（handled）；
    * AI 正在回复的，标注和引用拼成文字随这句话插进去；其余记下，下一轮开始时（openTurn）带上
    */
   async function takeTurnInput(d: Design, input: DesignTurnInput): Promise<{ handled?: boolean; text?: string }> {
@@ -1058,17 +1081,20 @@ export function designsApi(deps: {
       const extra = extrasText(d, input)
       return extra ? { text: input.text ? `${input.text}\n\n${extra}` : extra } : {}
     }
-    // 拆件轮：这张模板还没有拆解图就先出（进度在运行区），出好再把这句话发出去。
-    // 出拆解图要好几分钟，不能放在 tools(run) 里等（面板只等几秒）
+    // 模板确认后：这张模板还没有部件图就先出（进度在运行区），出好再把这句话发出去（AI 照部件图搭白模）。
+    // 出部件图要好几分钟，不能放在 tools(run) 里等（面板只等几秒）
     const tpl = conceptOf(d).approved ? conceptOf(d).images.find((i) => i.id === conceptOf(d).approved) : undefined
-    if (input.mode !== 'analyze' && tpl && partsStageOf(d, tpl.id) === 'cut' && d.parts?.concept !== tpl.id) {
-      if (input.source.kind === 'none') throw new Error(t('出拆解图要先在对话框下面选生成图片的方式'))
+    if (input.mode !== 'analyze' && tpl && d.parts?.concept !== tpl.id) {
+      if (input.source.kind === 'none') throw new Error(t('出部件图要先在对话框下面选生成图片的方式'))
       turnInputs.set(d.id, input)
-      await deps.tasks!.note(taskId, { text: t('先出这张模板的拆解图，出好后接着把你这句话交给 AI'), error: false })
+      await deps.tasks!.note(taskId, {
+        text: t('先出这张模板的部件图，出好后接着把你这句话交给 AI 搭白模'),
+        error: false,
+      })
       startJob(d, async (job) => {
         await prepareSheets(d, tpl, input.source, job)
-        const r = await deps.tasks!.send(taskId, withAttachments(input.text || t('按拆解图切件'), input.attachments))
-        if (!r.ok) throw new Error(t('拆解图出好了，但你那句话没发出去：{error}。请重新发送', { error: r.info }))
+        const r = await deps.tasks!.send(taskId, withAttachments(input.text || t('照部件图搭白模'), input.attachments))
+        if (!r.ok) throw new Error(t('部件图出好了，但你那句话没发出去：{error}。请重新发送', { error: r.info }))
       })
       return { handled: true }
     }
@@ -1078,10 +1104,11 @@ export function designsApi(deps: {
 
   /**
    * 设计对话的一轮开始（面板调 tools(run)）：开这一轮的 design 会话，交出工具、规则（新会话）和设计现状。
-   * 面板只等几秒，费时的事（拆解图）在发消息前已经做完
+   * 面板只等几秒，费时的事（部件图）在发消息前已经做完
    */
   async function openTurn(run: PluginRun): Promise<PluginRunTools | PluginRunSkip> {
-    if (run.dryRun) return { servers: [{ name: 'design', summary: DESIGN_SUMMARY, tools: () => sessionTools(dummySession()) }] }
+    if (run.dryRun)
+      return { servers: [{ name: 'design', summary: DESIGN_SUMMARY, tools: () => sessionTools(dummySession()) }] }
     await loadAll()
     const d = designOfTask(run.taskId)
     if (!d) return { skip: t('这个对话对应的设计已经删掉了') }
@@ -1112,12 +1139,7 @@ export function designsApi(deps: {
   /** 截图用的空会话：设置 →「MCP」自检只要工具定义 */
   const dummySession = () => ({ parts: undefined }) as Parameters<typeof sessionTools>[0]
 
-  async function prepareTurn(
-    d: Design,
-    input: DesignTurnInput,
-    job: Job,
-    run: PluginRun,
-  ): Promise<PluginRunTools> {
+  async function prepareTurn(d: Design, input: DesignTurnInput, job: Job, run: PluginRun): Promise<PluginRunTools> {
     // 这一轮开始时的树：结束时和它对比，列出 AI 改了哪些控件
     const startTrees = { root: d.root, components: d.components }
     const settings = await getSettings()
@@ -1175,7 +1197,7 @@ export function designsApi(deps: {
       )
     ).filter(Boolean)
     const partsSess =
-      mode === 'template' && (partsStage === 'cut' || partsStage === 'build') && d.parts
+      mode === 'template' && partsStage && d.parts?.concept === approved?.id
         ? partsSession(partsDeps, d, partsStage, {
             templateFile: conceptFile(d, approved!.id)!,
             dir: path.join(cwd, 'parts'),
@@ -1184,7 +1206,10 @@ export function designsApi(deps: {
         : undefined
     const mcp = openDesignSession(
       d,
-      (s) => (job.preview = { ...s.state, data: s.data, applied: s.applied }),
+      (s) => {
+        job.preview = { ...s.state, data: s.data, applied: s.applied }
+        pusher.changed(d.id)
+      },
       {
         dir: cwd,
         attachments: input.attachments.map((a) => ({ name: a.name, path: a.path })),
@@ -1224,7 +1249,9 @@ export function designsApi(deps: {
     const styles = [...(await loadStyles()), ...BUILTIN_STYLES].filter((x) => x.kind === d.kind)
     const extra = [
       ...facts,
-      ...(conceptImages.length ? [`这一轮要看的原画（文件已复制好，可以直接读图）：\n${conceptImages.join('\n')}`] : []),
+      ...(conceptImages.length
+        ? [`这一轮要看的原画（文件已复制好，可以直接读图）：\n${conceptImages.join('\n')}`]
+        : []),
       ...[...extrasLines(d, input)],
     ]
     const turnNote =
@@ -1240,10 +1267,8 @@ export function designsApi(deps: {
                   state: concept,
                   marks: conceptMarks,
                   count: input.conceptCount,
-                  parts:
-                    mode === 'template' && partsStage && d.parts
-                      ? { stage: partsStage, manifest: partsSess?.manifest ?? d.parts }
-                      : undefined,
+                  // 只认这张模板的部件图：换了模板、旧件表还在时不能照旧的搭
+                  parts: partsSess && partsStage ? { stage: partsStage, manifest: partsSess.manifest } : undefined,
                 }
               : undefined,
           })
@@ -1269,7 +1294,10 @@ export function designsApi(deps: {
 
   /** 这一轮附带的标注、引用和风格，写成 turnNote 里的几段（原画上的标注由原画那一节自己写） */
   function extrasLines(d: Design, input: DesignTurnInput) {
-    const text = extrasText(d, { ...input, annotations: input.annotations.filter((a) => !a.target.startsWith('concept:')) })
+    const text = extrasText(d, {
+      ...input,
+      annotations: input.annotations.filter((a) => !a.target.startsWith('concept:')),
+    })
     return text ? [text] : []
   }
 
@@ -1292,7 +1320,8 @@ export function designsApi(deps: {
     const { sess } = o
     if (jobs.get(d.id) !== job) return
     const note = async (text: string, error = true) => systemNote(d.id, text, error)
-    if (o.aborted || input.mode === 'analyze') {
+    // 被停了：AI 已经改好的控件照样存下（以前整轮丢掉，停一下前面几分钟的活全没了），只是不接着出图
+    if (input.mode === 'analyze' || (o.aborted && sess.applied === 0 && !sess.images.length && !o.partsSess?.changed)) {
       job.status = 'done'
       job.preview = undefined
       return
@@ -1333,7 +1362,7 @@ export function designsApi(deps: {
       }
       const r2 = res.result
       // 这一轮切的件、拼好的界面：件表存回设计
-      const partsChanged = finishParts(cur, o.partsSess)
+      const partsChanged = finishParts(cur, o.partsSess, !!(res.root || res.components))
       if (partsChanged) await writeManifest(partsDeps, cur)
       const changed = !!(
         partsChanged ||
@@ -1365,7 +1394,8 @@ export function designsApi(deps: {
           transparent: im.transparent,
           nineSlice: im.nineSlice,
           ref: im.ref,
-          status: input.source.kind === 'none' ? ('idle' as const) : ('pending' as const),
+          part: im.part,
+          status: input.source.kind === 'none' || o.aborted ? ('idle' as const) : ('pending' as const),
           error: undefined,
         }
         if (old) cur.images = cur.images.map((i) => (i.id === im.id ? { ...i, ...fields } : i))
@@ -1384,6 +1414,11 @@ export function designsApi(deps: {
           false,
         )
       if (problems) await note(`${t('检查还有这些问题，要修的话直接告诉 AI：')}\n${problems}`, false)
+      if (o.aborted) {
+        await note(t('这一轮被停下了：已经改好的部分存下了，要接着做直接告诉 AI'), false)
+        job.status = 'done'
+        return
+      }
       // 原画、切图：不经 AI 的活，作为对话的作业接着做
       // 这一轮开始时已经确认了模板：AI 顺手出的原画不能把模板作废
       const hadTemplate = o.hadTemplate
@@ -1398,6 +1433,14 @@ export function designsApi(deps: {
       }
       if (ids.length && input.source.kind !== 'none') {
         const failed = await generateImages(d, ids, input.source, input.count, job)
+        // 五步流程的生图轮：出完让 AI 自动校对一次（用户 2026-12-03 定），失败的也交给它一起看
+        if (o.partsSess?.stage === 'images' && !job.abort.signal.aborted) {
+          if (failed.length)
+            await note(t('有 {n} 张图片没有生成出来：\n{list}', { n: failed.length, list: failed.join('\n') }))
+          job.status = 'done'
+          await startReview(d, ids, failed)
+          return
+        }
         if (failed.length)
           throw new Error(t('有 {n} 张图片没有生成出来：\n{list}', { n: failed.length, list: failed.join('\n') }))
       }
@@ -1405,6 +1448,33 @@ export function designsApi(deps: {
     } catch (e) {
       await failJob(d, job, e)
     }
+  }
+
+  /**
+   * 生图出完：件表记成 built（流程条走到导出），再自动发一轮让 AI 校对（用户 2026-12-03 定）。
+   * 要重出的图让 AI 用 ask_user 先问用户：出图花时间和额度，不能 AI 自己决定重出。只在第一次出完时校对，之后的重出不再自动发
+   */
+  async function startReview(d: Design, ids: string[], failed: string[]) {
+    const cur = cache.get(d.id)
+    if (!cur?.parts || cur.parts.status !== 'confirmed') return
+    cur.parts.status = 'built'
+    await save(cur)
+    await writeManifest(partsDeps, cur)
+    const taskId = cur.taskId
+    if (!taskId || !deps.tasks) return
+    const text = [
+      // 发给 Agent 的话不翻译
+      `生图出完了（${ids.length} 张），请自动校对一次：`,
+      '1. screenshot 截一次全图，compare_template 和模板整体对比一次；',
+      '2. 逐张看切图（view_image 写 img:<id>）：尺寸和图片位对不对、画风和模板一不一致、有没有带底色或杂边、有没有画错或缺东西；',
+      `3. 有要重出的：用 ask_user 列出这些图和各自的原因，问用户要不要交给出图工具重出（选项：全部重出 / 只重出其中几张 / 不用重出），这一轮不要自己 add_images；都没问题就回复一句，结束这一轮。${failed.length ? `\n没出来的：${failed.join('；')}` : ''}`,
+    ].join('\n')
+    const r = await deps.tasks.send(taskId, text)
+    if (!r.ok)
+      systemNote(
+        d.id,
+        t('生图出完了，但自动校对没发出去：{error}。要校对的话直接在对话里让 AI 看一遍', { error: r.info }),
+      )
   }
 
   /**
@@ -1671,7 +1741,7 @@ export function designsApi(deps: {
     return askJson(buildStyleExtractPrompt(d, d.messages, project), AiStyle, `style:${scope || randomUUID()}`, signal)
   }
 
-  /** 不经 AI 的活（出图、直接出原画、拆解图）：登记成对话的作业，出错写进对话 */
+  /** 不经 AI 的活（出图、直接出原画、部件图）：登记成对话的作业，出错写进对话 */
   function startJob(d: Design, fn: (job: Job) => Promise<void>) {
     const job = newJob(d)
     jobs.set(d.id, job)
@@ -1853,8 +1923,7 @@ export function designsApi(deps: {
       // 不收时其余的（标题、图片、标注）照常存，响应里带上服务端的设计，页面据此换成新的、把自己的改动放进撤销栈
       const job = jobs.get(d.id)
       // 还原的某一步在跑（会整棵换掉控件树、加切图）也按「AI 正在改」处理
-      const aiEditing =
-        (job?.status === 'running' && job.phase === 'design') || restoreRunning(d.restore)
+      const aiEditing = (job?.status === 'running' && job.phase === 'design') || restoreRunning(d.restore)
       const baseRev = typeof body?.baseRev === 'number' ? body.baseRev : undefined
       const stale = baseRev !== undefined && baseRev < d.rev
       const keepStructure = aiEditing || stale
@@ -1965,6 +2034,21 @@ export function designsApi(deps: {
       } catch (e) {
         return bad(c, (e as Error).message)
       }
+    })
+    // 图片资源的本地处理（缩放、高清化、裁透明边）：结果存成新的一版，逻辑在 image-tools/
+    .post('/:id/images/:imgId/process', async (c) => {
+      const d = await get(c.req.param('id'))
+      if (!d) return bad(c, t('设计不存在'), 404)
+      const p = ImageProcessInput.safeParse(await c.req.json().catch(() => ({})))
+      if (!p.success) return bad(c, z.prettifyError(p.error))
+      const err = await processDesignImage(d, c.req.param('imgId'), p.data, {
+        dir: imagesDir(d.id),
+        store: storeImage,
+        now,
+      })
+      if (err) return bad(c, err.error, err.status)
+      await save(d)
+      return c.json({ ...d, job: view(jobs.get(d.id)) })
     })
     // 一次生成好几张（「生成全部未生成的」）：正在生成别的图时排进这一轮的队列
     .post('/:id/images/generate', async (c) => {
@@ -2145,18 +2229,17 @@ export function designsApi(deps: {
       await save(d)
       return c.json({ ...d, job: view(jobs.get(d.id)) })
     })
-    // 拆件：confirm 用户看过件、确认没问题（下一轮按件拼界面）；recut 重新切件（拆解图留着）；
-    // resheet 拆解图也重出（意见写在 note 里，下一轮带进需求单）。AI 在跑时不能改
+    // 五步流程：confirm 用户确认白模（下一轮生图）；recut 回到白模（部件图留着，接着改白模）；
+    // resheet 部件图也重出（下一轮发消息前重出）。AI 在跑时不能改
     .post('/:id/parts', async (c) => {
       const d = await get(c.req.param('id'))
       if (!d) return bad(c, t('设计不存在'), 404)
-      if (jobs.get(d.id)?.status === 'running')
-        return bad(c, t('正在处理上一个请求，等它完成或先停止'), 409)
+      if (jobs.get(d.id)?.status === 'running') return bad(c, t('正在处理上一个请求，等它完成或先停止'), 409)
       const body = (await c.req.json().catch(() => ({}))) as { action?: string }
       const p = d.parts
-      if (!p || p.concept !== conceptOf(d).approved) return bad(c, t('这张模板还没有拆件'), 404)
+      if (!p || p.concept !== conceptOf(d).approved) return bad(c, t('这张模板还没有部件图'), 404)
       if (body.action === 'confirm') {
-        if (!p.elements.some((e) => e.box)) return bad(c, t('还没有对好位置的件，先让 AI 切件'))
+        if (p.status !== 'review') return bad(c, t('白模还没搭好，先让 AI 照部件图搭白模'))
         p.status = 'confirmed'
       } else if (body.action === 'recut') p.status = 'sheets'
       else if (body.action === 'resheet') d.parts = undefined

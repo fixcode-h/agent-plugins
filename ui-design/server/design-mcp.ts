@@ -26,7 +26,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { inspect } from './design-inspect.ts'
 import { compareTool } from './design-compare.ts'
-import { PARTS_TOOLS, PARTS_TOOL_NAMES, callPartsTool, type PartsSession } from './parts/tools.ts'
+import { PARTS_TOOLS, PARTS_TOOL_NAMES, RETIRED_PARTS_TOOLS, callPartsTool, type PartsSession } from './parts/tools.ts'
 import { describeTool } from '../shared/mcp-catalog/describe.ts'
 import { DESIGN_GUIDES, DESIGN_SUMMARY } from './design-tool-guides.ts'
 
@@ -44,6 +44,8 @@ import { DESIGN_GUIDES, DESIGN_SUMMARY } from './design-tool-guides.ts'
  */
 
 export interface Session {
+  /** 这次调用超了建议的批量但照样应用了：结果后面补的提醒（callTool 用完清掉） */
+  batchNote?: string
   design: Design
   state: OpsState
   images: z.infer<typeof AiImage>[]
@@ -61,8 +63,8 @@ export interface Session {
   /** 「先出原画」阶段：只能出原画、提问、看图，不能改控件树和列切图 */
   conceptOnly: boolean
   /**
-   * 拆件（模板确认以后）：cut 这一轮只切件、对位（parts_sheets / crop_parts / place_parts），不能搭界面；
-   * build 用户确认了件，这一轮先 build_from_parts 再照常改。件表改在 parts.manifest 上，这一轮结束后存进设计
+   * 部件图（模板确认以后，五步流程）：white 搭白模，不能出图；images 用户确认了白模，这一轮生图；built 平常改。
+   * 都多给 parts_sheets 看部件图。件表改在 parts.manifest 上，这一轮结束后存进设计
    */
   parts?: PartsSession
   /** 「AI 分析」：只读，不能改设计、出原画或提问，只能用检查类的工具 */
@@ -315,6 +317,7 @@ const BASE_TOOLS = [
       'widgets 写要用这张图的控件名数组（子控件里的写 "子控件名/控件名"，控件要是 Image、Border 或 Button），面板马上把画刷挂好（九宫格的按 Box），图一出来画布上就是它；先搭好控件再列图，每张图都写 widgets，不用再另外 update_widgets 设 "img:<id>"。只给预览数据用的图标（数据行里写 "img:<id>"）不写 widgets。' +
       'prompt 是英文的正向描述（画什么、形状、材质、颜色、细节），negative 是反向提示词（不能出现的东西）。' +
       `尺寸统一的同类小图标（边长不超过 ${SHEET_MAX_SIDE}，例如 96×96 的背包物品、技能、货币图标）写成一组：同一个 sheet（例如 "items"），面板让图片模型在一张干净的底色上把它们等间距排成格子，再自动切开，快很多；大图（底框、按钮、面板、插图）和尺寸不一样的不要写 sheet，一张张生成。一次最多 ${MAX_TOOL_IMAGES} 张。` +
+      '有部件图时（模板确认以后的生图）每张写 part：{"sheet": 部件图 id, "blocks": [块编号]}（或 "box" 部件图像素；背景图只写 sheet），面板从部件图截下那一块当第一张参考图、原画当风格参考交给生图重画，width、height 写图片位控件的精确尺寸；写了 part 就不写 ref。' +
       'images 原样传 JSON 数组，不要写成字符串。需要 1080p 以上的背景时直接写 2048×1152，提交前自检 width、height 都 ≤ 2048。背景图重出失败时只重试一次：prompt 去掉「高分辨率」这类容易让模型崩掉的词，尺寸降到 1920×1080，再失败就停手等用户决定；其他图重试时按原宽高比缩小，不要统一改成 16:9。',
     inputSchema: obj({ images: { type: 'array', items: { type: 'object' } } }, ['images']),
   },
@@ -410,7 +413,7 @@ const BASE_TOOLS = [
   {
     name: 'ask_user',
     description:
-      '动手之前先问用户（例如整体风格还没定），一次可以问几个问题，用户全部回答后一起交回来。每个问题写 question、header（4 个字以内的标签）、options（3~4 个，每个 label、desc；问风格时再写 style：选了以后用的英文风格描述），multiSelect 表示可以多选。问题本身能同时选好几项时（例如「要包含哪些页面」「要参考哪些风格」）把 multiSelect 设为 true，界面会按多选显示。用户总能自己输入别的答案。问了就不要再改设计，回复一句为什么先问。',
+      '动手之前先问用户（例如整体风格还没定），一次可以问几个问题，用户全部回答后一起交回来。每个问题写 question、header（4 个字以内的标签）、options（3~4 个，每个 label、desc；问风格时再写 style：选了以后用的英文风格描述），multiSelect 表示可以多选。问题本身能同时选好几项时（例如「要包含哪些页面」「要参考哪些风格」）把 multiSelect 设为 true，界面会按多选显示。用户总能自己输入别的答案。问了就不要再改设计，直接结束这一轮（问题卡片已经说清了，不用再解释为什么问）。',
     inputSchema: obj(
       {
         questions: {
@@ -505,13 +508,9 @@ const BASE_TOOLS = [
 export const TOOLS = [...BASE_TOOLS, ...PARTS_TOOLS]
 
 /** 拆件那一轮只给这些：切件、对位、看图、提问（工具少了模型选得准、说明也短） */
-const CUT_TOOLS = new Set(['parts_sheets', 'crop_parts', 'place_parts', 'view_image', 'inspect_image', 'ask_user'])
-
-/** 这一轮给 Agent 的工具：拆件轮只给切件那几个；拼界面轮多给 build_from_parts；平常不给拆件工具 */
+/** 这一轮给 Agent 的工具：有部件图（模板确认以后）多给 parts_sheets；平常不给 */
 export function toolsFor(s: Pick<Session, 'parts'>) {
-  if (s.parts?.stage === 'cut') return TOOLS.filter((x) => CUT_TOOLS.has(x.name))
-  if (s.parts?.stage === 'build')
-    return TOOLS.filter((x) => !PARTS_TOOL_NAMES.has(x.name) || x.name === 'build_from_parts')
+  if (s.parts) return [...TOOLS]
   return [...BASE_TOOLS]
 }
 
@@ -547,16 +546,49 @@ const countWidgets = (w: any): number =>
       )
     : 0
 
-/** 一次提交太多：退回去让 AI 拆成几次（一次输出太长，模型服务的连接容易中途断开） */
-function tooBig(items: number, widgets: number) {
-  if (items > MAX_TOOL_ITEMS)
-    return text(`一次最多 ${MAX_TOOL_ITEMS} 条，这次有 ${items} 条，没有应用。拆成几次调用，每次一块区域。`, true)
-  if (widgets > MAX_TOOL_WIDGETS)
-    return text(
-      `一次最多 ${MAX_TOOL_WIDGETS} 个控件（子控件也算），这次有 ${widgets} 个，没有应用。先搭外层的骨架，再分几次往里面加。`,
-      true,
-    )
-  return undefined
+/**
+ * 一次提交太多：上限是为了一次输出别太长（模型服务的连接容易中途断开）。已经完整发过来的就照样应用，
+ * 不再整批退回让 AI 重写一遍（2026-12-03 真实对话里退回一次白写了几十个控件）；只在回复后面提醒下次分批。
+ * 超过三倍的才退回：那么长的一次多半已经写乱了
+ */
+function tooBig(items: number, widgets: number): { reject?: ReturnType<typeof text>; note?: string } {
+  if (items > MAX_TOOL_ITEMS * 3)
+    return {
+      reject: text(`一次最多 ${MAX_TOOL_ITEMS} 条，这次有 ${items} 条，没有应用。拆成几次调用，每次一块区域。`, true),
+    }
+  if (widgets > MAX_TOOL_WIDGETS * 3)
+    return {
+      reject: text(
+        `一次最多 ${MAX_TOOL_WIDGETS} 个控件（子控件也算），这次有 ${widgets} 个，没有应用。先搭外层的骨架，再分几次往里面加。`,
+        true,
+      ),
+    }
+  if (items > MAX_TOOL_ITEMS || widgets > MAX_TOOL_WIDGETS)
+    return {
+      note: `（这次 ${items} 条、${widgets} 个控件，超过了一次 ${MAX_TOOL_ITEMS} 条、${MAX_TOOL_WIDGETS} 个控件的建议，已经照样应用；下次分几次提交，一次输出太长连接容易断。）`,
+    }
+  return {}
+}
+
+/** add_images 的 part 要指向这张模板真有的部件图和块：写错了马上退回，不等出图时才发现 */
+function partProblems(s: Session, list: z.infer<typeof AiImage>[]) {
+  const out: string[] = []
+  for (const img of list) {
+    if (!img.part) continue
+    const sh = s.parts?.manifest.sheets.find((x) => x.id === img.part!.sheet)
+    if (!sh || !sh.file) {
+      const ids = (s.parts?.manifest.sheets ?? []).filter((x) => x.file).map((x) => x.id)
+      out.push(
+        `${img.id}：没有部件图 ${img.part.sheet}${ids.length ? `（有：${ids.join('、')}）` : '（这张模板没有部件图，改写 ref 或按描述生成）'}`,
+      )
+      continue
+    }
+    const missing = (img.part.blocks ?? []).filter((n) => !sh.blocks.some((b) => b.n === n))
+    if (missing.length) out.push(`${img.id}：${sh.id} 里没有块 ${missing.join('、')}（parts_sheets 看编号）`)
+    if (sh.category !== 'background' && !img.part.blocks?.length && !img.part.box)
+      out.push(`${img.id}：part 要写 blocks（块编号）或 box（部件图像素）`)
+  }
+  return out
 }
 
 /** 只读分析时也要挡掉：会改设计、出原画或让用户回答的工具 */
@@ -804,7 +836,17 @@ function unstring(v: any, key = ''): any {
   return v
 }
 
+/** 调工具：超了建议批量但照样应用的，在结果后面补一句提醒（tooBig） */
 async function callTool(s: Session, raw: string, args: any) {
+  s.batchNote = undefined
+  const r = await callToolInner(s, raw, args)
+  const note = s.batchNote
+  s.batchNote = undefined
+  if (!note || r.isError) return r
+  return { ...r, content: [...r.content, { type: 'text', text: note }] }
+}
+
+async function callToolInner(s: Session, raw: string, args: any) {
   const name = ALIASES[raw] ?? raw
   const a = unstring(args && typeof args === 'object' ? args : {})
   const at = (x: any) => (str(x?.in) ? { in: str(x.in) } : {})
@@ -817,28 +859,19 @@ async function callTool(s: Session, raw: string, args: any) {
   // 区块确认去掉了（2026-12-03 改成拆件）：旧习惯调用时说清楚改用什么
   if (name === 'propose_layout')
     return text(
-      '拆区块已经去掉了，改成拆件：模板确认后面板自动出拆解图，这一轮用 parts_sheets、crop_parts、place_parts 切件、对位，用户确认件以后再 build_from_parts 拼界面。',
+      '拆区块已经去掉了，现在是「部件图 → 白模 → 生图」：模板确认后面板自动出部件图，你用 parts_sheets 看部件图、照它和原画搭白模，用户确认白模后再 add_images（写 part）生图。',
       true,
     )
-  // 拆件轮：用户确认件之前不搭界面、不列切图
-  if (s.parts?.stage === 'cut' && (MUTATING.has(name) || name === 'generate_concepts'))
+  // 白模轮：用户确认白模之前不出图（白模可能要调整，图片花钱）
+  if (s.parts?.stage === 'white' && (name === 'add_images' || name === 'generate_concepts'))
     return text(
-      '现在是拆件这一轮：用户确认件之前不能搭界面、不能列切图、不能出原画。用 parts_sheets、crop_parts、place_parts 切件、对位，回复两三句后结束这一轮。',
+      '现在是白模这一轮：搭正式布局（控件、文字样式和颜色），图片位先不挂图、不出图、不出原画。搭完截一次全图、回复两三句就停下，等用户确认白模后下一轮再生图。',
       true,
     )
-  if (PARTS_TOOL_NAMES.has(name)) {
-    if (!s.parts) return text('现在不在拆件流程里：确认模板以后面板才出拆解图、给拆件工具', true)
-    if (name === 'build_from_parts') s.history.push(snapshot(s))
-    const r = await callPartsTool(s.parts, s.design, name, a)
-    if (r.out) {
-      s.state = { ...s.state, root: r.out.root, components: r.out.components }
-      s.data = r.out.data
-      // 切图直接进设计的图片列表：截图、画布马上要用它们；这一轮停掉了也只是多几张没引用的图
-      s.design.images = r.out.images
-      s.applied++
-      s.onChange(s)
-    } else if (name === 'build_from_parts') s.history.pop()
-    return text(r.result.text, !!r.result.isError)
+  if (PARTS_TOOL_NAMES.has(name) || RETIRED_PARTS_TOOLS[name]) {
+    if (!s.parts) return text(RETIRED_PARTS_TOOLS[name] ?? '现在没有部件图：确认模板以后面板才出部件图', true)
+    const r = await callPartsTool(s.parts, name)
+    return text(r.text, !!r.isError)
   }
   if (s.conceptOnly && MUTATING.has(name))
     return text(
@@ -872,7 +905,8 @@ async function callTool(s: Session, raw: string, args: any) {
     if (keys > MAX_TOOL_KEYS)
       return text(`一次最多 ${MAX_TOOL_KEYS} 个关键帧，这次有 ${keys} 个，没有应用。分几次写，或者改用 presets。`, true)
     const big = tooBig(list.length, widgets)
-    if (big) return big
+    if (big.reject) return big.reject
+    s.batchNote = big.note
   }
   switch (name) {
     case 'get_layout':
@@ -1017,7 +1051,7 @@ async function callTool(s: Session, raw: string, args: any) {
       if (!p.success) return text(z.prettifyError(p.error), true)
       // 图集只放尺寸统一的小图标：和这一轮已经列出的同一个 sheet 的一起看
       const merged = [...s.images.filter((x) => !p.data.some((y) => y.id === x.id)), ...p.data]
-      const bad = sheetProblems(merged)
+      const bad = [...sheetProblems(merged), ...partProblems(s, p.data)]
       if (bad.length) return text(`没有记下：\n${bad.join('\n')}`, true)
       s.history.push(snapshot(s))
       for (const img of p.data) s.images = [...s.images.filter((x) => x.id !== img.id), img]
@@ -1111,7 +1145,7 @@ async function callTool(s: Session, raw: string, args: any) {
       const p = z.array(DesignQuestion).min(1).max(6).safeParse(qs.map(toQuestion))
       if (!p.success) return text(z.prettifyError(p.error), true)
       s.questions = p.data
-      return text('已记下，用户回答后会一起交回来。回复一句为什么先问，就结束这一轮。')
+      return text('已记下，用户回答后会一起交回来。现在就结束这一轮，不用再回复。')
     }
     case 'duplicate_widgets':
       return apply(

@@ -3,26 +3,27 @@ import path from 'node:path'
 import type { ConceptImage, Design } from '../../shared/design.ts'
 import { t } from '../../shared/i18n.ts'
 import { keySheet, sheetBlocks } from '../../shared/parts/blocks.ts'
-import { PartsManifest, type PartsSheet } from '../../shared/parts/schema.ts'
+import { PartsManifest, type PartRef, type PartsSheet } from '../../shared/parts/schema.ts'
+import { cutFromSheet, unionBox } from '../../shared/parts/cut.ts'
 import type { RestoreThresholds } from '../../shared/restore/thresholds.ts'
 import { decodePng, encodePng, type Img } from '../image.ts'
 import { sheetSource, type SheetCtx } from './sources.ts'
 import type { PartsSession } from './tools.ts'
 
 /**
- * 拆件接进设计对话（designs.ts 只调这里）：
- * - 模板确认后的第一轮先出拆解图（ensureSheets），再起设计 AI 切件、对位（stage cut），切完停下等用户确认；
- * - 用户确认后的那一轮（stage build）先 build_from_parts 拼界面，再照常改；之后（built）就是平常的设计对话。
+ * 五步流程（原画 → 部件图 → 白模 → 生图 → 导出，用户 2026-12-03 定）接进设计对话（designs.ts 只调这里）：
+ * - 模板确认后先出部件图（ensureSheets：零部件图若干张 + 背景图一张），再起设计 AI 搭白模（stage white），搭完停下等用户；
+ * - 用户确认白模后的那一轮（stage images）AI 列切图、每张照部件图那一块重画；出完面板让 AI 校对一次，之后（built）就是平常的设计对话。
  * 件表存在设计里（Design.parts），同时写一份 manifest.json 到设计目录 parts/<模板 id>/
  */
 
-export type PartsStage = 'cut' | 'build' | 'built'
+export type PartsStage = 'white' | 'images' | 'built'
 
-/** 这张模板现在到拆件的哪一步 */
+/** 这张模板现在到五步流程的哪一步（还没有部件图也算 white：发消息前先出部件图） */
 export function partsStageOf(d: Design, concept: string): PartsStage {
   const p = d.parts
-  if (!p || p.concept !== concept) return 'cut'
-  return p.status === 'confirmed' ? 'build' : p.status === 'built' ? 'built' : 'cut'
+  if (!p || p.concept !== concept) return 'white'
+  return p.status === 'confirmed' ? 'images' : p.status === 'built' ? 'built' : 'white'
 }
 
 export interface PartsDeps {
@@ -47,7 +48,7 @@ const readImg = async (deps: PartsDeps, id: string, file: string) => {
 }
 
 /**
- * 这张模板还没有件表：出拆解图、算好切块建议，记成新的件表（旧模板的件表换掉）。
+ * 这张模板还没有件表：出部件图、算好每块的框，记成新的件表（旧模板的件表换掉）。
  * 生图方式带不了参考图（本机 ComfyUI、Gemini 标签页）时不出，件表里写一句，设计 AI 全部从原画抠
  */
 export async function ensureSheets(
@@ -56,9 +57,10 @@ export async function ensureSheets(
   tpl: ConceptImage,
   o: {
     templateFile: string
-    /** 生图方式能不能带参考图（能才出拆解图） */
+    /** 生图方式能不能带参考图（能才出部件图） */
     canRefer: boolean
-    parallel: boolean
+    /** 生图方式记得住同一个对话（GPT 网页版）：零部件图由它决定出几张 */
+    conversational: boolean
     generate: (
       prompt: string,
       refs: string[],
@@ -80,10 +82,10 @@ export async function ensureSheets(
     source: { sheets: 'none', at: deps.now() },
   })
   if (!o.canRefer) {
-    m.warnings.push(t('现在的生图方式带不了参考图，没有出拆解图：所有件都从原画抠'))
+    m.warnings.push(t('现在的生图方式带不了参考图，没有出部件图：白模和生图都照原画做'))
   } else {
     let conversation: string | undefined
-    o.progress.want = 3
+    o.progress.want = 2
     const src = sheetSource('generated')!
     const sheets = await src.sheets({
       template: o.templateFile,
@@ -93,7 +95,7 @@ export async function ensureSheets(
         o.generate(prompt, refs, signal, (id) => (conversation ??= id), onText),
       onItem: o.onItem,
       store: (buf) => deps.storeImage(d, buf),
-      parallel: o.parallel,
+      conversational: o.conversational,
       onProgress: (text) => {
         o.progress.got++
         o.progress.text = text
@@ -104,7 +106,12 @@ export async function ensureSheets(
     for (const s of sheets) {
       if (s.error || !s.file) {
         out.push({ ...s, blocks: [] })
-        m.warnings.push(t('拆解图「{id}」没出来，这一类从原画抠：{error}', { id: s.id, error: s.error ?? '' }))
+        m.warnings.push(t('部件图「{id}」没出来，这部分照原画做：{error}', { id: s.id, error: s.error ?? '' }))
+        continue
+      }
+      // 背景图整张就是一件，不切块
+      if (s.category === 'background') {
+        out.push({ ...s, blocks: [] })
         continue
       }
       const img = await readImg(deps, d.id, s.file)
@@ -112,18 +119,18 @@ export async function ensureSheets(
     }
     m.sheets = out
     m.source = { sheets: 'generated', conversation, at: deps.now() }
-    if (out.every((s) => s.error)) m.warnings.push(t('拆解图一张都没出来，所有件都从原画抠'))
+    if (out.every((s) => s.error)) m.warnings.push(t('部件图一张都没出来，白模和生图都照原画做'))
   }
   d.parts = m
   await writeManifest(deps, d)
   return m
 }
 
-/** 这一轮给设计 AI 的拆件会话：件表改在副本上，这一轮结束后 finishParts 存回设计 */
+/** 这一轮给设计 AI 的部件图会话：件表改在副本上，这一轮结束后 finishParts 存回设计 */
 export function partsSession(
   deps: PartsDeps,
   d: Design,
-  stage: 'cut' | 'build',
+  stage: 'white' | 'images' | 'built',
   o: { templateFile: string; dir: string; thresholds: RestoreThresholds },
 ): PartsSession {
   return {
@@ -140,11 +147,28 @@ export function partsSession(
   }
 }
 
-/** 这一轮改了件表：存回设计；切件轮切出了东西就停下等用户确认 */
-export function finishParts(d: Design, p: PartsSession | undefined) {
-  if (!p?.changed) return false
+/** 这一轮结束：白模轮改了控件树就记成「白模搭好了，等用户确认」；改了件表的存回设计 */
+export function finishParts(d: Design, p: PartsSession | undefined, treeChanged: boolean) {
+  if (!p) return false
   const m = p.manifest
-  if (p.stage === 'cut' && m.elements.length) m.status = 'review'
+  if (p.stage === 'white' && treeChanged && m.status !== 'review') {
+    m.status = 'review'
+    p.changed = true
+  }
+  if (!p.changed) return false
   d.parts = m
   return true
+}
+
+/** 部件图上的一块（PartRef）：去掉底、裁出来的 PNG，生图时当第一张参考图；背景图不写块就是整张 */
+export async function partCropPng(deps: PartsDeps, d: Design, ref: PartRef): Promise<Buffer | undefined> {
+  const sh = d.parts?.sheets.find((s) => s.id === ref.sheet)
+  if (!sh?.file) return undefined
+  const img = await readImg(deps, d.id, sh.file)
+  if (sh.category === 'background' && !ref.blocks?.length && !ref.box) return encodePng(img)
+  const picked = ref.blocks?.length ? sh.blocks.filter((b) => ref.blocks!.includes(b.n)) : []
+  const region = ref.box ?? (picked.length ? unionBox(picked) : undefined)
+  if (!region) return undefined
+  const cut = cutFromSheet(keySheet(img), region)
+  return cut ? encodePng(cut) : undefined
 }

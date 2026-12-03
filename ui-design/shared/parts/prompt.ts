@@ -1,33 +1,18 @@
-import type { PartsManifest, SheetCategory } from './schema.ts'
-import { PARTS_MIN_SCORE, partNeedsLook } from './schema.ts'
+import type { PartsManifest } from './schema.ts'
 
 /**
- * 拆件的提示词：给 GPT 的拆解图需求单（英文，图片模型对英文的约束跟得更紧），
- * 和给设计 AI 的拆件轮、拼界面轮说明（中文，和设计提示词的其他部分一致）
+ * 部件图流程的提示词：给生图的背景图、零部件图需求单（英文，图片模型对英文的约束跟得更紧），
+ * 和给设计 AI 的白模轮、生图轮说明（中文，和设计提示词的其他部分一致）
  */
 
-const WHAT: Record<SheetCategory, string> = {
-  large:
-    'ONLY the large parts: the full-screen background, window panels, top bar, bottom frame, character portrait or big artwork. One or two parts per row, each with the same aspect ratio it has in the screen.',
-  medium:
-    'ONLY the mid-size controls: buttons, tabs, item slots / cells, progress bars, avatar frames. Every state of the same control goes in ONE ROW, left to right: normal, hover, pressed, disabled (or selected). A different control starts a new row.',
-  icon: 'ONLY the icons: item icons, badges, emblems, currency symbols. Arrange them in a tidy grid, one icon per cell.',
-}
-
-/** 一张拆解图的需求单：附件是模板（照它的画风） */
-export function sheetPrompt(category: SheetCategory, o: { web?: boolean; note?: string }) {
+/** 背景图的需求单：附件是模板，只要整屏背景，不带任何界面元素 */
+export function backgroundSheetPrompt(o: { web?: boolean; note?: string }) {
   return [
-    `The attached image is the approved ${o.web ? 'web page' : 'game UI'} design. Draw a UI parts sheet from it for slicing into game-engine assets. This sheet contains ${WHAT[category]}`,
+    `The attached image is the approved ${o.web ? 'web page' : 'game UI'} design. Redraw ONLY its full-screen BACKGROUND, at the same size and aspect ratio, for use as the bottom layer of the screen.`,
     [
       'Rules:',
-      // 用户 2026-12-03 定：GPT 能出真透明就要透明底（绿底会抠掉界面里本来的绿色、边上留绿边），实在出不了才退回纯绿底
-      '1. TRANSPARENT background: output a real transparent PNG (alpha channel); nothing is drawn behind or between the parts. Do NOT draw a checkerboard or any pattern to suggest transparency. Only if you truly cannot output transparency, use ONE flat pure green #00FF00 instead. No grid lines, numbers, labels, text, watermark, and no shadows cast on the background.',
-      '2. Leave clear gaps between parts (at least 10% of the part width). Parts never overlap, never touch, and do not form a picture.',
-      '3. Containers are drawn EMPTY: panels, slots, buttons and tabs contain no icons, text or child elements; keep their own inner texture and material.',
-      '4. Buttons and tabs have no text. Icons have no frame or outer glow behind them. Glow and selection highlights are drawn as a separate state.',
-      '5. Repeated identical elements are drawn only ONCE (one slot for a grid of 35 slots; plus one selected slot if the screen has a selected state).',
-      '6. Stretchable frames (panels, bottom frames, button backgrounds) have complete corner ornaments, and their four edges and center are an even texture that can be 9-slice stretched.',
-      '7. Art style, materials, outline thickness and lighting direction match the attached design exactly. Draw each part as large and crisp as the sheet allows.',
+      '1. Remove every UI element: no panels, frames, windows, bars, buttons, tabs, slots, icons, characters in front, text, numbers or watermark. Fill where they were with the background that would be behind them.',
+      '2. Keep the same scene, lighting, colors and art style as the attached design. Opaque image, no transparency.',
     ].join('\n'),
     o.note ? `Extra request from the user: ${o.note}` : '',
   ]
@@ -35,38 +20,70 @@ export function sheetPrompt(category: SheetCategory, o: { web?: boolean; note?: 
     .join('\n\n')
 }
 
-/** 拆件轮（模板确认了、件还没确认）：只切件、对位，不拼界面 */
-export function partsCutSection(m: PartsManifest, tpl: { id: string; width: number; height: number }) {
-  const sheets = m.sheets
+/**
+ * 一张零部件图的需求单（用户 2026-12-03 定：整张透明底、不标编号、一张别放太多，分几张由出图工具自己定）。
+ * 第一张附模板；之后几张在同一个出图对话里接着要「还没画过的」，出图工具说都画完了就停（index 从 1 开始）
+ */
+export function partsSheetPrompt(index: number, o: { web?: boolean; note?: string; perSheet: number }) {
+  const first = index === 1
+  return [
+    first
+      ? `The attached image is the approved ${o.web ? 'web page' : 'game UI'} design. Draw UI PARTS SHEETS from it for slicing into game-engine assets: every distinct visual part of the screen, split over several images. Decide yourself how many images are needed. This is image 1: draw the first group of at most ${o.perSheet} parts.`
+      : `Draw parts image ${index}: the next group of at most ${o.perSheet} parts of the same design that are NOT in the earlier parts images of this conversation. If every part has already been drawn, do not draw an image; just answer with the single word DONE.`,
+    [
+      'Rules:',
+      // 用户 2026-12-03 定：零部件图整张透明底；出不了透明才退回纯绿底
+      '1. TRANSPARENT background: a real transparent PNG (alpha channel); nothing is drawn behind or between the parts. Do NOT draw a checkerboard. Only if you truly cannot output transparency, use ONE flat pure green #00FF00 instead.',
+      '2. NO numbers, labels, captions, grid lines, text or watermark anywhere in the image.',
+      `3. At most ${o.perSheet} parts in this image, drawn large and crisp, with clear gaps between them (at least 10% of the part width). Parts never overlap or touch.`,
+      '4. Every state of the same control goes in ONE ROW, left to right: normal, hover, pressed, disabled (or selected).',
+      '5. Containers are drawn EMPTY: panels, slots, buttons and tabs contain no icons, text or child elements; keep their own texture and material. Buttons and tabs have no text.',
+      '6. Repeated identical elements are drawn only ONCE. The full-screen background is NOT a part (it is drawn separately).',
+      '7. Stretchable frames have complete corner ornaments and even edges and center that can be 9-slice stretched. Art style, materials, outline and lighting match the attached design exactly.',
+    ].join('\n'),
+    o.note ? `Extra request from the user: ${o.note}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+}
+
+const sheetsList = (m: PartsManifest) =>
+  m.sheets
     .map(
       (s) =>
-        `- ${s.id}（${s.category}，${s.width}×${s.height}${s.error ? `，没出来：${s.error}` : `，${s.blocks.length} 块建议`}）`,
+        `- ${s.id}（${s.category === 'background' ? '背景图' : '零部件图'}，${s.width}×${s.height}${s.error ? `，没出来：${s.error}` : s.category === 'background' ? '' : `，${s.blocks.length} 块`}）`,
     )
     .join('\n')
-  const done = m.elements.length
-    ? `\n之前已经切了 ${m.elements.length} 件（用户说了要怎么改就在这个基础上改：同一个 id 再切一次会替换，不要的用 crop_parts 的 remove 删掉）：\n${m.elements
-        .map((e) => `- ${e.id}（${e.name}，${e.kind}${partNeedsLook(e) ? '，要看' : ''}）`)
-        .join('\n')}\n`
-    : ''
-  return `## 拆件：把模板切成一件件素材（这一轮只切件、对位，不拼界面）
-模板：${tpl.id}（${tpl.width}×${tpl.height}，看图时 source 写 "concept:${tpl.id}"）。
-${sheets ? `GPT 已经按类别出好拆解图（透明底、一格一件、不带字；底已经去掉了）：\n${sheets}` : '这次没有拆解图（图片来源出不了），所有件都从原画抠。'}
-${done}
-步骤：
-1. parts_sheets 拿到每张拆解图和标好编号的切块建议图，用读图的能力看建议图，判断每块是什么。
-2. crop_parts 一次批量切下（每次最多 40 件）：id 用 snake_case，name 用英文 PascalCase 加类型前缀（之后就是控件名，例如 Panel_Bag、Btn_Use、Slot_Item、Icon_Gem），写 kind 和 state（同一个控件的各态用同一个 id、不同 state）；能拉伸的框写 nineSlice。来源用块编号（几块合成一件写几个编号）；建议不对（两件粘在一起、一件被切成两块）就自己写 box。拆解图里没有、原画里有的件写 from "concept" + box 从原画抠（box 是原画像素）。文字不切图，写成 kind "text" 的项：box（原画像素）和 text（content、px 字高、color、align、bold）。
-3. place_parts 把切下的件贴回原画找位置（不写 ids 就是全部）；分数低于 ${PARTS_MIN_SCORE} 或没找到的，用 view_image 看一眼：是 GPT 画得和原画不一样就改成从原画抠（crop_parts 同一个 id、from "concept"），只是找错了位置就写 near 再找一次。
-4. 切完、对完就**停下**：回复两三句，说切了几件、哪些是从原画抠的、哪些要用户看一眼。用户确认件没问题后，下一轮再拼界面；这一轮不要搭控件树、不要列切图。
-- 不要一件一件截图核对，件的总览图 crop_parts 已经返回了。
+
+/** 白模轮（部件图出好了、用户还没确认白模）：照部件图和原画搭正式布局，不出图，搭完停下 */
+export function partsWhiteSection(m: PartsManifest, tpl: { id: string; width: number; height: number }, size: string) {
+  const sheets = sheetsList(m)
+  return `## 白模：照部件图和原画搭正式布局（这一轮不出图）
+模板：${tpl.id}（${tpl.width}×${tpl.height}，看图时 source 写 "concept:${tpl.id}"），设计稿 ${size}。
+${sheets ? `生图已经把原画拆成部件图（背景图一张，零部件图透明底、不带字）：\n${sheets}` : '这次没有部件图（生图方式出不了），照原画搭。'}
+${m.status === 'review' ? '\n白模已经搭过一版了：这一轮按用户说的改，不要从头重搭。\n' : ''}
+白模是正式的界面布局，只是还没有图片：
+1. 先 parts_sheets 看部件图和每块的编号（预览图用读图的能力看），再用 view_image / inspect_image 看原画，量准位置、尺寸和颜色，换算到设计稿 ${size}。
+2. 搭控件树：先 replace_widget 换成几个大区块的骨架，再按区域 add_widgets。结构要有语义：谁在谁里面、重复的（格子、列表行、页签）抽成子控件 + 列表 / 网格 + 假数据。
+3. 文字全部是正式的：内容、字号、颜色、粗细、描边 / 阴影照原画写进 TextBlock；进度条写好颜色和数值。
+4. 要图的地方放 Image 控件（背景、面板底框、按钮底、格子底、图标、装饰），名字带类型前缀（Bg_、Panel_、Btn_、Slot_、Icon_、Deco_），**先不挂图、不调 add_images**；它们在画布上按现有的样子显示范围。在控件的说明或名字里能看出它对应部件图的哪一块，下一步生图要用。
+5. 搭完截一次全图（screenshot），回复两三句说搭了哪些区域、哪些图片位，然后**停下**：用户要先看白模、可能要调整，确认后才开始生图。这一轮不要 add_images、不要出原画。
 `
 }
 
-/** 拼界面轮（用户确认了件）：一次 build_from_parts，再补语义 */
-export function partsBuildSection(m: PartsManifest, tpl: { id: string; width: number; height: number }) {
-  return `## 拼界面：按确认的件拼控件树
-模板：${tpl.id}（${tpl.width}×${tpl.height}，看图时 source 写 "concept:${tpl.id}"）。用户已经确认了 ${m.elements.length} 件素材（名字、类型、位置都在件表里）。
-1. 先调一次 build_from_parts：面板按件表编好控件树（容器 + 九宫格底图、按钮各态、文字、重复的抽成子控件 + 网格 + 假数据），返回控件数、校验分和跑位的元素。不要用 add_widgets 从零手搭。
-2. 按返回的问题改几处（update_widgets、rename_widgets），再补语义：控件名、数据绑定、原画里没有的状态、需要的动画。
-3. 收尾只截一次全图（screenshot）、和模板整体对比一次（compare_template 不写 region），不要每块都截图对比。
+/** 生图轮（用户确认了白模）：每个图片位照部件图那一块、按精确尺寸重画，默认透明底 */
+export function partsImagesSection(m: PartsManifest, tpl: { id: string; width: number; height: number }, size: string) {
+  const sheets = sheetsList(m)
+  return `## 生图：给白模的每个图片位重画一张透明底小图
+模板：${tpl.id}（${tpl.width}×${tpl.height}，source "concept:${tpl.id}"），设计稿 ${size}。用户已经确认了白模。
+${sheets ? `部件图：\n${sheets}` : '这次没有部件图，照原画写 ref。'}
+1. parts_sheets 看部件图的块编号；get_tree 列出白模里所有的图片位（还没挂图的 Image 控件）。
+2. 一次 add_images 列出全部要出的图（一次最多 16 张，多了分几次）：**每个部件都重画**，不直接用部件图里的那块。每张写：
+   - part：{"sheet": 部件图 id, "blocks": [块编号]}（几块合成一件写几个；建议不对时写 "box" 部件图像素）。面板从部件图截下这一块当第一张参考图、原画当风格参考交给生图；
+   - width、height：这张图在白模里的**精确显示尺寸**（就是图片位控件的尺寸，设计稿像素），生图按这个尺寸出；
+   - prompt：英文写清楚是什么、形状、材质、颜色；transparent 保持默认 true（透明底）；能拉伸的框写 nineSlice；
+   - widgets：挂到哪几个图片位控件（重复的格子只出一张，挂到全部）；列表里每行不同的物品图标是数据，同尺寸的写同一个 sheet 一起出。
+   背景用背景图那张（part 写背景图的 sheet，不写 blocks），尺寸写设计稿全屏。
+3. 列完就结束这一轮，回复一句列了几张：图由面板一张张出、出一张挂一张；全部出完后面板会让你校对一次。
 `
 }
