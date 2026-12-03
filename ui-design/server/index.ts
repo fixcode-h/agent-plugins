@@ -4,7 +4,7 @@ import { Hono } from 'hono'
 import type { ActivateServer } from '../../sdk/server.ts'
 import type { Project } from '../shared/schema.ts'
 import { DATA_DIR, dataPath, readJson } from './store.ts'
-import { designsApi, setDesignsDir } from './designs.ts'
+import { DESIGN_MODE, designsApi, setDesignsDir } from './designs.ts'
 import { adoptOwnersOnce } from './design-owners.ts'
 import { TOOLS } from './design-mcp.ts'
 import { DESIGN_GUIDES, DESIGN_SUMMARY } from './design-tool-guides.ts'
@@ -65,19 +65,23 @@ const activate: ActivateServer = async (ctx) => {
     projects,
     enable,
     adopt: (list) => adoptOwnersOnce(list, { dataDir: ctx.dataDir, panel: projects.list, enable, log: ctx.log.info }),
+    tasks: ctx.tasks,
   })
   // 按项目启用（1.4.0）：启动时就归一次，不然没在任何项目里打开时页面进不去、永远轮不到归属
   void designs.loadProjects().catch((e) => ctx.log.warn('UI 设计：读 UI 项目失败', { error: (e as Error).message }))
   const app = new Hono().route('/designs', designs.routes)
   return {
     fetch: (req) => app.fetch(req),
-    // 设置 →「MCP」的能力目录（插件接口 8）：design 工具不经 tools(run)，只在设计页的 AI 对话里自己开会话
+    // 设计对话是面板的对话（插件接口 23，ADR 0096）：这一轮的 design 工具、规则和设计现状由插件给，别的对话不挂
+    tools: (run) =>
+      run.pluginTask === DESIGN_MODE ? designs.openTurn(run) : { skip: ctx.t('只在 UI 设计页的设计对话里挂') },
+    // 设置 →「MCP」的能力目录（插件接口 8）
     catalog: () => ({
       servers: [
         {
           name: 'design',
           summary: DESIGN_SUMMARY,
-          attach: ctx.t('只在 UI 设计页的 AI 对话里（每轮一个会话，只能改这份设计）'),
+          attach: ctx.t('只在 UI 设计页的设计对话里（每轮一个会话，只能改这份设计）'),
           tools: () => TOOLS.map((x) => ({ ...x, ...(DESIGN_GUIDES[x.name] && { guide: DESIGN_GUIDES[x.name] }) })),
         },
       ],

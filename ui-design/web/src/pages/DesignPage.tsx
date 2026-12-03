@@ -1,9 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { TabBar, TabItem } from '@/components/ui/tab-bar'
 import { toast } from '@/lib/toast'
-import { saveText } from '@/lib/save-file'
-import { copyText } from '@/lib/copy-text'
-import { designChatMarkdown } from '@shared/chat/export'
 import {
   ChevronDown,
   Clapperboard,
@@ -12,8 +9,6 @@ import {
   Settings2,
   Workflow,
   Download,
-  Copy,
-  FileText,
   Layers,
   FileJson,
   FileArchive,
@@ -111,7 +106,14 @@ import { StageSteps } from '@/components/design/StageSteps'
 import { ComponentsPanel } from '@/components/design/ComponentsPanel'
 import { VersionCompare, VersionsButton } from '@/components/design/Versions'
 import { DEVICE_WIDTH, webExport, webReactExport, type Device } from '@shared/web'
-import { DesignChat, parseSource, sourceKey, type DesignRequest } from '@/components/design/DesignChat'
+import {
+  DesignChat,
+  parseSource,
+  sourceKey,
+  type DesignRequest,
+  type DesignSendExtra,
+  type DesignSendResult,
+} from '@/components/design/DesignChat'
 import { ConceptInspector } from '@/components/design/stages/ConceptInspector'
 import { stageView } from '@/components/design/stages/registry'
 import { ConceptBoard } from '@/components/design/ConceptBoard'
@@ -120,7 +122,6 @@ import type { CompareMode } from '@/components/design/CompareOverlay'
 import { CanvasCapture } from '@/components/design/CanvasCapture'
 import { ComfyWebDialog } from '@/components/comfy/ComfyWeb'
 import { ResizeHandle, usePaneWidth } from '@/components/ui/resize'
-import type { ChatRun } from '@/components/tasks/ChatModelPicker'
 import { DesignProjectDialog } from '@/components/design/DesignProjectDialog'
 import { NewDesign, SIZES } from '@/components/design/NewDesign'
 import { RestoreWorkspace } from '@/components/design/restore/RestoreWorkspace'
@@ -850,24 +851,12 @@ function Designer({ id }: { id: string }) {
     }
   }
 
-  const send = async (
-    text: string,
-    run: ChatRun,
-    attachments: Attachment[],
-    extra: {
-      askUser: boolean
-      style?: string
-      styleName?: string
-      answers?: { question: string; answer: string }[]
-      concept: boolean
-      inpaint?: boolean
-      /** 「先出原画」时一次出几张，和每张图生成几版分开 */
-      conceptCount?: number
-      refs?: WidgetCitation[]
-    },
-  ) => {
-    // 这一轮还在跑：走补充的通道，能插话就交给这一轮，收不下就在这一轮结束后自动接着处理
-    const running = server?.job?.status === 'running'
+  /**
+   * 设计对话发一句话之前（面板对话的 beforeSend，以及页面替用户发的话）：只重绘蒙版、只有效果图标记的，
+   * 页面自己处理、不进对话（handled）；其余把设置、标注、引用、附件交给服务端，标注发出后从图上清掉。出错抛出
+   */
+  const send = async (text: string, attachments: Attachment[], extra: DesignSendExtra): Promise<DesignSendResult> => {
+    const running = !!extra.working
     // 只重绘蒙版：本机 ComfyUI 按蒙版做真正的局部重绘；别的生图方式只能整张重画，先告诉用户再照常发送
     if (extra.inpaint && !running) {
       const mark = doc.annotations.find((a) => a.shape === 'mask' && a.target.startsWith('concept:') && hasMask(a))
@@ -876,23 +865,11 @@ function Designer({ id }: { id: string }) {
           toast(t('当前生成方式不支持局部重绘，已改成整张重画'))
         } else {
           const cid = mark.target.slice('concept:'.length)
-          try {
-            ed.absorb(await api.saveDesign(id, doc))
-            ed.absorb(
-              await api.inpaintConcept(id, {
-                id: cid,
-                mask: mark,
-                text: text.trim(),
-                source,
-              }),
-            )
-            ed.change((d) => ({ ...d, annotations: d.annotations.filter((a) => a.id !== mark.id) }), 'ann:sent')
-            toast.success(t('已按蒙版局部重绘，新的一张在原画里'))
-            return true
-          } catch (e) {
-            toast.error((e as Error).message)
-            return false
-          }
+          ed.absorb(await api.saveDesign(id, doc))
+          ed.absorb(await api.inpaintConcept(id, { id: cid, mask: mark, text: text.trim(), source }))
+          ed.change((d) => ({ ...d, annotations: d.annotations.filter((a) => a.id !== mark.id) }), 'ann:sent')
+          toast.success(t('已按蒙版局部重绘，新的一张在原画里'))
+          return { handled: true }
         }
       }
     }
@@ -901,10 +878,7 @@ function Designer({ id }: { id: string }) {
     const imgMarks = doc.annotations.filter((a) => a.target.startsWith('img:'))
     const annotations = running ? doc.annotations : doc.annotations.filter((a) => !a.target.startsWith('img:'))
     if (imgMarks.length && !running) {
-      if (source.kind === 'none') {
-        toast.error(t('先在对话框下面选生成图片的方式'))
-        return false
-      }
+      if (source.kind === 'none') throw new Error(t('先在对话框下面选生成图片的方式'))
       const next = { ...doc, annotations }
       for (const imgId of new Set(imgMarks.map((a) => a.target.slice(4)))) {
         const img = doc.images.find((i) => i.id === imgId)
@@ -917,72 +891,29 @@ function Designer({ id }: { id: string }) {
             next,
           ))
         )
-          return false
+          throw new Error(t('图片没有重新生成'))
       }
       ed.change((d) => ({ ...d, annotations: d.annotations.filter((a) => !a.target.startsWith('img:')) }), 'ann:sent')
       toast.success(t('已按标记重新生成图片'))
       // 没有效果图上的标注、也没有附件时，这条消息只是图片的修改意见
-      if (!annotations.length && !attachments.length) return true
+      if (!annotations.length && !attachments.length) return { handled: true }
     }
+    // 这一轮还在跑时不再回写页面状态：AI 正在改，写回去可能盖掉它刚改的部分
+    if (!running) ed.absorb(await api.saveDesign(id, { ...doc, annotations: [] }))
+    const r = await api.designTurn(id, {
+      text: text.trim(),
+      source,
+      count,
+      annotations,
+      attachments,
+      ...extra,
+      refs: extra.refs ?? [],
+      // 原画张数没给时沿用「每张几版」，和以前一样
+      conceptCount: extra.conceptCount ?? count,
+    })
     // 标注随这条消息一起发出，发出后从效果图上清掉
-    const next = { ...doc, annotations: [] }
-    try {
-      // 这一轮还在跑时不再回写页面状态：AI 正在改，写回去可能盖掉它刚改的部分
-      if (!running) ed.absorb(await api.saveDesign(id, next))
-      const body = {
-        text:
-          text.trim() ||
-          (annotations.length ? t('按标注修改') : attachments.length ? t('参考附件') : t('分析引用的控件')),
-        source,
-        count,
-        annotations,
-        attachments,
-        refs: extra.refs ?? [],
-        run,
-        ...extra,
-        // 原画张数没给时沿用「每张几版」，和以前一样；不能让它被 extra 里的 undefined 覆盖
-        conceptCount: extra.conceptCount ?? count,
-      }
-      const sent = running ? await api.steerDesign(id, body) : undefined
-      ed.absorb(sent ?? (await api.designChat(id, body)))
-      if (annotations.length) ed.change((d) => ({ ...d, annotations: [] }), 'ann:sent')
-      // 运行中发的消息要告诉用户去了哪里：插进了这一轮，还是等这一轮结束自动接着处理
-      if (sent) {
-        if (sent.steered) toast.success(t('已补充给正在进行的这一轮'))
-        else toast.success(t('这一轮收不下，结束后自动接着处理'))
-      }
-      return true
-    } catch (e) {
-      toast.error((e as Error).message)
-      return false
-    }
-  }
-
-  /** 点「AI 分析」：先保存当前改动，再走同一条对话通道做只读检查，不改设计、不生成图片 */
-  const analyze = async (run: ChatRun) => {
-    try {
-      ed.absorb(await api.saveDesign(id, doc))
-      ed.absorb(
-        await api.designChat(id, {
-          text: t('分析当前设计'),
-          source: { kind: 'none' },
-          count,
-          conceptCount: count,
-          annotations: [],
-          attachments: [],
-          refs: [],
-          run,
-          askUser: false,
-          concept: false,
-          mode: 'analyze',
-        }),
-      )
-      return true
-    } catch (e) {
-      // 分析失败也要让用户看到原因；服务端还会在对话里补一条错误消息
-      toast.error((e as Error).message)
-      return false
-    }
+    if (annotations.length) ed.change((d) => ({ ...d, annotations: [] }), 'ann:sent')
+    return r
   }
 
   // ---- 原画 ----
@@ -1093,48 +1024,6 @@ function Designer({ id }: { id: string }) {
           <div className="ud:flex ud:h-[46px] ud:shrink-0 ud:items-center ud:gap-1.5 ud:border-b ud:pr-2 ud:pl-2">
             {titleField}
             <span className="ud:shrink-0 ud:text-caption ud:text-subtle">{t('AI 对话')}</span>
-            {/* 和普通对话一样，对话头部「…」里导出整段对话（用户 2026-12-03） */}
-            <Menu>
-              <MenuTrigger asChild>
-                <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label={t('对话更多操作')}
-                  title={t('导出对话')}
-                  className="ud:shrink-0"
-                >
-                  <MoreHorizontal className="ud:h-4 ud:w-4" />
-                </Button>
-              </MenuTrigger>
-              <MenuContent align="end">
-                <MenuItem
-                  disabled={!server.messages.length}
-                  onSelect={() =>
-                    saveText(
-                      `${doc.title || 'design'}-AI对话.md`,
-                      designChatMarkdown(doc.title, server.messages, server.job),
-                      'text/markdown;charset=utf-8',
-                    )
-                  }
-                  title={t('导出成一份 Markdown：每一轮的思考、工具调用和说明都在里面')}
-                >
-                  <FileText className="ud:h-4 ud:w-4" />
-                  {t('导出 Markdown')}
-                </MenuItem>
-                <MenuItem
-                  disabled={!server.messages.length}
-                  onSelect={() =>
-                    void copyText(designChatMarkdown(doc.title, server.messages, server.job), {
-                      done: t('对话已复制'),
-                      fail: (e) => t('复制对话失败：{msg}', { msg: e }),
-                    })
-                  }
-                >
-                  <Copy className="ud:h-4 ud:w-4" />
-                  {t('复制对话')}
-                </MenuItem>
-              </MenuContent>
-            </Menu>
             {/* 收起按钮放在对话栏自己的标题行：画板标题行夹在两栏中间，位置要留给阶段条和导出 */}
             <Button
               size="icon-sm"
@@ -1148,24 +1037,15 @@ function Designer({ id }: { id: string }) {
             </Button>
           </div>
           <DesignChat
-            messages={server.messages}
             job={server.job}
             source={source}
             onSource={setSource}
             count={count}
             onCount={setCount}
             onSend={send}
-            onAnalyze={analyze}
-            onStop={() =>
-              void api
-                .stopDesign(id)
-                .then(() => ed.reload())
-                // 停不下来要说清楚，不能点了没反应
-                .catch((e) => toast.error(t('停止失败：{error}', { error: (e as Error).message })))
-            }
+            onReload={ed.reload}
             kind={server.kind}
             designId={id}
-            dir={project?.path}
             onRetry={async (imageId) => {
               try {
                 ed.absorb(await api.retryDesignImage(id, imageId, { source, count }))
@@ -1183,23 +1063,6 @@ function Designer({ id }: { id: string }) {
             hasTemplate={!!concept.approved}
             request={request}
             onRequestDone={() => setRequest(undefined)}
-            onPickWidget={(tree, name) => {
-              const root = tree ? doc.components.find((c) => c.Name === tree)?.Root : doc.root
-              let hit: Widget | undefined
-              if (root) walk(root, (w) => !hit && w.Name === name && (hit = w))
-              if (!hit) return toast(t('{name} 已经不在了', { name }))
-              setView('ui')
-              jumpTo({ target: tree, id: hit.id, name: hit.Name, type: hit.Type })
-            }}
-            onUndoRound={(vid) =>
-              void api
-                .restoreDesignVersion(id, vid)
-                .then((d) => {
-                  ed.absorb(d)
-                  toast.success(t('已撤销这一轮的修改；撤销前的样子存在「版本」里'))
-                })
-                .catch((e) => toast.error(t('撤销失败：{error}', { error: (e as Error).message })))
-            }
             inpaint={inpaint}
             onInpaint={setInpaint}
             // 还没搭界面就默认先出原画（游戏和网页都一样，用户 2026-12-03）
@@ -1208,6 +1071,7 @@ function Designer({ id }: { id: string }) {
             styled={!!doc.style.trim()}
             conceptCount={conceptN}
             onConceptCount={setConceptN}
+            questions={server.questions}
           />
         </aside>
       )}

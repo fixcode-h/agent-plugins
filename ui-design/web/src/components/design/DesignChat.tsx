@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type ComponentType } from 'react'
 import {
   AlertCircle,
   Brush,
@@ -25,13 +25,14 @@ import type {
   Annotation,
   BrowserStatus,
   DesignJob,
-  DesignMessage,
+  DesignQuestion,
   ImageSource,
-  ReplyPart,
   SavedStyle,
   WidgetCitation,
 } from '@shared/design'
-import type { Attachment, TaskMessage, ToolUse } from '@shared/schema'
+import type { ConversationKit, ConversationKitProps, ConversationSend } from '../../../../../sdk/web.ts'
+import { uiDesignHost } from '@/plugin/host'
+import type { Attachment } from '@shared/schema'
 import { api } from '@/lib/api'
 import { useScopedSetting } from '@/lib/useScopedSetting'
 import { useData, useNav } from '@/lib/data'
@@ -46,31 +47,16 @@ import {
   ContextMenuLabel,
   ContextMenuTrigger,
 } from '@/components/ui/menu'
-import { DeliveryLine, PendingAuthor } from '@/components/tasks/Messages'
-import { ChatReply } from '@/components/tasks/FoldedRun'
-import { SystemNote } from '@/components/tasks/SystemNote'
-import { conversationAround } from '@shared/fix'
-import { ChatComposer, useDraft } from '@/components/chat/ChatComposer'
-import { ConversationShell, useConversationScroll } from '@/components/chat/ConversationShell'
-import { FloatAbove } from '@/components/chat/FloatAbove'
-import { AnswerMessage, UserMessage, msgAction } from '@/components/chat/ChatMessage'
-import { ChatModelPicker, useChatRun, useRunAuthor, type ChatRun } from '@/components/tasks/ChatModelPicker'
 import * as D from '@radix-ui/react-dialog'
 import { Button } from '@/components/ui/button'
-import { ChangeList } from './ChangeList'
 import { Modal } from '@/components/ui/modal'
 import { IconButton } from '@/components/ui/icon-button'
 import { AnnotationChips, markColor, markLabel } from './Annotations'
-import { DesignAnalysisCard } from './DesignAnalysisCard'
-import { analysisButtonState } from '@shared/design-analysis'
-import { ATTACHMENT_PROMPT, useAttachments } from '@/components/chat/Attachments'
-import type { RichInputHandle } from '@/components/chat/RichInput'
-import { forSend } from '@shared/composer'
 import { QuestionPanel } from '@/components/chat/QuestionPanel'
-import { useSlashMenu } from '@/components/chat/SlashMenu'
-import { AskToggle, useAskUser, useScopeRequests } from '@/components/chat/AskToggle'
-import { RequestCard, asksQuestion } from '@/components/tasks/RequestCard'
 import { t } from '@shared/i18n'
+
+/** 设计对话的 task.plugin（和服务端 DESIGN_MODE、清单 taskModes 一致） */
+export const DESIGN_TASK = 'ui-design.design'
 
 const NO_NAMES = new Set<string>()
 
@@ -611,115 +597,45 @@ function useConceptFirst(designId: string, fallback: boolean) {
   )
 }
 
-const RUN_KEY = 'design-chat-run'
-
-/** 对话用的 CLI、模型和思考强度：记在本机，下次打开还是这个 */
-/** 对话用的 CLI、模型和思考强度：每个设计各自记住 */
-function useStoredRun(designId: string) {
-  return useScopedSetting<ChatRun>(
-    RUN_KEY,
-    designId,
-    (raw) => {
-      try {
-        const v = JSON.parse(raw ?? 'null')
-        if (v && typeof v.cli === 'string') return { cli: v.cli, model: v.model ?? '', effort: v.effort ?? '' }
-      } catch {}
-      return { cli: '', model: '', effort: '' }
-    },
-    (v) => JSON.stringify(v),
-  )
+/** 设计对话发一句话前交给页面（再交给服务端）的东西，见 DesignPage 的 send */
+export interface DesignSendExtra {
+  style?: string
+  styleName?: string
+  answers?: { question: string; answer: string }[]
+  concept: boolean
+  /** 只重绘原画上蒙版涂过的区域；不支持局部重绘的来源会降级成整张重画 */
+  inpaint?: boolean
+  /** 「先出原画」时一次出几张，和每张图生成几版是两回事 */
+  conceptCount?: number
+  /** 这次一起发出去引用的控件 */
+  refs?: WidgetCitation[]
+  /** 原画「直接出图」：new 出新的一组，edit 在正在看的那张上改；不写就交给设计 AI */
+  direct?: 'new' | 'edit'
+  /** 「AI 分析」：只读检查当前设计 */
+  mode?: 'analyze'
+  /** 发的时候 AI 正在回复（插话） */
+  working?: boolean
 }
 
-/** 设计消息换成 Agent 输出用的消息格式，和 Agent 对话显示得一样 */
-const asTaskMessage = (
-  id: string,
-  text: string,
-  at: string,
-  live?: { thinking?: string; tools?: ToolUse[] },
-): TaskMessage => ({
-  id,
-  role: 'agent',
-  agentId: '',
-  step: '',
-  text,
-  tools: live?.tools ?? [],
-  thinking: live?.thinking,
-  at,
-})
+/** 页面处理完这句话：handled 是页面或插件自己接走了（直接出图、按蒙版重绘），text 是换掉要发的内容 */
+export type DesignSendResult = { handled?: boolean; text?: string }
 
-export function DesignChat({
-  messages,
-  job,
-  disabled,
-  source,
-  onSource,
-  count,
-  onCount,
-  onSend,
-  onAnalyze,
-  onStop,
-  onRetry,
-  kind = 'game',
-  designId,
-  dir,
-  annotations = [],
-  onRemoveAnnotation,
-  cites = [],
-  onRemoveCite,
-  onClearCites,
-  hasTemplate,
-  request,
-  onRequestDone,
-  onPickWidget,
-  onUndoRound,
-  inpaint = false,
-  onInpaint,
-  conceptDefault = false,
-  hasConcepts = false,
-  styled = true,
-  conceptCount,
-  onConceptCount: setConceptCount,
-}: {
-  messages: DesignMessage[]
+export interface DesignChatProps {
   job: DesignJob | null | undefined
-  disabled?: boolean
   source: ImageSource
   onSource: (s: ImageSource) => void
   count: number
   onCount: (n: number) => void
-  onSend: (
-    text: string,
-    run: ChatRun,
-    attachments: Attachment[],
-    extra: {
-      askUser: boolean
-      style?: string
-      styleName?: string
-      answers?: { question: string; answer: string }[]
-      concept: boolean
-      /** 只重绘原画上蒙版涂过的区域；不支持局部重绘的来源会降级成整张重画 */
-      inpaint?: boolean
-      /** 「先出原画」时一次出几张，和每张图生成几版是两回事 */
-      conceptCount?: number
-      /** 这次一起发出去引用的控件 */
-      refs?: WidgetCitation[]
-      /** 原画「直接出图」：new 出新的一组，edit 在正在看的那张上改；不写就交给设计 AI */
-      direct?: 'new' | 'edit'
-    },
-  ) => Promise<boolean>
-  /** 「AI 分析」：只读检查对话和生成的 UI，不改设计、不生成图片 */
-  onAnalyze: (run: ChatRun) => Promise<boolean | void>
-  onStop: () => void
+  /** 出错时抛出（面板的输入框会提示「没发出去」，原文留着） */
+  onSend: (text: string, attachments: Attachment[], extra: DesignSendExtra) => Promise<DesignSendResult>
+  /** 对话开始或结束一轮：页面重新读一次设计（AI 改的过程、出图进度靠它开始轮询） */
+  onReload: () => void
   /** 已经确认了原画模板：「先出原画」开关不再起作用，AI 照着模板做 */
   hasTemplate?: boolean
   /** 页面要替用户发的一句话（例如确认模板后让 AI 开始搭界面）：id 变了就发一次 */
   request?: DesignRequest
   /** 页面替用户发的话已经发出去了：页面清掉它，对话栏收起再打开（重新挂载）时不会再发一遍 */
   onRequestDone?: () => void
-  /** 回复下「改了 N 处」里点了一个控件：在画布上选中它 */
-  onPickWidget?: (tree: string, name: string) => void
-  /** 「撤销这一轮」：恢复这一轮开始前自动存的版本 */
-  onUndoRound?: (versionId: string) => void
   /** 只重绘原画上蒙版涂过的区域（在工具栏里勾选）：状态在页面上，原画面板的发送按钮也要读它 */
   inpaint?: boolean
   onInpaint?: (v: boolean) => void
@@ -732,11 +648,10 @@ export function DesignChat({
   /** 一次出几张原画（页面的原画面板也要改它，所以状态在页面上） */
   conceptCount: number
   onConceptCount: (n: number) => void
-  /** 哪个设计：对话的 CLI、模型各个设计分开记 */
+  /** AI 上一轮问的、还没回答的问题（ask_user）：输入框上方显示成选择面板 */
+  questions?: DesignQuestion[]
   designId: string
-  /** 设计所属项目的目录：出错交给 AI 排查时一起带上 */
-  dir?: string
-  /** 游戏 UI 还是网页 UI：示例要求不一样 */
+  /** 游戏 UI 还是网页 UI */
   kind?: 'game' | 'web'
   /** 重新排队生成一张失败的图 */
   onRetry?: (imageId: string) => Promise<void>
@@ -747,28 +662,85 @@ export function DesignChat({
   cites?: WidgetCitation[]
   onRemoveCite?: (id: string) => void
   onClearCites?: () => void
-}) {
-  // 没发出去的内容按设计分开记，切到别的设计再回来还在
-  const [text, setText] = useDraft(`design:${designId}`)
-  const [sending, setSending] = useState(false)
-  const [pick, setPick] = useStoredRun(designId)
-  const [askUser, setAskUserState] = useAskUser(designId)
-  const [concept, setConcept] = useConceptFirst(designId, conceptDefault)
-  // 原画阶段默认先交给设计 AI（用户 2026-12-03 改回：先问风格、写细描述再出图）；想快时切到「直出」。
-  // 换了键名：旧键在第一次打开时已经记成「直出」，沿用会让老设计改不回新的默认
+}
+
+/** 输入框上的控件（面板对话的 ConversationKit）要用的：页面的状态，加上这一栏自己的开关 */
+interface DesignConv extends DesignChatProps {
+  taskId: string
+  concept: boolean
+  setConcept: (v: boolean) => void
+  directPref: boolean
+  setDirectPref: (v: boolean) => void
+  styleRef: SavedStyle | null
+  setStyleRef: (s: SavedStyle | null) => void
+  /** 页面或按钮替用户发一句话：先交给页面（设置、标注），没被接走再发进对话 */
+  sendText: (text: string, extra?: Partial<DesignSendExtra>) => Promise<void>
+  dismissed: string
+  setDismissed: (v: string) => void
+}
+
+const ConvCtx = createContext<DesignConv | null>(null)
+
+/** 对话 id → 发消息前的处理：面板的 beforeSend 不在 React 树里，按对话 id 找到这一栏 */
+const senders = new Map<string, (req: ConversationSend) => Promise<DesignSendResult>>()
+/** 对话 id → 「+」里选了风格交给谁 */
+const stylers = new Map<string, { kind: 'game' | 'web'; pick: (s: SavedStyle) => void }>()
+
+/** 设计对话的输入框控件（面板插件接口 23）：在面板的对话输入框上加原画、出图方式、标注和风格 */
+export const designConversationKit = (): ConversationKit => ({
+  taskPlugin: DESIGN_TASK,
+  Toolbar: DesignToolbar,
+  Above: DesignAbove,
+  beforeSend: async (req) => senders.get(req.task.id)?.(req),
+  placeholder: (task, working) => {
+    const c = placeholders.get(task.id)
+    return c?.(working)
+  },
+  // 切开关、加标注后灰字要变：面板订阅这里
+  subscribe: (fn) => {
+    hintListeners.add(fn)
+    return () => void hintListeners.delete(fn)
+  },
+  styleAttach: (task) => {
+    const s = stylers.get(task.id)
+    return s && { kind: s.kind, pick: (st) => s.pick(st as SavedStyle) }
+  },
+})
+const placeholders = new Map<string, (working: boolean) => string | undefined>()
+const hintListeners = new Set<() => void>()
+const hintChanged = () => hintListeners.forEach((fn) => fn())
+
+/**
+ * 设计的 AI 对话栏：就是面板的对话（插件接口 23，ADR 0096），模型、引用、附件、插话、停止都是面板的；
+ * 这一栏只给输入框加设计的开关（原画、出图方式、每张几版），把标注、引用的控件、风格随消息交给服务端
+ */
+export function DesignChat(props: DesignChatProps) {
+  const { designId, annotations = [], cites = [], source, hasTemplate, hasConcepts, styled = true } = props
+  const [taskId, setTaskId] = useState('')
+  const [error, setError] = useState('')
+  useEffect(() => {
+    let live = true
+    setTaskId('')
+    setError('')
+    api
+      .designTask(designId)
+      .then((r) => live && setTaskId(r.taskId))
+      .catch((e) => live && setError((e as Error).message))
+    return () => {
+      live = false
+    }
+  }, [designId])
+  const [concept, setConcept] = useConceptFirst(designId, !!props.conceptDefault)
+  // 原画阶段默认先交给设计 AI（用户 2026-12-03 改回：先问风格、写细描述再出图）；想快时切到「直出」
   const [directPref, setDirectPref] = useScopedSetting<boolean>(
     'design-concept-mode',
     designId,
     (raw) => raw === 'true',
     String,
   )
-  const { run } = useChatRun(pick)
-  const box = useRef<RichInputHandle>(null)
-  // 参考图、需求文档：选文件、粘贴截图、拖进来都行，在输入框上方以附件卡片显示
-  const files = useAttachments()
-  const running = job?.status === 'running'
-  const conceptRound = concept && !hasTemplate
-  // 这次发的是原画：开着「原画」，或者在原画上标了（标注就是改原画的意见）
+  // 从「+」里引入的风格：随下一条消息一起发出，设计就按它的整体风格做
+  const [styleRef, setStyleRef] = useState<SavedStyle | null>(null)
+  const [dismissed, setDismissed] = useState('')
   const conceptMarked = annotations.some((a) => a.target.startsWith('concept:'))
   // 还没选美术风格时第一轮总是先交给设计 AI：它先问风格，选好以后才按「直出」走
   const directOn = directPref && styled && source.kind !== 'none'
@@ -779,425 +751,269 @@ export function DesignChat({
         ? 'new'
         : 'edit'
       : undefined
-  const designing = running && job?.phase === 'design'
-  // 原画上涂了蒙版：可以勾选「只重绘蒙版」，默认还是整张重画
-  // （勾选状态存在页面上：原画面板的发送按钮要按它显示「只发蒙版这块」）
   const maskReady = annotations.some((a) => hasMask(a) && a.target.startsWith('concept:'))
-  const canInpaintHere = source.kind === 'local'
-  // CLI 执行中的审批和提问
-  const asks = useScopeRequests(`design:${designId}`, running)
-  // AI 回复里先问用户的问题（例如整体风格）：最后一条回复带问题、还没回答时，问题面板换掉输入框
-  const lastMsg = messages.at(-1)
-  const designQs = lastMsg?.role === 'agent' ? (lastMsg.questions ?? (lastMsg.question ? [lastMsg.question] : [])) : []
-  const [dismissed, setDismissed] = useState('')
-  const askDesign = !running && designQs.length > 0 && dismissed !== lastMsg?.id
-  // 「/」：用选的 CLI 自己带的命令和 Skill，展开后放进设计要求里
-  const slash = useSlashMenu({ cli: run.cli, scope: 'skills', setText, editor: box })
 
-  // 消息区贴底：和任务对话共用同一个判定（只有真的往上滚才松开），换设计时重新贴底
-  const scroller = useConversationScroll(designId)
-  // 输入框上方悬浮层的高度：消息流底部按它多留一段（见 FloatAbove）
-  const [floatPad, setFloatPad] = useState(0)
+  // 发消息前：设置、标注、引用、风格交给页面（页面再交给服务端），发出后清掉引用和风格
+  const prepare = async (
+    text: string,
+    attachments: Attachment[],
+    working: boolean,
+    extra: Partial<DesignSendExtra> = {},
+    fromBoard = false,
+  ) => {
+    const r = await props.onSend(text, attachments, {
+      concept,
+      inpaint: !working && !!props.inpaint && maskReady,
+      refs: cites,
+      conceptCount: props.conceptCount,
+      working,
+      // 附件、引用的控件、风格只有设计 AI 读得懂：带了这些就交给设计 AI
+      direct:
+        working || attachments.length || cites.length || styleRef ? undefined : directMode(false, fromBoard),
+      ...(styleRef ? { style: styleRef.en, styleName: styleRef.name } : {}),
+      ...extra,
+    })
+    setStyleRef(null)
+    props.onClearCites?.()
+    props.onReload()
+    return r
+  }
+  const latest = useRef({ prepare, taskId })
+  latest.current = { prepare, taskId }
 
-  // 从「+」里引入的风格：随下一条消息一起发出，设计就按它的整体风格做
-  const [styleRef, setStyleRef] = useState<SavedStyle | null>(null)
-  const styleText = styleRef ? t('使用「{name}」风格', { name: styleRef.name }) : ''
-
-  const send = async (fromBoard = false) => {
-    const v = forSend(text, styleText || (files.attachments.length ? ATTACHMENT_PROMPT : ''))
-    if (running) {
-      // 正在回复：整条消息交给服务端补充给这一轮，收不下就在这一轮结束后自动接着处理
-      if (sending || (!v && !cites.length)) return
-      setSending(true)
-      scroller.pin()
-      try {
-        if (
-          await onSend(v, run, files.attachments, {
-            askUser,
-            concept,
-            inpaint: false,
-            refs: cites,
-            conceptCount,
-            ...(styleRef ? { style: styleRef.en, styleName: styleRef.name } : {}),
-          })
-        ) {
-          setText('')
-          files.clear()
-          setStyleRef(null)
-          onClearCites?.()
-        }
-      } finally {
-        setSending(false)
-      }
-      return
-    }
-    // 只有标注、引用或附件、没写文字也能发
-    if ((!v && !annotations.length && !files.attachments.length && !cites.length) || sending || files.uploading) return
-    setSending(true)
-    scroller.pin()
+  const sendText = async (text: string, extra: Partial<DesignSendExtra> = {}, fromBoard = false) => {
+    const id = latest.current.taskId
+    if (!id) return
     try {
-      if (
-        await onSend(v, run, files.attachments, {
-          askUser,
-          concept,
-          inpaint: inpaint && maskReady,
-          refs: cites,
-          conceptCount,
-          // 附件、引用的控件、风格只有设计 AI 读得懂：带了这些就交给设计 AI
-          direct: files.attachments.length || cites.length || styleRef ? undefined : directMode(false, fromBoard),
-          ...(styleRef ? { style: styleRef.en, styleName: styleRef.name } : {}),
-        })
-      ) {
-        setText('')
-        files.clear()
-        setStyleRef(null)
-        onClearCites?.()
-      }
-    } finally {
-      setSending(false)
+      const r = await latest.current.prepare(text, [], false, extra, fromBoard)
+      if (r.handled) return
+      await api.sendMessage(id, r.text ?? text, [])
+    } catch (e) {
+      toast.error((e as Error).message)
     }
   }
 
-  // 「AI 分析」：只读检查当前对话和设计。分析中的按钮变成取消，不占输入框和工具栏
-  const [analyzing, setAnalyzing] = useState(false)
-  const analysisRunning = running && job?.mode === 'analyze'
-  const analysisState = analysisButtonState({
-    running,
-    mode: job?.mode,
-    sending: sending || analyzing,
-    asking: askDesign,
-  })
-  const analyze = async () => {
-    if (analysisState === 'stop') return onStop()
-    if (analysisState !== 'analyze') return
-    setAnalyzing(true)
-    scroller.pin()
-    try {
-      await onAnalyze(run)
-    } finally {
-      setAnalyzing(false)
-    }
-  }
-  // 分析建议：作为一条新消息走现有的发送流程，可以继续补充再发
-  const applyAnalysis = async (v: string) => {
-    if (running || sending) return
-    setSending(true)
-    scroller.pin()
-    try {
-      await onSend(v, run, [], { askUser, concept, inpaint: false, conceptCount })
-    } finally {
-      setSending(false)
-    }
-  }
-
-  // 回答了 AI 问的问题：全部答案一起作为一条消息发出去；选了带 style 的选项（整体风格）先定到设计里
-  const answerDesign = async (answers: string[], picked: number[][]) => {
-    if (running || sending) return
-    setSending(true)
-    scroller.pin()
-    const style = designQs.flatMap((q, i) => picked[i].map((k) => q.options[k]?.style ?? '')).find(Boolean)
-    const text = designQs.length === 1 ? answers[0] : designQs.map((q, i) => `${q.text}：${answers[i]}`).join('\n')
-    try {
-      await onSend(text, run, [], {
-        askUser,
-        concept,
-        inpaint: false,
-        conceptCount,
-        ...(style ? { style } : {}),
-        answers: designQs.map((q, i) => ({ question: q.text, answer: answers[i] ?? '' })),
-      })
-    } finally {
-      setSending(false)
-    }
-  }
-
-  // 页面替用户发的话：kind 为 send 时是图上的「按标注改这张」，走和输入框发送完全一样的路径
-  // （带上输入框里写的意见、蒙版勾选）；否则就是固定的一句话（确认模板后开始搭界面）
+  // 面板的 beforeSend、「+」里的风格、输入框的灰字按对话 id 找到这一栏
   useEffect(() => {
-    if (!request) return
-    scroller.pin()
-    if (request.kind === 'send') void send(true)
-    else if (request.kind === 'more')
-      void onSend(request.text ?? t('再出几张'), run, [], {
-        askUser,
-        concept: true,
-        inpaint: false,
-        conceptCount,
-        direct: directMode(true, true),
-      })
-    else void onSend(request.text ?? '', run, [], { askUser, concept, inpaint: false })
-    onRequestDone?.()
-    // 每个请求只发一次
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [request?.id])
+    if (!taskId) return
+    senders.set(taskId, (req) => latest.current.prepare(req.text, req.attachments, req.working))
+    stylers.set(taskId, { kind: props.kind ?? 'game', pick: (s) => setStyleRef(s) })
+    return () => {
+      senders.delete(taskId)
+      stylers.delete(taskId)
+    }
+  }, [taskId, props.kind])
+  useEffect(() => {
+    if (!taskId) return
+    placeholders.set(taskId, (working) =>
+      working
+        ? undefined
+        : annotations.length && annotations.every((a) => a.target.startsWith('img:'))
+          ? t('写修改意见，发送后按图上的标记重新生成图片')
+          : annotations.length
+            ? t('写一句说明，AI 按标注修改')
+            : concept && !hasTemplate
+              ? t('描述界面，AI 先出几张原画给你挑…')
+              : t('描述界面，或者说要改哪里…（也可以在效果图上标注）'),
+    )
+    hintChanged()
+    return () => {
+      placeholders.delete(taskId)
+      hintChanged()
+    }
+  }, [taskId, annotations, concept, hasTemplate])
 
-  // 最后一条带改动的 AI 回复：只有它能「撤销这一轮」，在跑时不给
-  const lastChanged = running ? -1 : messages.map((m) => m.role === 'agent' && !!m.undoVersion).lastIndexOf(true)
+  // 页面替用户发的话：kind 为 send 时是图上的「按标注改这张」，more 是原画的「再出几张」；否则是固定的一句话
+  const request = props.request
+  useEffect(() => {
+    if (!request || !taskId) return
+    if (request.kind === 'send') void sendText(request.text ?? t('按标注修改'), {}, true)
+    else if (request.kind === 'more')
+      void sendText(request.text ?? t('再出几张'), { concept: true, direct: directMode(true, true) })
+    else void sendText(request.text ?? '')
+    props.onRequestDone?.()
+    // 每个请求只发一次（对话建好以后）
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [request?.id, taskId])
+
+  const TaskView = uiDesignHost()?.ui.TaskView as ComponentType<{ taskId: string; pane?: boolean }> | undefined
+  if (error)
+    return (
+      <p className="ud:m-4 ud:rounded-lg ud:bg-danger/10 ud:px-3 ud:py-2 ud:text-footnote ud:text-danger">{error}</p>
+    )
+  if (!taskId || !TaskView)
+    return (
+      <div className="ud:grid ud:flex-1 ud:place-items-center">
+        <Loader2 className="ud:h-4 ud:w-4 ud:animate-spin ud:text-subtle" />
+      </div>
+    )
+  const value: DesignConv = {
+    ...props,
+    taskId,
+    concept,
+    setConcept,
+    directPref,
+    setDirectPref,
+    styleRef,
+    setStyleRef,
+    sendText: (text, extra) => sendText(text, extra),
+    dismissed,
+    setDismissed,
+  }
   return (
-    <div className="ud:flex ud:min-h-0 ud:flex-1 ud:flex-col">
-      <ConversationShell scroller={scroller} floatPad={floatPad}>
-        {!messages.length && !running && (
-          <div className="ud:mt-6 ud:flex ud:flex-col ud:items-center ud:gap-3 ud:px-2 ud:text-center">
-            <span className="ud:grid ud:h-10 ud:w-10 ud:place-items-center ud:rounded-xl ud:bg-accent-soft ud:text-accent-text">
-              <Sparkles className="ud:h-5 ud:w-5" />
-            </span>
-            <p className="ud:text-body ud:leading-relaxed ud:text-muted">
-              {concept && !hasTemplate
-                ? t(
-                    '描述想要的界面，AI 先画几张整屏的原画给你挑，可以在图上标注修改；确认一张作为模板后再搭界面、出切图。',
-                  )
-                : t('描述想要的界面，AI 会搭好控件树并列出需要的图片，再按下面选的方式生成。')}
-            </p>
-            <div className="ud:flex ud:w-full ud:flex-col ud:gap-1.5">
-              {(kind === 'web'
-                ? [
-                    t('做一个 SaaS 产品首页：顶部导航、左文右图的头图、三张功能卡片和页脚，暖色调'),
-                    t('做一个登录页：左边品牌插图，右边邮箱、密码输入框和登录按钮'),
-                    t('做一个电商商品详情页：大图、标题价格、规格选择、加入购物车按钮'),
-                    t('照着附上的截图做一个一样的页面（点左下角的 + 附上截图，或直接粘贴）'),
-                  ]
-                : [
-                    t('做一个暗黑奇幻风格的游戏主菜单：标题、开始游戏、设置、退出三个按钮，按钮要有高亮框'),
-                    t('做一个背包界面：左边 5×4 的格子，右边是选中物品的详情，格子做成子控件'),
-                    t('做一个战斗 HUD：左上角头像、血条和蓝条，右下角四个技能按钮带冷却'),
-                    t('照着附上的截图做一个一样的界面（点左下角的 + 附上截图，或直接粘贴）'),
-                  ]
-              ).map((s) => (
-                <button
-                  key={s}
-                  onClick={() => {
-                    setText(s)
-                    box.current?.focus()
-                  }}
-                  className="ud:cursor-pointer ud:rounded-lg ud:bg-sel/50 ud:px-3 ud:py-2 ud:text-left ud:text-footnote ud:leading-relaxed ud:text-muted ud:transition-colors ud:hover:bg-sel ud:hover:text-fg"
-                >
-                  {s}
-                </button>
-              ))}
-            </div>
-          </div>
+    <ConvCtx.Provider value={value}>
+      <div className="ud:flex ud:min-h-0 ud:flex-1 ud:flex-col">
+        <TaskView key={taskId} taskId={taskId} pane />
+      </div>
+    </ConvCtx.Provider>
+  )
+}
+
+/** 输入框下面一行：原画开关、原画交给谁、只重绘蒙版、出图方式、每张几版、AI 分析 */
+function DesignToolbar({ working }: ConversationKitProps) {
+  const c = useContext(ConvCtx)
+  const onReload = c?.onReload
+  // 对话开始、结束一轮：页面重新读一次设计（AI 改的过程、出图进度靠它开始轮询）
+  useEffect(() => {
+    onReload?.()
+    // 只跟着这一轮的开始和结束
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [working])
+  if (!c) return null
+  const { source, hasTemplate, annotations = [], styled = true } = c
+  const conceptRound = c.concept && !hasTemplate
+  const conceptMarked = annotations.some((a) => a.target.startsWith('concept:'))
+  const maskReady = annotations.some((a) => hasMask(a) && a.target.startsWith('concept:'))
+  const busy = c.job?.status === 'running' && c.job.phase !== 'design'
+  return (
+    <>
+      <ConceptToggle
+        value={c.concept}
+        onChange={c.setConcept}
+        template={!!hasTemplate}
+        count={c.conceptCount}
+        onCount={c.onConceptCount}
+      />
+      {(conceptRound || conceptMarked) && !hasTemplate && source.kind !== 'none' && (
+        <Select
+          aria-label={t('原画交给谁')}
+          title={
+            !styled
+              ? t('还没选美术风格：这一轮先交给 AI 问你要什么风格，选好以后再按这里的设置出图')
+              : c.directPref
+                ? t('你的话原样发给生图去出 / 改原画，最快；想让 AI 先帮你把风格、细节写清楚再出图时换成「AI 先写细」')
+                : t('AI 先把你的话扩写成详细的出图描述，再去出原画；慢一些，适合想法还比较粗的时候')
+          }
+          value={c.directPref ? 'direct' : 'ai'}
+          onChange={(e) => c.setDirectPref(e.target.value === 'direct')}
+          options={[
+            { value: 'direct', label: t('直出'), short: t('你的话原样去出图（快）') },
+            { value: 'ai', label: t('AI'), short: t('AI 先写细描述再出图') },
+          ]}
+          className="ud:h-7 ud:w-auto ud:shrink-0 ud:justify-start ud:rounded-md ud:border-transparent ud:bg-transparent ud:px-2 ud:text-footnote ud:text-muted ud:hover:bg-sel"
+        />
+      )}
+      {maskReady && conceptRound && (
+        <InpaintToggle value={!!c.inpaint} onChange={(v) => c.onInpaint?.(v)} supported={source.kind === 'local'} />
+      )}
+      <SourceSelect value={source} onChange={c.onSource} kind={c.kind === 'web' ? 'web' : 'game'} />
+      {/* 出原画这一轮只出整屏原画（张数在「原画」的右键菜单里），「每张几版」用不上 */}
+      {source.kind !== 'none' && !conceptRound && (
+        <Select
+          aria-label={t('每张图生成几版')}
+          title={t('每张图生成几版')}
+          value={String(c.count)}
+          onChange={(e) => c.onCount(Number(e.target.value))}
+          options={[1, 2, 3, 4].map((n) => ({
+            value: String(n),
+            label: t('{n} 版', { n }),
+            short: t('每张 {n} 版', { n }),
+          }))}
+          className="ud:h-7 ud:w-auto ud:shrink-0 ud:justify-start ud:rounded-md ud:border-transparent ud:bg-transparent ud:px-2 ud:text-footnote ud:text-muted ud:hover:bg-sel"
+        />
+      )}
+      <button
+        type="button"
+        disabled={working || busy}
+        onClick={() => void c.sendText(t('分析当前设计'), { mode: 'analyze', concept: false })}
+        aria-label={t('AI 分析')}
+        title={
+          working || busy
+            ? t('等当前这一轮结束再分析')
+            : t('检查当前的对话和设计是否合理，列出需要修改的地方')
+        }
+        className={cn(
+          'ud:inline-flex ud:h-7 ud:shrink-0 ud:cursor-pointer ud:items-center ud:gap-1 ud:rounded-md ud:px-2 ud:text-footnote ud:text-muted ud:transition-colors ud:hover:bg-sel ud:hover:text-fg',
+          (working || busy) && 'ud:cursor-default ud:opacity-45 ud:hover:bg-transparent ud:hover:text-muted',
         )}
-        <div className="ud:flex ud:flex-col ud:gap-5">
-          {messages.map((msg, i) => (
-            <ChatMessage
-              key={msg.id}
-              msg={msg}
-              msgs={messages}
-              dir={dir}
-              last={i === messages.length - 1 && !running}
-              disabled={running || sending}
-              // 插进去、排队的状态只在它那一轮还在跑时显示：设计对话没有轮次完成时间，按「在跑、后面还没有回复」算
-              deliveryActive={running && messages.slice(i + 1).every((m) => m.role === 'user')}
-              onApplyAnalysis={(v) => void applyAnalysis(v)}
-              onPickWidget={onPickWidget}
-              // 撤销只给最后一条带改动的回复（再往前撤用「版本」）
-              onUndoRound={
-                onUndoRound && msg.undoVersion && i === lastChanged ? () => onUndoRound(msg.undoVersion!) : undefined
-              }
-              onResend={
-                running
-                  ? undefined
-                  : (v) => {
-                      setText(v)
-                      box.current?.focus()
-                    }
-              }
-            />
-          ))}
-          {designing && job && <LiveReply job={job} />}
-        </div>
-      </ConversationShell>
-      {/* 要你点头的请求（运行命令、改文件、调用工具）浮在输入框上方，不把输入框往下顶；提问照旧换掉输入框 */}
-      <FloatAbove className="ud:px-3" onHeight={setFloatPad}>
-        {!asksQuestion(asks.list) && (
-          <RequestCard requests={asks.list} onAnswer={asks.answer} className="ud:w-full ud:shadow-pop" />
-        )}
-      </FloatAbove>
-      <div className="ud:relative ud:shrink-0 ud:px-3 ud:pb-3">
-        {asksQuestion(asks.list) && (
-          <RequestCard requests={asks.list} onAnswer={asks.answer} onClose={asks.close} className="ud:mb-2" />
-        )}
-        {askDesign && (
-          <QuestionPanel
-            questions={designQs.map((q) => ({
-              header: q.header,
-              question: q.text,
-              multiSelect: q.multiSelect,
-              options: q.options.map((o) => ({ label: o.label, description: o.desc })),
-            }))}
-            onSubmit={answerDesign}
-            onSkip={() => setDismissed(lastMsg?.id ?? '')}
-            skipLabel={t('自己说')}
-            // 这一轮已经结束了，没有要终止的：关闭就是这些问题不回答
-            onClose={() => setDismissed(lastMsg?.id ?? '')}
-            closeLabel={t('不回答')}
-          />
-        )}
-        {job && (running || job.images?.some((i) => i.status === 'failed')) && job.phase === 'images' ? (
-          <JobProgress job={job} onRetry={onRetry} />
-        ) : (
-          running && job && <JobProgress job={job} />
-        )}
-        <div className="ud:flex ud:min-w-0 ud:items-center ud:gap-1 ud:pb-1">
-          <ChatModelPicker value={pick} onChange={setPick} />
-          <span className="ud:flex-1" />
+      >
+        <ScanSearch className="ud:h-3.5 ud:w-3.5" />
+        {t('AI 分析')}
+      </button>
+    </>
+  )
+}
+
+/** 输入框上方：选的风格、标注、引用的控件，AI 问的问题（选风格的面板），出图进度 */
+function DesignAbove({ working }: ConversationKitProps) {
+  const c = useContext(ConvCtx)
+  if (!c) return null
+  const { annotations = [], cites = [], styleRef, job } = c
+  const qs = c.questions ?? []
+  const qKey = qs.map((q) => q.text).join('|')
+  const asking = !working && qs.length > 0 && c.dismissed !== qKey
+  // 回答了 AI 问的问题：全部答案一起作为一条消息发出去；选了带 style 的选项（整体风格）先定到设计里
+  const answer = (answers: string[], picked: number[][]) => {
+    const style = qs.flatMap((q, i) => picked[i].map((k) => q.options[k]?.style ?? '')).find(Boolean)
+    const text = qs.length === 1 ? answers[0] : qs.map((q, i) => `${q.text}：${answers[i]}`).join('\n')
+    c.setDismissed(qKey)
+    void c.sendText(text, {
+      ...(style ? { style } : {}),
+      answers: qs.map((q, i) => ({ question: q.text, answer: answers[i] ?? '' })),
+    })
+  }
+  const showJob =
+    job &&
+    job.phase !== 'design' &&
+    (job.status === 'running' || (job.phase === 'images' && job.images?.some((i) => i.status === 'failed')))
+  if (!asking && !showJob && !styleRef && !annotations.length && !cites.length) return null
+  return (
+    <div className="ud:flex ud:flex-col ud:gap-1.5 ud:px-2.5 ud:pt-2.5 ud:pb-2">
+      {asking && (
+        <QuestionPanel
+          questions={qs.map((q) => ({
+            header: q.header,
+            question: q.text,
+            multiSelect: q.multiSelect,
+            options: q.options.map((o) => ({ label: o.label, description: o.desc })),
+          }))}
+          onSubmit={answer}
+          onSkip={() => c.setDismissed(qKey)}
+          skipLabel={t('自己说')}
+          // 这一轮已经结束了，没有要终止的：关闭就是这些问题不回答
+          onClose={() => c.setDismissed(qKey)}
+          closeLabel={t('不回答')}
+        />
+      )}
+      {showJob && <JobProgress job={job} onRetry={job.phase === 'images' ? c.onRetry : undefined} />}
+      {styleRef && (
+        <span className="ud:inline-flex ud:w-fit ud:max-w-full ud:items-center ud:gap-1.5 ud:rounded-lg ud:bg-accent-soft ud:px-2 ud:py-1 ud:text-footnote ud:text-accent-text">
+          <Palette className="ud:h-3.5 ud:w-3.5 ud:shrink-0" />
+          <span className="ud:truncate" title={styleRef.en}>
+            {t('风格：{name}', { name: styleRef.name })}
+          </span>
           <button
             type="button"
-            onClick={() => void analyze()}
-            disabled={analysisState === 'disabled' || analysisState === 'busy' || analyzing}
-            aria-label={analysisRunning ? t('取消分析') : analyzing ? t('分析中…') : t('AI 分析')}
-            title={
-              analysisState === 'stop'
-                ? t('停止这次分析')
-                : analysisState === 'busy'
-                  ? t('等当前这一轮结束再分析')
-                  : analysisState === 'disabled'
-                    ? t('等 AI 回答完再分析')
-                    : t('检查当前的对话和设计是否合理，列出需要修改的地方')
-            }
-            className={cn(
-              'ud:inline-flex ud:h-7 ud:shrink-0 ud:cursor-pointer ud:items-center ud:gap-1 ud:rounded-md ud:px-2 ud:text-footnote ud:transition-colors',
-              analysisRunning || analyzing
-                ? 'ud:bg-accent-soft ud:text-accent-text'
-                : 'ud:text-muted ud:hover:bg-sel ud:hover:text-fg',
-              (analysisState === 'disabled' || analysisState === 'busy' || analyzing) &&
-                'ud:cursor-default ud:opacity-45 ud:hover:bg-transparent ud:hover:text-muted',
-            )}
+            aria-label={t('不用这个风格')}
+            onClick={() => c.setStyleRef(null)}
+            className="ud:grid ud:h-4 ud:w-4 ud:shrink-0 ud:cursor-pointer ud:place-items-center ud:rounded-sm ud:hover:bg-accent/15"
           >
-            {analysisRunning || analyzing ? (
-              <Loader2 className="ud:h-3.5 ud:w-3.5 ud:animate-spin" />
-            ) : (
-              <ScanSearch className="ud:h-3.5 ud:w-3.5" />
-            )}
-            {analysisRunning ? t('取消分析') : analyzing ? t('分析中…') : t('AI 分析')}
+            <X className="ud:h-3 ud:w-3" />
           </button>
-        </div>
-        {!askDesign && !asksQuestion(asks.list) && (
-          <ChatComposer
-            size="sm"
-            value={text}
-            onChange={setText}
-            onSubmit={() => void send()}
-            files={files}
-            taRef={box}
-            disabled={disabled}
-            menus={slash.menu}
-            onSync={slash.sync}
-            onKeyDown={slash.onKeyDown}
-            above={
-              (annotations.length > 0 || styleRef || cites.length > 0) && (
-                <div className="ud:flex ud:flex-col ud:gap-1.5 ud:border-b ud:px-2.5 ud:pt-2.5 ud:pb-2">
-                  {styleRef && (
-                    <span className="ud:inline-flex ud:w-fit ud:max-w-full ud:items-center ud:gap-1.5 ud:rounded-lg ud:bg-accent-soft ud:px-2 ud:py-1 ud:text-footnote ud:text-accent-text">
-                      <Palette className="ud:h-3.5 ud:w-3.5 ud:shrink-0" />
-                      <span className="ud:truncate" title={styleRef.en}>
-                        {t('风格：{name}', { name: styleRef.name })}
-                      </span>
-                      <button
-                        type="button"
-                        aria-label={t('不用这个风格')}
-                        onClick={() => setStyleRef(null)}
-                        className="ud:grid ud:h-4 ud:w-4 ud:shrink-0 ud:cursor-pointer ud:place-items-center ud:rounded-sm ud:hover:bg-accent/15"
-                      >
-                        <X className="ud:h-3 ud:w-3" />
-                      </button>
-                    </span>
-                  )}
-                  {annotations.length > 0 && <AnnotationChips list={annotations} onRemove={onRemoveAnnotation} />}
-                  {cites.length > 0 && <CitationChips list={cites} onRemove={onRemoveCite} />}
-                </div>
-              )
-            }
-            attach={{ self: designId, onStyle: setStyleRef, styleKind: kind }}
-            tools={
-              <>
-                <AskToggle
-                  value={askUser}
-                  onChange={(v) => {
-                    setAskUserState(v)
-                    // 执行中改也马上生效：等着的问题会按新的设置处理
-                    if (running) void api.setAskUser(`design:${designId}`, v).catch(toastError)
-                  }}
-                />
-                <ConceptToggle
-                  value={concept}
-                  onChange={setConcept}
-                  template={!!hasTemplate}
-                  count={conceptCount}
-                  onCount={setConceptCount}
-                />
-                {(conceptRound || conceptMarked) && !hasTemplate && source.kind !== 'none' && (
-                  <Select
-                    aria-label={t('原画交给谁')}
-                    title={
-                      !styled
-                        ? t('还没选美术风格：这一轮先交给 AI 问你要什么风格，选好以后再按这里的设置出图')
-                        : directPref
-                          ? t(
-                              '你的话原样发给生图去出 / 改原画，最快；想让 AI 先帮你把风格、细节写清楚再出图时换成「AI 先写细」',
-                            )
-                          : t('AI 先把你的话扩写成详细的出图描述，再去出原画；慢一些，适合想法还比较粗的时候')
-                    }
-                    value={directPref ? 'direct' : 'ai'}
-                    onChange={(e) => setDirectPref(e.target.value === 'direct')}
-                    options={[
-                      // 框里只写两个字：对话栏窄，和出图方式、发送按钮挤在一行
-                      { value: 'direct', label: t('直出'), short: t('你的话原样去出图（快）') },
-                      { value: 'ai', label: t('AI'), short: t('AI 先写细描述再出图') },
-                    ]}
-                    className="ud:h-7 ud:w-auto ud:shrink-0 ud:justify-start ud:rounded-md ud:border-transparent ud:bg-transparent ud:px-2 ud:text-footnote ud:text-muted ud:hover:bg-sel"
-                  />
-                )}
-                {maskReady && conceptRound && (
-                  <InpaintToggle value={inpaint} onChange={(v) => onInpaint?.(v)} supported={canInpaintHere} />
-                )}
-                <SourceSelect value={source} onChange={onSource} kind={kind === 'web' ? 'web' : 'game'} />
-                {/* 出原画这一轮只出整屏原画（张数在右侧原画面板里设），「每张几版」用不上；留着会把发送按钮挤出去 */}
-                {source.kind !== 'none' && !conceptRound && (
-                  <Select
-                    // 只表示每张图生成几版；原画一次出几张在「原画」按钮的右键菜单里，两个数互不影响
-                    aria-label={t('每张图生成几版')}
-                    title={t('每张图生成几版')}
-                    value={String(count)}
-                    onChange={(e) => onCount(Number(e.target.value))}
-                    // 框里只写「N 版」：对话栏窄，长了会把出图方式挤没、发送按钮挤出去；列表里写全
-                    options={[1, 2, 3, 4].map((n) => ({
-                      value: String(n),
-                      label: t('{n} 版', { n }),
-                      short: t('每张 {n} 版', { n }),
-                    }))}
-                    className="ud:h-7 ud:w-auto ud:shrink-0 ud:justify-start ud:rounded-md ud:border-transparent ud:bg-transparent ud:px-2 ud:text-footnote ud:text-muted ud:hover:bg-sel"
-                  />
-                )}
-              </>
-            }
-            running={running}
-            onStop={onStop}
-            sending={sending}
-            canSend={
-              running
-                ? !!text.trim() || files.attachments.length > 0 || cites.length > 0
-                : !!text.trim() ||
-                  !!styleRef ||
-                  annotations.length > 0 ||
-                  files.attachments.length > 0 ||
-                  cites.length > 0
-            }
-            label={t('告诉 AI 要做什么')}
-            placeholder={
-              running
-                ? t('AI 正在处理：发送会补充给这一轮，收不下就在结束后自动接着处理')
-                : annotations.length && annotations.every((a) => a.target.startsWith('img:'))
-                  ? t('写修改意见，发送后按图上的标记重新生成图片')
-                  : annotations.length
-                    ? t('补充说明，或直接发送让 AI 按标注修改')
-                    : concept && !hasTemplate
-                      ? t('描述界面，AI 先出几张原画给你挑…')
-                      : t('描述界面，或者说要改哪里…（也可以在效果图上标注）')
-            }
-          />
-        )}
-      </div>
+        </span>
+      )}
+      {annotations.length > 0 && <AnnotationChips list={annotations} onRemove={c.onRemoveAnnotation} />}
+      {cites.length > 0 && <CitationChips list={cites} onRemove={c.onRemoveCite} />}
     </div>
   )
 }
@@ -1245,166 +1061,6 @@ function CitationChips({
         </span>
       ))}
     </span>
-  )
-}
-
-function ChatMessage({
-  msg,
-  msgs,
-  dir,
-  last,
-  disabled,
-  deliveryActive,
-  onApplyAnalysis,
-  onResend,
-  onPickWidget,
-  onUndoRound,
-}: {
-  /** 用户消息的送达状态那一轮还在跑（DeliveryLine 的 active） */
-  deliveryActive?: boolean
-  msg: DesignMessage
-  /** 整个对话：系统消息出错时，把前后几条一起交给 AI 排查 */
-  msgs: DesignMessage[]
-  /** 设计所属项目的目录：出错时一起交给 AI 排查 */
-  dir?: string
-  /** 最后一条回复：时间和操作一直显示 */
-  last?: boolean
-  /** 正在执行或发送：分析卡片上的「按建议修改」先不让点 */
-  disabled?: boolean
-  /** 分析卡片里点了「按建议修改」：把要求交给对话 */
-  onApplyAnalysis?: (text: string) => void
-  onPickWidget?: (tree: string, name: string) => void
-  onUndoRound?: () => void
-  /** 把这条要求放回输入框重新编辑 */
-  onResend?: (text: string) => void
-}) {
-  const author = useRunAuthor(msg.run as ChatRun | undefined)
-  // 回答 AI 提问的消息：每个问题和答案分开显示
-  if (msg.role === 'user' && msg.answers?.length) return <AnswerMessage size="sm" answers={msg.answers} at={msg.at} />
-  if (msg.role === 'user')
-    return (
-      <UserMessage
-        size="sm"
-        text={msg.text}
-        at={msg.at}
-        attachments={msg.attachments}
-        status={msg.delivery && <DeliveryLine delivery={msg.delivery} active={!!deliveryActive} />}
-        actions={
-          onResend && (
-            <button
-              type="button"
-              className={msgAction}
-              title={t('放回输入框，改了再发')}
-              aria-label={t('放回输入框，改了再发')}
-              onClick={() => onResend(msg.text)}
-            >
-              <Pencil className="ud:h-3.5 ud:w-3.5" />
-            </button>
-          )
-        }
-        extra={
-          <>
-            {msg.style && <StyleTag name={msg.style} className="ud:mt-1.5 ud:flex" />}
-            {!!msg.refs?.length && <CitationChips list={msg.refs} className="ud:mt-1.5" />}
-            {!!msg.annotations?.length && (
-              <span className="ud:mt-1.5 ud:flex ud:flex-col ud:gap-0.5 ud:text-caption ud:whitespace-normal ud:text-muted">
-                {msg.annotations.map((a, i) => (
-                  <span key={a.id} className="ud:flex ud:items-center ud:gap-1.5">
-                    <span
-                      className="ud:grid ud:h-4 ud:min-w-4 ud:shrink-0 ud:place-items-center ud:rounded-full ud:px-0.5 ud:font-mono ud:text-micro ud:font-semibold ud:text-white"
-                      style={{ background: markColor(a) }}
-                    >
-                      {i + 1}
-                    </span>
-                    <span className="ud:truncate">
-                      {markLabel(a)}
-                      {a.widgets.length ? ` · ${a.widgets.slice(0, 3).join('、')}` : ''}
-                      {a.note ? ` · ${a.note}` : ''}
-                    </span>
-                  </span>
-                ))}
-              </span>
-            )}
-          </>
-        }
-      />
-    )
-  if (msg.role === 'system')
-    return (
-      <>
-        <SystemNote
-          text={msg.text}
-          // 收尾检查的问题（fixable）不是执行失败：旧消息存成了 error，显示时也按普通提示
-          error={msg.error && !msg.fixable}
-          indent
-          conversation={msg.error && !msg.fixable ? conversationAround(msgs, msgs.indexOf(msg)) : ''}
-          cwd={dir}
-        />
-        {/* 检查没通过：不再自动重跑一轮，由用户决定要不要让 AI 接着修（只在它还是最后一条时给按钮） */}
-        {msg.fixable && last && onApplyAnalysis && (
-          <div className="ud:-mt-1 ud:mb-2 ud:flex">
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={disabled}
-              onClick={() => onApplyAnalysis(`${t('修好检查发现的这些问题：')}\n${msg.text.replace(/^[^\n]*\n/, '')}`)}
-            >
-              {t('让 AI 修')}
-            </Button>
-          </div>
-        )}
-      </>
-    )
-  // 旧的消息没有分段：思考和工具调用放在回复前面
-  const parts: ReplyPart[] = msg.parts ?? [
-    { text: msg.text, thinking: msg.thinking, tools: (msg.tools ?? []) as ToolUse[] },
-  ]
-  return (
-    <ChatReply
-      msgs={partsToMessages(msg.id, parts, msg.at)}
-      teamNames={NO_NAMES}
-      author={author ?? { name: t('AI'), cli: '', icon: 'sparkles' }}
-      last={last}
-      // 和 Chat 对话一模一样：回复完成后思考、工具调用和中间的说明收进一个折叠，只留最后的回复和「需要的图片」
-      fold
-    >
-      {!!msg.images?.length && (
-        <span className="ud:pl-[38px] ud:text-caption ud:text-subtle">
-          {t('需要的图片：{n} 张', { n: msg.images.length })}
-        </span>
-      )}
-      {!!msg.analysis && (
-        <div className="ud:pl-[38px]">
-          <DesignAnalysisCard analysis={msg.analysis} disabled={disabled} onApply={onApplyAnalysis} />
-        </div>
-      )}
-      {!!msg.changes?.total && (
-        <ChangeList changes={msg.changes} onPick={onPickWidget} onUndo={onUndoRound} disabled={disabled} />
-      )}
-    </ChatReply>
-  )
-}
-
-/** 回复的各段换成 Agent 输出的消息格式：和任务对话一样按顺序显示，只有第一段带头像和名字 */
-const partsToMessages = (id: string, parts: ReplyPart[], at: string) =>
-  parts.map((p, i) => asTaskMessage(`${id}:${i}`, p.text, at, p))
-
-/** 正在输出的回复：思考、工具调用和说明按顺序边出边显示，和 Agent 的输出一样 */
-function LiveReply({ job }: { job: DesignJob }) {
-  const author = useRunAuthor(job.run as ChatRun | undefined) ?? { name: t('AI'), cli: '', icon: 'sparkles' }
-  const parts = (job.parts ?? []).filter((p) => p.text || p.thinking?.trim() || p.tools.length)
-  return (
-    <div className="ud:flex ud:flex-col ud:gap-1.5">
-      {!parts.length ? (
-        <PendingAuthor author={author}>
-          <span className="thinking-shimmer ud:text-footnote ud:text-subtle">{t('正在思考…')}</span>
-        </PendingAuthor>
-      ) : (
-        // 不传 fold：这里 live 恒为真，FoldedRun 遇到 live 就整段平铺（流式输出本来就要边出边看）；
-        // 收尾后的折叠由上面已完成的消息（ChatMessage）负责，两处职责不重叠
-        <ChatReply msgs={partsToMessages('live', parts, '')} teamNames={NO_NAMES} author={author} live />
-      )}
-    </div>
   )
 }
 
