@@ -105,9 +105,13 @@ export function callTree<S extends PhaseRecord>(records: S[]): TreeRow<S>[] {
   // 还开着（自己的记录没到）的调用和块：链路 → 节点
   const open = new Map<string, Node<S>>()
   const SEP = '\u0001'
-  /** 同一层里已经跑完一轮的块：循环下一轮接着往它里面合（调用不合，各自一组） */
-  const sameBlock = (parent: Node<S>, key: string) =>
-    parent.children.find((c) => c.kind === 'block' && c.key === key && !!c.step)
+  /**
+   * 同一层里已经跑完一轮的块：循环下一轮接着往它里面合（调用不合，各自一组）。
+   * 按记录的路径认，不只按 key：块写了 id 又没走分支（「条件都不成立，没有 else」，里面没有子步骤）时，
+   * 它是直接按 id 当 key 记下的，只比 key 会和下一轮按路径开的占位对不上，每轮各列一行（用户 2026-12-03）
+   */
+  const sameBlock = (parent: Node<S>, path: string) =>
+    parent.children.find((c) => c.kind === 'block' && !!c.step && (c.key === path || c.step.path === path))
   const child = (parent: Node<S>, id: string, key: string, kind: 'call' | 'block') => {
     let n = open.get(id)
     if (!n) {
