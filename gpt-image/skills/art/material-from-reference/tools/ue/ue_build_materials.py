@@ -38,14 +38,20 @@ MEL = unreal.MaterialEditingLibrary
 TCS = unreal.TextureCompressionSettings
 
 # 后缀 → (sRGB, 压缩方式)
+# 后缀 → 贴图该有的设置。导入后逐项显式设置、读回核对，不依赖引擎导入时的自动识别：
+# 新贴图第一次导入时引擎按像素自动识别法线贴图并弹通知，通知上的「恢复」会把它改回普通贴图（开 sRGB、默认压缩），
+# 法线就坏了；识别没有开关，所以这里每次都按后缀设全，预览脚本存盘前再核对一遍（check_textures）
+TG = unreal.TextureGroup
 KINDS = {
-    'BC': (True, TCS.TC_DEFAULT),
-    'N': (False, TCS.TC_NORMALMAP),
-    'ORM': (False, TCS.TC_MASKS),
-    'H': (False, TCS.TC_MASKS),
+    'BC': dict(srgb=True, compression_settings=TCS.TC_DEFAULT, lod_group=TG.TEXTUREGROUP_WORLD),
+    'N': dict(srgb=False, compression_settings=TCS.TC_NORMALMAP, lod_group=TG.TEXTUREGROUP_WORLD_NORMAL_MAP, flip_green_channel=False),  # 烘焙时已是 DirectX 约定
+    'ORM': dict(srgb=False, compression_settings=TCS.TC_MASKS, lod_group=TG.TEXTUREGROUP_WORLD),
+    'H': dict(srgb=False, compression_settings=TCS.TC_MASKS, lod_group=TG.TEXTUREGROUP_WORLD),
 }
 # 贴图后缀 → 母材质参数名
 PARAMS = {'BC': 'BaseColorTex', 'N': 'NormalTex', 'ORM': 'ORMTex', 'H': 'HeightTex'}
+# 覆盖层（苔藓、积雪、灰尘）的贴图参数：实例配置里写 "overlay": "<贴图组名>" 就设这四张并打开 UseOverlay
+OVERLAY_PARAMS = {'BC': 'OverlayBaseColorTex', 'N': 'OverlayNormalTex', 'ORM': 'OverlayORMTex', 'H': 'OverlayHeightTex'}
 
 
 def import_texture(stem, kind):
@@ -62,13 +68,68 @@ def import_texture(stem, kind):
     task.set_editor_property('save', False)
     TOOLS.import_asset_tasks([task])
     tex = unreal.load_asset(f'{KIT}/Textures/{name}')
-    srgb, comp = KINDS[kind]
-    tex.set_editor_property('srgb', srgb)
-    tex.set_editor_property('compression_settings', comp)
-    if kind == 'N':
-        tex.set_editor_property('flip_green_channel', False)  # 烘焙时已是 DirectX 约定
+    fix_texture(tex, kind)
     EAL.save_loaded_asset(tex)
     return tex
+
+
+def texture_issues(tex, kind):
+    """贴图实际设置和该有的不一样的项：[(属性, 实际, 应为)]"""
+    return [(k, tex.get_editor_property(k), v) for k, v in KINDS[kind].items() if tex.get_editor_property(k) != v]
+
+
+def fix_texture(tex, kind):
+    """按后缀设全、读回核对；核对不过直接报错（宁可停下也不存一张设置错的贴图）"""
+    for k, v in KINDS[kind].items():
+        tex.set_editor_property(k, v)
+    bad = texture_issues(tex, kind)
+    if bad:
+        raise RuntimeError(f'{tex.get_name()} 设置没生效：{bad}')
+    unreal.log('[StylizedMaterials] 贴图 ' + tex.get_name() + '：' + '，'.join(f'{k}={v}' for k, v in KINDS[kind].items()))
+
+
+def check_textures(stems=None):
+    """存盘前复查这些贴图组（T_Stylized_<名>）的设置，被改过的改回来（比如有人点了法线识别通知上的「恢复」）。
+    stems 为空时查贴图目录下所有 <组名>_<后缀> 的贴图。返回改正了几张"""
+    if stems is None:
+        names = {p.rsplit('/', 1)[-1].split('.')[0] for p in EAL.list_assets(f'{KIT}/Textures', recursive=False)}
+        stems = sorted({n.rsplit('_', 1)[0] for n in names if n.rsplit('_', 1)[-1] in KINDS})
+    fixed = 0
+    for stem in stems:
+        for kind in KINDS:
+            path = f'{KIT}/Textures/{stem}_{kind}'
+            if not EAL.does_asset_exist(path):
+                continue
+            tex = unreal.load_asset(path)
+            bad = texture_issues(tex, kind)
+            if bad:
+                unreal.log_warning(f'[StylizedMaterials] {tex.get_name()} 设置被改过：{bad}，改回')
+                fix_texture(tex, kind)
+                EAL.save_loaded_asset(tex)
+                fixed += 1
+    return fixed
+
+
+TOON_DIR = ENV.SURFACE_PROFILE.rsplit('/', 1)[0]  # 实例自己的 Toon Profile 和 TP_Surface 放一起
+
+
+def toon_profile(name, cfg):
+    """实例自己的 Toon Profile（Substrate NPR 明暗）：TP_<名>，每次按配置重写。
+    diffuse_ramp / specular_ramp：[[横轴, [r, g, b] 或灰度], ...]，横轴是 N·L × 0.5 + 0.5（0.5 = 明暗交界）；
+    其余键是 FToonProfileStruct 的同名属性（如 diffuse_indirect_scale）。"""
+    path = f'{TOON_DIR}/TP_{name}'
+    tp = unreal.load_asset(path) if EAL.does_asset_exist(path) else TOOLS.create_asset(
+        f'TP_{name}', TOON_DIR, unreal.ToonProfile, unreal.ToonProfileFactory())
+    st = tp.get_editor_property('settings')
+    for k, v in cfg.items():
+        if k.startswith('_'):
+            continue
+        if k.endswith('_ramp'):
+            v = ENV._ramp([(t, tuple(c) if isinstance(c, list) else c) for t, c in v])
+        st.set_editor_property(k, v)
+    tp.set_editor_property('settings', st)
+    EAL.save_loaded_asset(tp)
+    return tp
 
 
 def instance(name, cfg):
@@ -76,16 +137,24 @@ def instance(name, cfg):
     full = f'{path}/MI_Stylized_{name}'
     mi = unreal.load_asset(full) if EAL.does_asset_exist(full) else TOOLS.create_asset(
         f'MI_Stylized_{name}', path, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
-    MEL.set_material_instance_parent(mi, unreal.load_asset(f'{ENV.PATH}/{ENV.NAME}'))
+    # "displaced": true 用置换版母材质（Nanite 曲面细分，表面真的鼓出来；配合关掉视差 UseParallax）
+    parent = ENV.NAME_DISPLACED if cfg.get('displaced') else ENV.NAME
+    MEL.set_material_instance_parent(mi, unreal.load_asset(f'{ENV.PATH}/{parent}'))
     MEL.clear_all_material_instance_parameters(mi)  # 配置里删掉的覆盖项不留在实例上
     for kind, param in PARAMS.items():
         MEL.set_material_instance_texture_parameter_value(mi, param, import_texture(f"T_Stylized_{cfg['maps']}", kind))
+    if cfg.get('overlay'):
+        for kind, param in OVERLAY_PARAMS.items():
+            MEL.set_material_instance_texture_parameter_value(mi, param, import_texture(f"T_Stylized_{cfg['overlay']}", kind))
+        MEL.set_material_instance_static_switch_parameter_value(mi, 'UseOverlay', True)
     for k, v in cfg.get('switches', {}).items():
         MEL.set_material_instance_static_switch_parameter_value(mi, k, bool(v))
     for k, v in cfg.get('scalars', {}).items():
         MEL.set_material_instance_scalar_parameter_value(mi, k, float(v))
     for k, v in cfg.get('vectors', {}).items():
         MEL.set_material_instance_vector_parameter_value(mi, k, unreal.LinearColor(*v, 1.0))
+    if 'toon_profile' in cfg:
+        MEL.set_material_instance_toon_profile_parameter_value(mi, 'ToonProfile', toon_profile(name, cfg['toon_profile']))
     MEL.update_material_instance(mi)
     EAL.save_loaded_asset(mi)
     return mi
@@ -104,6 +173,9 @@ def build(names=None):
     for kind in PARAMS:  # 母材质的默认贴图要先存在
         import_texture(default, kind)
     ENV.build(default)
+    wanted = names or list(insts)
+    if any(insts[n].get('displaced') for n in wanted):  # 置换版母材质只在有实例用到时才建（编译慢）
+        ENV.build(default, displaced=True)
     out = {}
     for n in names or list(insts):
         out[n] = instance(n, insts[n])

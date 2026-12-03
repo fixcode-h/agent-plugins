@@ -52,6 +52,20 @@
       ],
       "metallic": 0.0,
       "ao_strength": 0.4
+    },
+    "StoneBrick": {
+      "generated_by": "原图左右上下接不上（mattool.py seamcheck 报图的问题）：原图错开半张后让 GPT 只重画中间十字带（_BC_seamrep），同一对话出对齐的高度图（_H_seamrep）；mattool.py seamfix <两张> --band 24（左右已接得上不裁，上下裁掉 GPT 挪出来的半行）；mattool.py delight <BC> <H>（GPT 重画带进的光照 27% → 4%）；upres（8K）：python <本技能目录>/tools/upres.py --bc <去光照的 BC> --height <seamfix 后的 H> --out-dir SourceArt/Environment/StylizedMaterials/Textures/Final --name T_Stylized_StoneBrick --size 8192 --color #8C8480 --mortar-color #A69885 --smooth 1.5 --sculpt 0.75 --unit-color-var 1.0 --unit-spread 1.8 --edge-wear 0.10 --tilt 0.07 --offset 0.07",
+      "reference": "Reference/ref_StoneBrick_ball.png",
+      "base_color": "20261203_131850_T_Stylized_StoneBrick_BC_seamrep.png",
+      "height": "20261203_132103_T_Stylized_StoneBrick_H_seamrep.png",
+      "normal_strength": 26.0,
+      "roughness": [
+        0.78,
+        0.95
+      ],
+      "metallic": 0.0,
+      "ao_strength": 0.7,
+      "color": "#8C8480"
     }
   },
   "_composites说明": "多层离线合成（build_composite.py）：几层材料按剥落遮罩叠成一张统一高度场，输出一套 BC / H / N / ORM。字段含义见 build_composite.py 文件头。颜色是从参考图量出来的固有色。",
@@ -110,7 +124,7 @@
       "ao_strength": 1.0
     }
   },
-  "_instances说明": "UE 里的材质实例，由 ue_build_materials.py 建在 /Game/Environment/StylizedMaterials/Materials，母材质 M_EnvSurface。maps：贴图组名（T_Stylized_<名>_{BC,N,ORM,H}）；scalars / vectors / switches 覆盖母材质参数。ParallaxDepth 要和 composites 的 depth 一致。",
+  "_instances说明": "UE 里的材质实例，由 ue_build_materials.py 建在 /Game/Environment/StylizedMaterials/Materials，母材质 M_EnvSurface。maps：贴图组名（T_Stylized_<名>_{BC,N,ORM,H}）；scalars / vectors / switches 覆盖母材质参数。ParallaxDepth 要和 composites 的 depth 一致。 toon_profile（可选）：该实例自己的 Toon Profile（TP_<名>），diffuse_ramp / specular_ramp 是 [[横轴, [r,g,b] 或灰度], ...]（横轴 = N·L×0.5+0.5），其余键是 FToonProfileStruct 的同名属性；不写就用母材质的 TP_Surface。",
   "instances": {
     "RedBrick": {
       "maps": "RedBrick",
@@ -146,6 +160,125 @@
       },
       "vectors": {},
       "switches": {}
+    },
+    "StoneBrick": {
+      "maps": "StoneBrick",
+      "scalars": {
+        "TileSize": 164.0,
+        "ParallaxDepth": 0.025,
+        "AOStrength": 0.6,
+        "ShadowStrength": 0.6,
+        "Saturation": 0.5,
+        "NormalStrength": 0.85,
+        "MacroVariation": 0.6
+      },
+      "vectors": {
+        "Tint": [
+          1.264,
+          1.368,
+          1.539
+        ],
+        "ShadowTint": [
+          0.5,
+          0.46,
+          0.44
+        ],
+        "MacroTint": [
+          0.84,
+          0.83,
+          0.88
+        ]
+      },
+      "switches": {},
+      "toon_profile": {
+        "_说明": "Substrate NPR 明暗（预览场景太阳 pitch -40 / yaw 35）：砖的平面落在 0.81 附近的平台，朝光的上沿 / 左沿倒角（0.88–0.95）跨台阶到最亮出亮边，下沿和缝（约 0.5 以下）压暗；平台段保留坡度（0.65→0.62、0.83→0.80），否则圆柱 / 曲面的大范围明暗被压平（打分「大形状」偏弱）；暗部用参考图暗部的暖中性灰",
+        "diffuse_ramp": [
+          [
+            0.0,
+            [
+              0.2,
+              0.19,
+              0.19
+            ]
+          ],
+          [
+            0.42,
+            [
+              0.26,
+              0.25,
+              0.25
+            ]
+          ],
+          [
+            0.55,
+            [
+              0.46,
+              0.45,
+              0.45
+            ]
+          ],
+          [
+            0.65,
+            [
+              0.62,
+              0.62,
+              0.62
+            ]
+          ],
+          [
+            0.75,
+            [
+              0.72,
+              0.72,
+              0.72
+            ]
+          ],
+          [
+            0.83,
+            [
+              0.8,
+              0.8,
+              0.8
+            ]
+          ],
+          [
+            0.88,
+            [
+              0.85,
+              0.85,
+              0.85
+            ]
+          ],
+          [
+            0.92,
+            [
+              1.0,
+              1.0,
+              1.0
+            ]
+          ],
+          [
+            1.0,
+            [
+              1.0,
+              1.0,
+              1.0
+            ]
+          ]
+        ],
+        "specular_ramp": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            1.0,
+            0.0
+          ]
+        ],
+        "diffuse_indirect_scale": 1.0,
+        "specular_indirect_scale": 0.0
+      }
     }
   }
 }
