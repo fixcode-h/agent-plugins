@@ -176,3 +176,18 @@ export async function loadRunReport(project: string, runId: string, disk: boolea
 export async function loadReport(project: string, runId: string, disk: boolean): Promise<GtStep[]> {
   return (await loadRunReport(project, runId, disk)).steps
 }
+
+/**
+ * 读作业（gt.job）：结果超过 UE 的 12000 字上限时 UE 只回摘要和 file，摘要里没有 phases / phase / steps / current，
+ * 卡片就退回拿记录数比计划步数，显示「第 107/51 步」、预备段「停在第 1 步」（用户 2026-12-03，跑长脚本停在失败上时）。
+ * 这时从文件读整份，摘要里现取的字段（game）照摘要的
+ */
+export async function loadJob(project: string, steps: number): Promise<GtJob> {
+  const r = await op<GtJob & { truncated?: boolean; file?: string; hint?: string; chars?: number }>(project, 'gt.job', {
+    steps,
+  })
+  if (!r.truncated || !r.file) return r
+  const { truncated: _t, file, hint: _h, chars: _c, ...head } = r
+  const full = await ppost<Partial<GtJob>>(project, 'ext/gt/report', { file }).catch(() => undefined)
+  return full ? { ...full, ...head, steps: full.steps ?? [] } : { ...head, steps: [] }
+}

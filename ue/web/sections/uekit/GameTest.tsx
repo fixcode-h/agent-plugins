@@ -45,7 +45,7 @@ import { recordSkipArgs, skipSupported } from './gt-skip.ts'
 import { GtSettings } from './GtSettings.tsx'
 import { GtEditor } from './gt-edit/index.ts'
 import { ApiLibrary } from './gt-api/ApiLibrary.tsx'
-import type { GtJob, GtRunSummary, GtScenarioFile } from './gt-run/types.ts'
+import { loadJob, type GtJob, type GtRunSummary, type GtScenarioFile } from './gt-run/types.ts'
 import { ListCol, useExtEvents } from './ListCol.tsx'
 import { NodeShelf } from './NodeShelf.tsx'
 import { nameTaken, uniqueName } from './gt-names.ts'
@@ -160,7 +160,7 @@ export function GameTest() {
       }
       return
     }
-    void op<GtJob>(project.id, 'gt.job', { steps: 200 })
+    void loadJob(project.id, 200)
       .then((j) => (j.busy || j.batch) && setJob(j))
       .catch(() => undefined)
     void op<RecordStatus>(project.id, 'gt.record.status', { last: 20 })
