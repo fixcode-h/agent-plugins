@@ -1,17 +1,17 @@
 import { useState } from 'react'
-import { Copy, Send, X } from 'lucide-react'
+import { Copy } from 'lucide-react'
 import { toast } from '@/lib/toast'
 import { t } from '@shared/i18n'
-import type { Annotation, AnnotationKind, ConceptImage, ImageSource } from '@shared/design'
+import type { Annotation, ConceptImage, ImageSource } from '@shared/design'
 import type { PartsManifest } from '@shared/parts/schema'
-import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
-import { Select, Textarea } from '@/components/ui/input'
+import { Select } from '@/components/ui/input'
 import { TEXT_LANGS, TEXT_LANG_NAMES } from '@shared/concept/text-lang'
 import { Segmented } from '@/components/ui/segmented'
 import { TabBar, TabItem } from '@/components/ui/tab-bar'
 import { SourceSelect } from '../DesignChat'
 import { PartsList } from './PartsList'
+import { MarkList } from './MarkList'
 import { ImageBgSwitch } from '../ImageBgSwitch'
 import type { PartsAction } from '../PartsStrip'
 
@@ -21,21 +21,6 @@ import type { PartsAction } from '../PartsStrip'
  * 正在看的是确认的模板、已经出了部件图时多一个「部件图」页：零部件图和背景图按张列出，点一张在大图位置看。
  * 以前这些散在画布顶、画布底和对话输入框三处（用户 2026-12-03 说原画阶段太乱）
  */
-
-// 写成函数：界面语言切换后重新取译文
-const KIND_LABEL: Record<AnnotationKind, () => string> = {
-  change: () => t('修改'),
-  add: () => t('添加'),
-  remove: () => t('删除'),
-  keep: () => t('保留'),
-}
-const SHAPE_LABEL: Record<Annotation['shape'], () => string> = {
-  rect: () => t('框选'),
-  arrow: () => t('箭头'),
-  pen: () => t('画笔'),
-  pin: () => t('打点'),
-  mask: () => t('蒙版'),
-}
 
 export function ConceptInspector({
   cur,
@@ -57,6 +42,10 @@ export function ConceptInspector({
   activePart,
   onActivePart,
   onParts,
+  sheetMarks,
+  onSheetMarks,
+  onRedoSheet,
+  redoing,
 }: {
   /** 正在看的原画 */
   cur?: ConceptImage
@@ -83,6 +72,11 @@ export function ConceptInspector({
   activePart: string
   onActivePart: (id: string) => void
   onParts: (a: PartsAction) => void
+  /** 正在看的那张部件图上的标注 */
+  sheetMarks: Annotation[]
+  onSheetMarks: (list: Annotation[]) => void
+  onRedoSheet: () => void
+  redoing?: boolean
 }) {
   const [tab, setTab] = useState<'concept' | 'parts'>('concept')
   // 有部件图时默认看部件图；没了（换了模板）退回原画页
@@ -108,11 +102,14 @@ export function ConceptInspector({
       {page === 'parts' && parts ? (
         <PartsList
           parts={parts}
-          busy={busy}
+          busy={redoing ? 'redo' : busy}
           fileUrl={fileUrl}
           activeSheet={activePart}
           onActiveSheet={onActivePart}
           onAction={onParts}
+          marks={sheetMarks}
+          onMarks={onSheetMarks}
+          onRedo={onRedoSheet}
         />
       ) : (
         <div className="ud:flex ud:min-h-0 ud:flex-1 ud:flex-col ud:overflow-y-auto">
@@ -180,71 +177,15 @@ export function ConceptInspector({
             </section>
           )}
           {cur && (
-            <section className="ud:flex ud:flex-col ud:gap-2 ud:px-3 ud:py-3">
-              <div className="ud:flex ud:items-center ud:justify-between">
-                <h3 className="ud:text-footnote ud:font-medium ud:text-fg">{t('标注 {n}', { n: marks.length })}</h3>
-                {marks.length > 0 && (
-                  <Button size="sm" variant="ghost" onClick={() => onMarks([])}>
-                    {t('清空')}
-                  </Button>
-                )}
-              </div>
-              {!marks.length && (
-                <p className="ud:text-caption ud:text-subtle">
-                  {t('用图上方的框选、箭头、打点标出要改的地方，在这里写意见，再点「按标注改这张」')}
-                </p>
-              )}
-              {marks.map((m, i) => (
-                <div key={m.id} className="ud:flex ud:flex-col ud:gap-1 ud:rounded-md ud:border ud:p-2">
-                  <div className="ud:flex ud:items-center ud:gap-1.5 ud:text-caption ud:text-subtle">
-                    <span
-                      className={cn(
-                        'ud:grid ud:h-4 ud:w-4 ud:shrink-0 ud:place-items-center ud:rounded-full ud:text-caption ud:text-on-accent',
-                        m.kind === 'remove'
-                          ? 'ud:bg-mark-remove'
-                          : m.kind === 'add'
-                            ? 'ud:bg-mark-add'
-                            : m.kind === 'keep'
-                              ? 'ud:bg-mark-keep'
-                              : 'ud:bg-mark-change',
-                      )}
-                    >
-                      {i + 1}
-                    </span>
-                    <span className="ud:flex-1">
-                      {KIND_LABEL[m.kind]()} · {SHAPE_LABEL[m.shape]()}
-                    </span>
-                    <button
-                      type="button"
-                      aria-label={t('删除这条标注')}
-                      onClick={() => onMarks(marks.filter((x) => x.id !== m.id))}
-                      className="ud:grid ud:h-5 ud:w-5 ud:cursor-pointer ud:place-items-center ud:rounded-sm ud:hover:bg-sel"
-                    >
-                      <X className="ud:h-3.5 ud:w-3.5" />
-                    </button>
-                  </div>
-                  <Textarea
-                    aria-label={t('标注 {n} 的意见', { n: i + 1 })}
-                    value={m.note}
-                    placeholder={t('这里要怎么改')}
-                    rows={2}
-                    onChange={(e) => onMarks(marks.map((x) => (x.id === m.id ? { ...x, note: e.target.value } : x)))}
-                    className="ud:min-h-0 ud:text-footnote"
-                  />
-                </div>
-              ))}
-              {marks.length > 0 && (
-                <>
-                  <Button onClick={onSendMarks} disabled={busy}>
-                    <Send className="ud:h-3.5 ud:w-3.5" />
-                    {t('按标注改这张（{n}）', { n: marks.length })}
-                  </Button>
-                  <p className="ud:text-caption ud:text-subtle">
-                    {t('GPT 生图在这张图所在的对话里局部改，没标的地方不动；出来的是新的一张候选，原图保留')}
-                  </p>
-                </>
-              )}
-            </section>
+            <MarkList
+              marks={marks}
+              onMarks={onMarks}
+              onSend={onSendMarks}
+              busy={busy}
+              empty={t('用图上方的框选、箭头、打点标出要改的地方，在这里写意见，再点「按标注改这张」')}
+              sendLabel={t('按标注改这张（{n}）', { n: marks.length })}
+              sendHint={t('GPT 生图在这张图所在的对话里局部改，没标的地方不动；出来的是新的一张候选，原图保留')}
+            />
           )}
         </div>
       )}

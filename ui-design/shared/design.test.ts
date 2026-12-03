@@ -247,7 +247,7 @@ test('模板确认后先拆件：切件轮只切件、对位，确认后的一�
     parts: { stage, manifest },
   })
   const white = buildDesignPrompt(d, [], '做', [], [], undefined, [], ctx('white'))
-  assert.match(white, /白模：照部件图和原画搭正式布局/)
+  assert.match(white, /白模：自己设计界面布局/)
   assert.match(white, /sheet-medium（零部件图，1024×1024/)
   assert.match(white, /先不挂图、不调 add_images/)
   assert.match(white, /停下/)

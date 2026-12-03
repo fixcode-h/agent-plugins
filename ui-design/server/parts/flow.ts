@@ -99,6 +99,7 @@ export async function ensureSheets(
       onItem: o.onItem,
       onSheet: o.onSheet,
       store: (buf) => deps.storeImage(d, buf),
+      pathOf: (file) => path.join(deps.imagesDir(d.id), path.basename(file)),
       plan: o.plan,
       concurrency: o.concurrency,
       onProgress: (text) => {
@@ -129,6 +130,51 @@ export async function ensureSheets(
   d.parts = m
   await writeManifest(deps, d)
   return m
+}
+
+/**
+ * 按标注重出一张部件图（用户在部件图上标了要改的地方，2026-12-03）：照出这张时的描述再画一次，
+ * 参考图是模板原画和这张现在的样子，标注的意见写进描述。成了就换掉件表里的这一张、重算块；块编号会变，
+ * 已经照旧块出的切图不动（要换让 AI 重出）
+ */
+export async function redoSheet(
+  deps: PartsDeps,
+  d: Design,
+  sheetId: string,
+  o: {
+    templateFile: string
+    /** 标注换成的文字（regionsText） */
+    fixes: string
+    generate: (prompt: string, refs: string[], signal: AbortSignal) => Promise<Buffer>
+    signal: AbortSignal
+  },
+): Promise<PartsSheet> {
+  const m = d.parts
+  const old = m?.sheets.find((s) => s.id === sheetId)
+  if (!m || !old) throw new Error(t('没有这张部件图：{id}', { id: sheetId }))
+  // 早期的件表没记描述：按类别给一句通用的（关键词 UI PARTS SHEETS 和出部件图的描述一致）
+  const base =
+    old.prompt ??
+    (old.category === 'background'
+      ? 'Draw the BACKGROUND image of the UI shown in the first reference image, with all UI elements removed.'
+      : 'Draw ONE image of the UI PARTS SHEETS made from the UI in the first reference image: the parts laid out separately on a transparent background, no text.')
+  const prompt = [
+    base,
+    '',
+    old.file
+      ? 'The SECOND reference image is the current version of this sheet. Redraw it with the same layout, the same parts in the same order and the same style, and apply these fixes:'
+      : 'Apply these fixes:',
+    o.fixes,
+  ].join('\n')
+  const refs = [o.templateFile, ...(old.file ? [path.join(deps.imagesDir(d.id), path.basename(old.file))] : [])]
+  const buf = await o.generate(prompt, refs, o.signal)
+  const stored = await deps.storeImage(d, buf)
+  const blocks = old.category === 'background' ? [] : sheetBlocks(keySheet(await readImg(deps, d.id, stored.file)))
+  const sheet: PartsSheet = { id: old.id, category: old.category, ...stored, blocks, prompt: old.prompt }
+  m.sheets = m.sheets.map((s) => (s.id === old.id ? sheet : s))
+  m.warnings = m.warnings.filter((w) => !w.includes(`「${old.id}」`))
+  await writeManifest(deps, d)
+  return sheet
 }
 
 /** 这一轮给设计 AI 的部件图会话：件表改在副本上，这一轮结束后 finishParts 存回设计 */

@@ -36,10 +36,10 @@ export type PartState = (typeof PART_STATES)[number]
 export const SHEET_CATEGORIES = ['background', 'parts'] as const
 export type SheetCategory = (typeof SHEET_CATEGORIES)[number]
 const ALL_SHEET_CATEGORIES = [...SHEET_CATEGORIES, 'large', 'medium', 'icon'] as const
-/** 零部件图最多几张 */
-export const MAX_PART_SHEETS = 6
-/** 一张零部件图最多几件（用户 2026-12-03：一张别放太多） */
-export const MAX_PARTS_PER_SHEET = 8
+/** 零部件图最多几张（用户 2026-12-03 晚：别拆这么多张，张数越多画风越容易跑） */
+export const MAX_PART_SHEETS = 3
+/** 一张零部件图最多几件（同上：一张多放些，清晰度可以低一点，样式一致更要紧） */
+export const MAX_PARTS_PER_SHEET = 20
 
 /**
  * 部件清单（用户 2026-12-03：先把要出的部件一起列出来，再顶着生图的并发上限同时出）：
@@ -81,6 +81,8 @@ export const PartsSheet = z.object({
   blocks: z.array(PartsBlock).max(400).default([]),
   /** 出这张图失败了：写原因，AI 从原画抠这一类 */
   error: z.string().optional(),
+  /** 出这张用的描述：按标注重出这一张时照它画，再加上标注的意见 */
+  prompt: z.string().max(12000).optional(),
 })
 export type PartsSheet = z.infer<typeof PartsSheet>
 

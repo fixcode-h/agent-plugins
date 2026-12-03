@@ -1328,8 +1328,8 @@ export function imagePrompt(
   projectStyle = '',
   /** 网页 UI 的图（插图、头像、图标）和游戏 UI 的描述不一样 */
   kind: DesignKind = 'game',
-  /** 生成时一起交给图片模型的参考图（确认的原画模板） */
-  reference = false,
+  /** 生成时一起交给图片模型的参考图：true 是确认的原画模板，part 是只带部件图里裁下的那一块 */
+  reference: boolean | 'part' = false,
 ) {
   const ratio = aspect(img.width, img.height)
   const parts = [
@@ -1337,7 +1337,7 @@ export function imagePrompt(
     kind === 'web' ? WEB_QUALITY : GAME_QUALITY,
     projectStyle.trim(),
     style ? `${projectStyle.trim() ? 'Additional style for this screen' : 'Art style'}: ${style.trim()}` : '',
-    reference ? REFERENCE_NOTE : '',
+    reference === 'part' ? PART_NOTE : reference ? REFERENCE_NOTE : '',
     kind === 'web'
       ? `Aspect ratio ${ratio} (about ${img.width}x${img.height} px). The image fills the whole canvas, no text, no watermark, no browser window or device mockup around it.`
       : `Aspect ratio ${ratio} (about ${img.width}x${img.height} px). One single isolated UI element, centered, filling the canvas, no text, no watermark, no mockup or screen around it.`,
@@ -1362,6 +1362,8 @@ const GAME_QUALITY =
   'Production-ready game UI asset, as delivered by a senior game UI artist for direct use in the engine: crisp clean edges, precise readable silhouette, consistent soft top-left lighting, rich but controlled detail that stays readable at the target size, high resolution, sharp focus, clean flat-on front view.'
 const WEB_QUALITY =
   'Production-ready image for a shipped website: professional, polished, high resolution, sharp focus, clean composition with breathing room, consistent lighting and color grading.'
+const PART_NOTE =
+  'The attached image is exactly this UI part, cut from the approved parts sheet: redraw it as a clean production-ready asset with the same shape, design, ornaments, materials, colors and style, filling the requested size. Do not change the design and do not add anything that is not in the attached part.'
 const REFERENCE_NOTE =
   'The attached image is the approved concept art of the whole screen: match its art style, materials, colors, lighting and level of detail exactly, but draw only the single element described here, cleanly isolated (not cropped from the screenshot).'
 

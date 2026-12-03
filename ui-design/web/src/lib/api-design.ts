@@ -57,6 +57,9 @@ export const designApi = {
   /** 五步流程：确认白模（开始生图）、照部件图重搭白模、重出部件图 */
   designParts: (id: string, action: 'confirm' | 'recut' | 'resheet') =>
     request<DesignFull>(`/designs/${id}/parts`, json('POST', { action })),
+  /** 按部件图上的标注重出这一张（标注先存进设计） */
+  designRedoSheet: (id: string, sheet: string, source: ImageSource) =>
+    request<DesignFull>(`/designs/${id}/parts/sheet`, json('POST', { sheet, source })),
   uploadConcept: (id: string, data: string) =>
     request<DesignFull>(`/designs/${id}/concept/upload`, json('POST', { data })),
   /** 只重绘原画上蒙版涂过的区域；只有本机 ComfyUI 支持，别的来源服务端会拒绝 */

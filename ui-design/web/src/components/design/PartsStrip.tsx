@@ -20,7 +20,9 @@ export function sheetLabel(s: PartsSheet, list: PartsSheet[]) {
 }
 
 /** 状态说明：模板下面和右侧部件图页共用 */
-export function partsHint(parts: PartsManifest | undefined, busy: boolean) {
+/** busy 是 'redo'：正在按标注重出一张部件图 */
+export function partsHint(parts: PartsManifest | undefined, busy: boolean | 'redo') {
+  if (busy === 'redo') return t('正在按标注重出这张部件图，出好后换掉它')
   const status = parts?.status
   if (busy)
     return !parts
@@ -58,7 +60,7 @@ export function PartsStrip({
 }: {
   parts?: PartsManifest
   /** 在出部件图、AI 在搭白模或生图 */
-  busy: boolean
+  busy: boolean | 'redo'
   fileUrl: (file: string) => string
   /** 正在大图位置看的部件图（空是看模板） */
   activeSheet: string

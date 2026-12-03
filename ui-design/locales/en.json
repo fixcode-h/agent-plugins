@@ -1086,5 +1086,13 @@
   "布局容器": "Layout",
   "输入 / 进度条 / 勾选": "Input / progress / check",
   "列表 / 子控件": "List / sub-widget",
-  "确认模板后 AI 先列部件清单，生图再照清单同时出几张零部件图（透明底、不带字）和一张背景图": "After you approve the template, the AI lists the parts, then several parts sheets (transparent, no text) and a background are generated at once"
+  "确认模板后 AI 先列部件清单，生图再照清单同时出几张零部件图（透明底、不带字）和一张背景图": "After you approve the template, the AI lists the parts, then several parts sheets (transparent, no text) and a background are generated at once",
+  "没有这张部件图：{id}": "No such parts sheet: {id}",
+  "现在的生图方式带不了参考图，重出不了部件图：换成图片模型或网页生图": "The current image source can't take reference images, so the parts sheet can't be redrawn: switch to an image model or web image generation",
+  "先在部件图上标出要改的地方": "Mark what to change on the parts sheet first",
+  "部件图 {id}": "Parts sheet {id}",
+  "在大图上用框选、箭头、打点标出这张部件图要改的地方，在这里写意见，再点「按标注重出这张」": "Mark what to change on this parts sheet in the large view with box, arrow or pin, write your notes here, then click \"Redraw from marks\"",
+  "按标注重出这张（{n}）": "Redraw from marks ({n})",
+  "照出这张时的描述再画一次，参考模板和这张现在的样子；出好后换掉这一张，块编号会重新算": "Redraws it from its original description, using the template and the current sheet as references; the new one replaces it and block numbers are recalculated",
+  "正在按标注重出这张部件图，出好后换掉它": "Redrawing this parts sheet from your marks; it will replace the current one"
 }
