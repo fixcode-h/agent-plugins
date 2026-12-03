@@ -961,8 +961,6 @@
   "再出 {n} 张": "{n} more",
   "再出几张": "A few more",
   "原画交给谁": "Who handles concepts",
-  "话直接交给生图出 / 改原画，不经过设计 AI，最快；想先和 AI 商量风格、写描述时换成「设计 AI」": "Your words go straight to image generation to create / edit concepts, skipping the design AI (fastest). Switch to \"Design AI\" to discuss style or have it write the description first",
-  "先交给设计 AI，由它写描述再出原画": "The design AI writes the description first, then generates concepts",
   "原画面板": "Concept panel",
   "拆件 {n}": "Parts {n}",
   "生图": "Generation",
@@ -1007,9 +1005,7 @@
   "备注": "Note",
   "拖动调整原画面板的宽度": "Drag to resize the concept panel",
   "已经有 {n} 处标注，在右边写好意见，点「按标注改这张」": "{n} mark(s) placed. Write notes on the right, then click \"Edit by marks\"",
-  "直接出图（不经设计 AI）": "Direct (skip design AI)",
   "直出": "Direct",
-  "先交给设计 AI": "Design AI first",
   "AI": "AI",
   "在原画上标出要改的地方，满意了点「用这张做模板」": "Mark what to change on the concept; when happy, click \"Use as template\"",
   "描述想要的界面，先出几张整屏原画给你挑": "Describe the screen you want and pick from a few full-screen concepts",
@@ -1079,5 +1075,10 @@
   "可点": "Enabled",
   "显示第几页": "Active page",
   "预设 {name} 里的集合 {key} 不存在": "Set {key} in preset {name} does not exist",
-  "{widget} 的 Bind.{prop} 用的字段 {key} 不在任何数据集合里": "Field {key} used by Bind.{prop} of {widget} is not in any data set"
+  "{widget} 的 Bind.{prop} 用的字段 {key} 不在任何数据集合里": "Field {key} used by Bind.{prop} of {widget} is not in any data set",
+  "你的话原样发给生图去出 / 改原画，最快；想让 AI 先帮你把风格、细节写清楚再出图时换成「AI 先写细」": "Your words go straight to the image model to create or edit the concept, fastest; switch to \"AI writes details first\" if you want AI to flesh out style and details before generating",
+  "AI 先把你的话扩写成详细的出图描述，再去出原画；慢一些，适合想法还比较粗的时候": "AI first expands your words into a detailed image description, then generates the concept; slower, good when your idea is still rough",
+  "你的话原样去出图（快）": "Send your words as-is (fast)",
+  "AI 先写细描述再出图": "AI writes details first",
+  "还没选美术风格：这一轮先交给 AI 问你要什么风格，选好以后再按这里的设置出图": "No art style yet: this round goes to AI first to ask which style you want; after that it follows this setting"
 }

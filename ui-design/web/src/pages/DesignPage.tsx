@@ -1158,6 +1158,7 @@ function Designer({ id }: { id: string }) {
             // 还没搭界面就默认先出原画（游戏和网页都一样，用户 2026-12-03）
             conceptDefault={!doc.root.Children?.length && !doc.components.length}
             hasConcepts={conceptCount > 0}
+            styled={!!doc.style.trim()}
             conceptCount={conceptN}
             onConceptCount={setConceptN}
           />

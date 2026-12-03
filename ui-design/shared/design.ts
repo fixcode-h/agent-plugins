@@ -845,8 +845,10 @@ export function buildDesignPrompt(
   concept?: ConceptContext,
 ) {
   const brief = project ? projectPromptBrief(project.prompts) : ''
-  // 整体风格定了没有：设计有风格说明，或者项目里打开了画风类的提示词
-  const styled = !!d.style.trim() || !!project?.prompts.some((p) => p.enabled && p.category === 'style')
+  // 整体风格定了没有：只看这个设计自己选过没有（用户 2026-12-03：没给美术风格要先选）。
+  // 项目里已有画风类提示词时也先问，只是把「沿用项目风格」排第一个选项
+  const styled = !!d.style.trim()
+  const projectStyle = (project?.prompts ?? []).filter((p) => p.enabled && p.category === 'style')
   const imgs = d.images.map((i) => ({
     id: i.id,
     name: i.name,
@@ -888,7 +890,7 @@ ${
     : `## 整体风格还没定
 这个设计还没有确定整体美术风格。如果用户这次的要求和之前的对话里都没有说清楚整体风格（例如「暗黑奇幻」「像素风」「扁平简约」这样的描述，或者附上了参考图），先不要搭界面、不要列图片：
 调用 ask_user 问用户想要什么整体风格（需要的话同时问配色、气质等其他问题），然后回复一句为什么先问，给 3~4 个适合这个界面和题材的选项，每个选项写 label（${promptLangWord()}，10 个字以内）、desc（一句${promptLangWord()}说明画面感觉）、style（选了以后用的英文风格描述，40~80 个词）。
-${styles.length ? `风格库里有这些用户存过的风格，合适的直接作为选项（style 照抄它的英文）：\n${styles.map((x) => `- ${x.name}：${x.summary}\n  英文：${x.en}`).join('\n')}\n` : ''}用户已经说清楚风格时不要问，直接做，并用 set_design 的 style 写下整体风格。用户回答了风格问题后，按之前的要求接着做。
+${projectStyle.length ? `项目提示词里已经有画风：${projectStyle.map((p) => p.zh).join('；')}。第一个选项给「沿用项目风格」（style 写 same as the project art style）。\n` : ''}${styles.length ? `风格库里有这些用户存过的风格，合适的直接作为选项（style 照抄它的英文）：\n${styles.map((x) => `- ${x.name}：${x.summary}\n  英文：${x.en}`).join('\n')}\n` : ''}用户已经说清楚风格时不要问，直接做，并用 set_design 的 style 写下整体风格。用户回答了风格问题后，按之前的要求接着做。
 
 `
 }## 当前设计
