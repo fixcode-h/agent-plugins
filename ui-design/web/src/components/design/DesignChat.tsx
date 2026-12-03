@@ -1420,7 +1420,9 @@ function JobProgress({ job, onRetry }: { job: DesignJob; onRetry?: (imageId: str
     return () => clearInterval(timer)
   }, [])
   const sec = Math.round((Date.now() - job.startedAt) / 1000)
-  const items = job.phase === 'images' ? (job.images ?? []) : []
+  // 拆解图也按张列（大件、中件、图标各一行），和生成切图同一套进度列表
+  const items = job.phase === 'images' || job.phase === 'parts' ? (job.images ?? []) : []
+  const detail = job.phase === 'concepts' || job.phase === 'parts' ? job.concepts?.text : undefined
   const done = items.filter((i) => i.status === 'done' || i.status === 'failed').length
   const want = items.reduce((n, i) => n + i.want, 0)
   const got = items.reduce((n, i) => n + Math.min(i.got, i.want), 0)
@@ -1446,7 +1448,7 @@ function JobProgress({ job, onRetry }: { job: DesignJob; onRetry?: (imageId: str
               : job.phase === 'concepts'
                 ? t('正在出原画 {i}/{n}', { i: job.concepts?.got ?? 0, n: job.concepts?.want ?? 0 })
                 : job.phase === 'parts'
-                  ? t('正在出拆解图 {i}/{n}', { i: job.concepts?.got ?? 0, n: job.concepts?.want ?? 0 })
+                  ? t('正在出拆解图 {i}/{n}', { i: done, n: items.length || (job.concepts?.want ?? 0) })
                   : job.mode === 'analyze'
                     ? t('正在分析设计')
                     : t('正在设计')}
@@ -1472,6 +1474,12 @@ function JobProgress({ job, onRetry }: { job: DesignJob; onRetry?: (imageId: str
             style={{ width: `${want ? Math.max(4, (got / want) * 100) : 0}%` }}
           />
         </div>
+      )}
+      {/* 出原画、出拆解图时生图那边报回来的进度（排队、生成中、取图），不用干等 */}
+      {running && detail && !items.length && (
+        <p className="ud:truncate ud:text-caption ud:text-subtle" title={detail}>
+          {detail}
+        </p>
       )}
       {open && items.length > 0 && (
         <ul className="ud:flex ud:max-h-36 ud:flex-col ud:gap-1 ud:overflow-y-auto">
@@ -1507,7 +1515,7 @@ function JobProgress({ job, onRetry }: { job: DesignJob; onRetry?: (imageId: str
                   {i.got}/{i.want}
                 </span>
               )}
-              {i.status === 'failed' && onRetry && (
+              {i.status === 'failed' && onRetry && job.phase === 'images' && (
                 <Button
                   variant="link"
                   disabled={!!retrying}

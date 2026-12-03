@@ -1080,5 +1080,12 @@
   "AI 先把你的话扩写成详细的出图描述，再去出原画；慢一些，适合想法还比较粗的时候": "AI first expands your words into a detailed image description, then generates the concept; slower, good when your idea is still rough",
   "你的话原样去出图（快）": "Send your words as-is (fast)",
   "AI 先写细描述再出图": "AI writes details first",
-  "还没选美术风格：这一轮先交给 AI 问你要什么风格，选好以后再按这里的设置出图": "No art style yet: this round goes to AI first to ask which style you want; after that it follows this setting"
+  "还没选美术风格：这一轮先交给 AI 问你要什么风格，选好以后再按这里的设置出图": "No art style yet: this round goes to AI first to ask which style you want; after that it follows this setting",
+  "对话更多操作": "More conversation actions",
+  "导出对话": "Export conversation",
+  "导出成一份 Markdown：每一轮的思考、工具调用和说明都在里面": "Export as Markdown with every round of thinking, tool calls and replies",
+  "导出 Markdown": "Export Markdown",
+  "对话已复制": "Conversation copied",
+  "复制对话失败：{msg}": "Failed to copy conversation: {msg}",
+  "复制对话": "Copy conversation"
 }

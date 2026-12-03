@@ -16,13 +16,15 @@ export interface SheetCtx {
   note?: string
   /** 只出这几类（重出某一张）；不给就全部 */
   only?: SheetCategory[]
-  /** 出一张图（参考图交给生图方式）；返回 PNG */
-  generate: (prompt: string, refs: string[], signal: AbortSignal) => Promise<Buffer>
+  /** 出一张图（参考图交给生图方式）；返回 PNG。onText 收这一张在生图那边的进度说明 */
+  generate: (prompt: string, refs: string[], signal: AbortSignal, onText?: (text: string) => void) => Promise<Buffer>
   /** 存进设计的图片目录 */
   store: (buf: Buffer) => Promise<{ file: string; width: number; height: number }>
   /** 几张能不能同时出 */
   parallel: boolean
   onProgress?: (text: string) => void
+  /** 每一张的状态：对话里按张列出进度（用户 2026-12-03 要看详情） */
+  onItem?: (category: SheetCategory, patch: { status: 'generating' | 'done' | 'failed'; text?: string }) => void
   signal: AbortSignal
 }
 
@@ -41,6 +43,8 @@ export const registerSheetSource = (s: SheetSource) => {
 }
 export const sheetSource = (id: string) => sources.get(id)
 
+/** 拆解图每一类的显示名：进度列表、提示里都用它 */
+export const sheetName = (c: SheetCategory) => NAME[c]()
 const NAME: Record<SheetCategory, () => string> = {
   large: () => t('大件'),
   medium: () => t('中件'),
@@ -54,16 +58,20 @@ registerSheetSource({
     let done = 0
     const one = async (category: SheetCategory): Promise<Omit<PartsSheet, 'blocks'>> => {
       const id = `sheet-${category}`
+      ctx.onItem?.(category, { status: 'generating' })
       try {
         const buf = await ctx.generate(
           sheetPrompt(category, { web: ctx.web, note: ctx.note }),
           [ctx.template],
           ctx.signal,
+          (text) => ctx.onItem?.(category, { status: 'generating', text }),
         )
         const stored = await ctx.store(buf)
+        ctx.onItem?.(category, { status: 'done', text: '' })
         return { id, category, ...stored }
       } catch (e) {
         if (ctx.signal.aborted) throw e
+        ctx.onItem?.(category, { status: 'failed', text: (e as Error).message })
         return { id, category, file: '', width: 0, height: 0, error: (e as Error).message }
       } finally {
         ctx.onProgress?.(t('拆解图 {n}/{total}：{name}', { n: ++done, total: list.length, name: NAME[category]() }))
