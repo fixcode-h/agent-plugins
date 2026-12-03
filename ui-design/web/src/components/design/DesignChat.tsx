@@ -754,11 +754,12 @@ export function DesignChat({
   const [pick, setPick] = useStoredRun(designId)
   const [askUser, setAskUserState] = useAskUser(designId)
   const [concept, setConcept] = useConceptFirst(designId, conceptDefault)
-  // 原画阶段默认直接出图（话直接交给生图，不经设计 AI，快）；想先和 AI 商量时切到「设计 AI」
+  // 原画阶段默认先交给设计 AI（用户 2026-12-03 改回：先问风格、写细描述再出图）；想快时切到「直出」。
+  // 换了键名：旧键在第一次打开时已经记成「直出」，沿用会让老设计改不回新的默认
   const [directPref, setDirectPref] = useScopedSetting<boolean>(
-    'design-concept-direct',
+    'design-concept-mode',
     designId,
-    (raw) => raw !== 'false',
+    (raw) => raw === 'true',
     String,
   )
   const { run } = useChatRun(pick)
