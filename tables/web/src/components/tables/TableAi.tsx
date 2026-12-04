@@ -5,7 +5,8 @@ import type { TableDoc, TableSchema } from '@shared/tables'
 import { headerOf } from '@shared/table-struct'
 import { fieldNames } from '@shared/table-agent'
 import type { Problem } from '@shared/table-struct'
-import { applyRowOps, setCells } from '@shared/table-edit'
+import { applyOps, setCells } from '@shared/table-edit'
+import type { ColumnChange } from '@shared/table-agent-cols'
 import {
   addRowsPrompt,
   editRegionPrompt,
@@ -270,7 +271,12 @@ export function ProposalBar({
   proposal: TableProposal | null
   schema: TableSchema
   dirty: boolean
-  onApply: (sheet: string, rows: string[][], ops: TableProposal['edit']['rows']) => void
+  onApply: (
+    sheet: string,
+    rows: string[][],
+    ops: TableProposal['edit']['rows'],
+    cols: NonNullable<TableProposal['edit']['cols']>,
+  ) => void
   onDrop: () => void
 }) {
   const [open, setOpen] = useState(false)
@@ -289,6 +295,7 @@ export function ProposalBar({
           a: proposal.added,
           d: proposal.removed,
         })}
+        {!!proposal.columns?.length && <span className="tb:ml-2">{proposal.columns.map(columnText).join('、')}</span>}
         {proposal.note && <span className="tb:ml-2 tb:text-subtle">{proposal.note}</span>}
       </span>
       {stale && <span className="tb:text-warning">{t('提出之后文件改过了，让 AI 重新提一次')}</span>}
@@ -306,7 +313,7 @@ export function ProposalBar({
           dirty={dirty}
           onClose={() => setOpen(false)}
           onApply={(rows) => {
-            onApply(proposal.sheet, rows, proposal.edit.rows)
+            onApply(proposal.sheet, rows, proposal.edit.rows, proposal.edit.cols ?? [])
             drop()
             setOpen(false)
           }}
@@ -315,6 +322,14 @@ export function ProposalBar({
     </div>
   )
 }
+
+/** AI 提的列改动，一项一句 */
+const columnText = (c: ColumnChange) =>
+  c.kind === 'add'
+    ? t('加列 {f}', { f: c.field })
+    : c.kind === 'remove'
+      ? t('删列 {f}', { f: c.field })
+      : t('改名 {f} → {to}', { f: c.field, to: c.to ?? '' })
 
 function ProposalDialog({
   doc,
@@ -334,7 +349,8 @@ function ProposalDialog({
   const sheet = doc.sheets.find((s) => s.name === proposal.sheet)
   const [both, setBoth] = useDiffBoth()
   const after = useMemo(
-    () => (sheet ? setCells(applyRowOps(sheet.rows, proposal.edit.rows), proposal.edit.cells) : null),
+    () =>
+      sheet ? setCells(applyOps(sheet.rows, proposal.edit.rows, proposal.edit.cols ?? []), proposal.edit.cells) : null,
     [sheet, proposal],
   )
   // 差异按这张表的表头（结构文件 / 自动识别）和主键对齐
@@ -342,8 +358,11 @@ function ProposalDialog({
     if (!sheet || !after) return null
     const h = headerOf(schema, doc.path, sheet)
     const from = h.start + h.roles.length
-    const names = fieldNames(sheet.rows, h)
-    return { a: { rows: sheet.rows, from, names }, b: { rows: after, from, names } }
+    // 加列、删列、改名以后字段名不一样了：两边各按各的字段名对齐
+    return {
+      a: { rows: sheet.rows, from, names: fieldNames(sheet.rows, h) },
+      b: { rows: after, from, names: fieldNames(after, h) },
+    }
   }, [sheet, after, schema, doc.path])
   const { diff, error } = useSheetDiff(sides, schema.style.key)
   return (

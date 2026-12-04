@@ -4,6 +4,7 @@
  * 每个文件只留最新的一份
  */
 import type { SheetEdit } from '../../shared/table-edit.ts'
+import type { ColumnChange } from '../../shared/table-agent-cols.ts'
 
 export interface TableProposal {
   id: string
@@ -17,6 +18,8 @@ export interface TableProposal {
   cells: number
   added: number
   removed: number
+  /** 列的改动，一项一句（加列 X、删列 Y）；没改列时不写 */
+  columns?: ColumnChange[]
   at: string
 }
 

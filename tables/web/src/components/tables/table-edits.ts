@@ -101,10 +101,12 @@ export function colOpIn(e: Edits, s: SheetData, op: ColOp, cells: CellSet[] = []
   return commit(e, s.name, { ...cur, rows, cols: [...(cur.cols ?? []), op] })
 }
 
-/** 整张表换成算好的样子（冲突合并的结果）：rows 是做完 ops 之后的样子，一次撤销退掉 */
-export function replaceIn(e: Edits, s: SheetData, rows: string[][], ops: RowOp[]): Edits {
+/** 整张表换成算好的样子（冲突合并、AI 提的改动）：rows 是做完 ops、cols 之后的样子，一次撤销退掉 */
+export function replaceIn(e: Edits, s: SheetData, rows: string[][], ops: RowOp[], cols: ColOp[] = []): Edits {
   const cur = e.sheets[s.name] ?? { rows: s.rows, ops: [] }
-  return commit(e, s.name, { ...cur, rows, ops: [...cur.ops, ...ops] })
+  const next: SheetState = { ...cur, rows, ops: [...cur.ops, ...ops] }
+  if (cols.length) next.cols = [...(cur.cols ?? []), ...cols]
+  return commit(e, s.name, next)
 }
 
 export function undoIn(e: Edits): Edits {
