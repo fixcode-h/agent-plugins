@@ -16,6 +16,7 @@ import { tidyKeyRules, type GtKeyRule } from './GtKeyRules.tsx'
 import {
   checksSupported,
   overlayScaleSupported,
+  overlayLineWidthSupported,
   overlaySupported,
   pieWindowSupported,
   stepWindowSupported,
@@ -44,6 +45,8 @@ interface GtRunConfig {
   /** 跑测试时在游戏画面上标出点击位置和操作的控件（GameTest 2.12.0，默认 true） */
   overlay?: boolean
   overlayScale?: number
+  /** 控件框线宽，屏幕像素（GameTest 2.20.0，默认 1） */
+  overlayLineWidth?: number
   stepWindow?: boolean
   /** GameTest 1.9.0 以前：阻挡界面 */
   blockers?: GtBlockerRule[]
@@ -80,6 +83,7 @@ export const GT_RUN_PAGES = ['playback', 'checks', 'script', 'setup', 'move', 's
 /** 这份表单自己管的字段：保存时以表单为准，其余字段从文件里现取原样写回 */
 /** 「标注大小」的几档；文件里手写的别的倍数照原样显示和保存，不被改回这几档 */
 const OVERLAY_SCALES = ['0.75', '1', '1.5', '2']
+const OVERLAY_LINE_WIDTHS = ['1', '2', '3']
 
 const FORM_KEYS = new Set([
   'uiWaitTimeoutMs',
@@ -88,6 +92,7 @@ const FORM_KEYS = new Set([
   'pieWindow',
   'overlay',
   'overlayScale',
+  'overlayLineWidth',
   'stepWindow',
   'blockers',
   'guards',
@@ -127,6 +132,7 @@ export function GtSettings({ onClose, onOpenRules }: { onClose?: () => void; onO
   const [pieWindow, setPieWindow] = useState<'viewport' | 'new'>('viewport')
   const [overlay, setOverlay] = useState(true)
   const [overlayScale, setOverlayScale] = useState('1')
+  const [overlayLineWidth, setOverlayLineWidth] = useState('1')
   const [stepWindow, setStepWindow] = useState(true)
   const [rules, setRules] = useState<GtBlockerRule[]>([])
   const [setup, setSetup] = useState('')
@@ -166,6 +172,7 @@ export function GtSettings({ onClose, onOpenRules }: { onClose?: () => void; onO
         setPieWindow(r.config.pieWindow === 'new' ? 'new' : 'viewport')
         setOverlay(r.config.overlay !== false)
         setOverlayScale(String(r.config.overlayScale ?? 1))
+        setOverlayLineWidth(String(r.config.overlayLineWidth ?? 1))
         setStepWindow(r.config.stepWindow !== false)
         setSetup(setupText(r.config.setup))
         setSeed(r.config.randomSeed === undefined ? '' : String(r.config.randomSeed))
@@ -227,6 +234,8 @@ export function GtSettings({ onClose, onOpenRules }: { onClose?: () => void; onO
         ...(overlay ? {} : { overlay: false }),
         // 默认 1 倍不写，旧版 GameTest 不认这个字段
         ...(Number(overlayScale) === 1 ? {} : { overlayScale: Number(overlayScale) }),
+        // 默认 1 像素不写，旧版 GameTest 不认这个字段
+        ...(Number(overlayLineWidth) === 1 ? {} : { overlayLineWidth: Number(overlayLineWidth) }),
         // 默认开，文件里只留关掉的
         ...(stepWindow ? {} : { stepWindow: false }),
         // 空行不存：点了「添加」没填的不该让整份配置保存失败
@@ -451,6 +460,29 @@ export function GtSettings({ onClose, onOpenRules }: { onClose?: () => void; onO
               { value: '1.5', label: t('大') },
               { value: '2', label: t('特大') },
               ...(OVERLAY_SCALES.includes(overlayScale) ? [] : [{ value: overlayScale, label: `${overlayScale}×` }]),
+            ]}
+          />
+        </SettingRow>
+        <SettingRow
+          title={t('控件框粗细')}
+          desc={t('画面上框出控件的线有多粗')}
+          hint={
+            overlayLineWidthSupported(gtVersion)
+              ? t('按屏幕像素算，不跟标注大小放大；框里不再写步骤和规则（在运行窗和报告里看）。')
+              : t('要 GameTest 2.20.0 才有：到「UE 插件」更新 GameTest 后重新编译。')
+          }
+        >
+          <ui.Select
+            size="sm"
+            className="ue:w-full"
+            value={overlayLineWidth}
+            disabled={!overlay || !overlayLineWidthSupported(gtVersion)}
+            onChange={(e: { target: { value: string } }) => setOverlayLineWidth(e.target.value)}
+            options={[
+              { value: '1', label: t('细（默认）') },
+              { value: '2', label: t('中') },
+              { value: '3', label: t('粗') },
+              ...(OVERLAY_LINE_WIDTHS.includes(overlayLineWidth) ? [] : [{ value: overlayLineWidth, label: `${overlayLineWidth} px` }]),
             ]}
           />
         </SettingRow>
