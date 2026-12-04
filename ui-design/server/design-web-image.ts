@@ -28,6 +28,12 @@ export const refersImages = (s: ImageSource) => s.kind === 'cli' || s.kind === '
 export const webParallel = (s: WebSource) =>
   s.kind === 'browser' ? browserParallel() : !!imageProvider(s.id)?.parallel
 
+/**
+ * 这张图的用途：concept（整屏原画）、parts（部件图）、image（单张图标、按钮、图集）。
+ * 提供方按它分流，例如 GPT 生图按插件设置把原画、部件图交给 ChatGPT 的 Dot 出（用户 2026-12-04）；不认识的提供方忽略
+ */
+export type ImagePurpose = 'concept' | 'parts' | 'image'
+
 export function webGenerate(
   s: WebSource,
   o: {
@@ -45,9 +51,11 @@ export function webGenerate(
     onConversation?: (id: string) => void
     onProgress?: (text: string) => void
     onImage?: (img: Buffer) => void
+    purpose: ImagePurpose
   },
   signal: AbortSignal,
 ): Promise<Buffer[]> {
+  // 面板自带扩展的 Gemini 标签页不认用途，多出的字段它不读
   if (s.kind === 'browser') return browserGenerate({ tabId: s.tabId, ...o }, signal)
   const p = imageProvider(s.id)
   if (!p) return Promise.reject(new Error(t('图片来源「{id}」不可用：对应的插件没装或被关了', { id: s.id })))
@@ -57,6 +65,7 @@ export function webGenerate(
     chroma: o.chroma,
     references: o.references?.length ? o.references : undefined,
     owner: o.owner,
+    purpose: o.purpose,
     // 旧面板的提供方接口没有对话能力：不传，免得旧提供方收到不认识的字段
     ...(p.caps?.conversation ? { conversation: o.conversation, onConversation: o.onConversation } : {}),
     onProgress: o.onProgress,
@@ -80,6 +89,7 @@ export function webEdit(
     onConversation?: (id: string) => void
     onProgress?: (text: string) => void
     onImage?: (img: Buffer) => void
+    purpose: ImagePurpose
   },
   signal: AbortSignal,
 ): Promise<Buffer[]> {
@@ -90,6 +100,7 @@ export function webEdit(
     instruction: o.instruction,
     regions: o.regions.length ? o.regions : undefined,
     owner: o.owner,
+    purpose: o.purpose,
     conversation: o.conversation,
     onConversation: o.onConversation,
     onProgress: o.onProgress,
