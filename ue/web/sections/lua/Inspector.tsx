@@ -14,6 +14,7 @@ import { FieldRow } from './InspectRows.tsx'
 import { ChainChips, ObjectHead, type ChainLayer } from './objects-tree/ObjectHead.tsx'
 import { regroupFns, selfCandidates, tidyChain, type BoundObj } from './objects-tree/tree-model.ts'
 import { useOpenLua } from './open-file.ts'
+import { Skeleton } from '@panel/web/src/components/ui/motion/index'
 
 type Filter = 'all' | 'fields' | 'functions' | 'upvalues'
 
@@ -155,7 +156,9 @@ export function LuaInspector({
             <Note tone="info">{d.note}</Note>
           </div>
         )}
-        {data.loading && !d && <p className="ue:px-4 ue:py-2 ue:text-footnote ue:text-subtle">{t('读取中…')}</p>}
+        {data.loading && !d && (
+          <Skeleton rows={4} rowHeight={32} tag={false} sub={false} label={t('读取中…')} className="ue:px-2" />
+        )}
         {d && d.value.t !== 'table' && (
           <div className="ue:px-4 ue:py-2 ue:font-mono ue:text-footnote ue:text-fg">{luaText(d.value)}</div>
         )}

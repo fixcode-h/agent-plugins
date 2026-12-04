@@ -5683,6 +5683,13 @@
   "标准（默认）": "Standard (default)",
   "大": "Large",
   "特大": "Extra large",
+  "控件框粗细": "Widget outline width",
+  "画面上框出控件的线有多粗": "How thick the outline drawn around widgets on screen is",
+  "按屏幕像素算，不跟标注大小放大；框里不再写步骤和规则（在运行窗和报告里看）。": "Measured in screen pixels and not scaled with the overlay size; the outline no longer shows the step and rule text (see the run window and the report).",
+  "要 GameTest 2.20.0 才有：到「UE 插件」更新 GameTest 后重新编译。": "Requires GameTest 2.20.0: update GameTest in \"UE plugins\" and rebuild.",
+  "细（默认）": "Thin (default)",
+  "中": "Medium",
+  "粗": "Thick",
   "当前步骤显示在": "Show current step in",
   "跑测试时正在执行哪一步显示在哪里": "Where the step being run is shown during a test",
   "运行窗是游戏视口外的悬浮小窗：场景名、第几步、说明，带暂停 / 继续、单步、停止按钮，可以拖到屏幕任何地方，不抢游戏焦点、不进截图。控件框和点击标记仍画在视口里。": "The run window floats outside the game viewport: scenario name, current step and notes, with Pause / Resume, Step and Stop buttons. Drag it anywhere on screen; it never takes focus from the game and stays out of screenshots. Control boxes and click marks are still drawn in the viewport.",
@@ -5907,5 +5914,8 @@
   "不填是 8 帧拖完": "Empty means 8 frames",
   "到了按住": "Hold at end",
   "不填是到了就松开": "Empty means release on arrival",
-  "推摇杆走一段路：位移定方向，按住定走多久": "To push a joystick for a while: offset sets the direction, hold sets how long"
+  "推摇杆走一段路：位移定方向，按住定走多久": "To push a joystick for a while: offset sets the direction, hold sets how long",
+  "先长按": "Long-press first",
+  "不填是按下就拖": "Empty means drag right after press",
+  "性能视图": "Profiler views"
 }

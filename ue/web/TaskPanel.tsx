@@ -9,6 +9,7 @@ import { TASK_BLOCKS, type TaskBlockDef } from './task-panel/blocks.ts'
 import { TaskData, TaskUeProvider } from './task-panel/ctx.tsx'
 import { useBlockOpen, useLayout, type BlockPref } from './task-panel/layout.ts'
 import { Badge, Dot, kindLabel, worldLabel } from './ui.tsx'
+import { Skeleton } from '@panel/web/src/components/ui/motion/index'
 
 /** 右栏宽过这个值时块排成两列（对话右栏能拖到九百多像素宽，一列太空） */
 const TWO_COLS = 640
@@ -22,7 +23,11 @@ export function TaskPanel({ taskId, projectId }: { taskId: string; projectId: st
   return (
     <TaskUeProvider projectId={projectId}>
       {(ok) =>
-        ok ? <Loaded taskId={taskId} /> : <p className="ue:p-4 ue:text-footnote ue:text-subtle">{t('读取中…')}</p>
+        ok ? (
+          <Loaded taskId={taskId} />
+        ) : (
+          <Skeleton rows={4} rowHeight={32} tag={false} sub={false} label={t('读取中…')} className="ue:p-2" />
+        )
       }
     </TaskUeProvider>
   )

@@ -5,6 +5,7 @@ import { Collapse } from './controls.tsx'
 import { buildGroups, keep, matches, remember, type Group, type Prop } from './model.ts'
 import { CategoryBar as CategoryRow } from './CategoryBar.tsx'
 import { CategoryBar, DetailsCtx, Row, nodeOf, type DetailsApi } from './rows.tsx'
+import { Skeleton } from '@panel/web/src/components/ui/motion/index'
 
 const INTERNAL = '__internal'
 const CHANGED = '__changed'
@@ -213,7 +214,9 @@ export function Details({
       </div>
       <div className="ue:min-h-0 ue:flex-1 ue:overflow-auto">
         <div ref={box} className="ue:relative" style={{ '--ue-name-w': name.css } as CSSProperties}>
-          {loading && !props.length && <p className="ue:p-4 ue:text-footnote ue:text-subtle">{t('读取中…')}</p>}
+          {loading && !props.length && (
+            <Skeleton rows={4} rowHeight={32} tag={false} sub={false} label={t('读取中…')} className="ue:p-2" />
+          )}
           {!cur && top?.(query)}
           {flatSingle && shown.length === 1 && !shown[0].subs.length && !shown[0].advanced.length
             ? shown[0].props.map((p) => <Row key={p.name} n={nodeOf(p)} />)

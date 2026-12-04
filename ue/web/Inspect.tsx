@@ -7,6 +7,7 @@ import { Props } from './Props.tsx'
 import { SplitHandle, usePane } from '@panel/web/src/components/ui/split-pane'
 import { Hit, hitText, keepSet, TreeSearch } from '@panel/web/src/components/ui/tree/tree-search'
 import { Badge } from './ui.tsx'
+import { Skeleton } from '@panel/web/src/components/ui/motion/index'
 
 interface Node {
   path: string
@@ -65,7 +66,8 @@ export function Inspect({
     [root, q],
   )
   // 先等控件树回来再决定布局，免得属性先按单栏读一遍、再换成两栏又读一遍
-  if (!tree.data) return <p className="ue:p-4 ue:text-footnote ue:text-subtle">{t('读取中…')}</p>
+  if (!tree.data)
+    return <Skeleton rows={4} rowHeight={32} tag={false} sub={false} label={t('读取中…')} className="ue:p-2" />
   if (!root) return <Props key={path} path={path} onOpen={onOpen} cdo={cdo} bar={bar} />
   return (
     <div className="ue:flex ue:min-h-0 ue:flex-1 ue:flex-col ue:md:flex-row">

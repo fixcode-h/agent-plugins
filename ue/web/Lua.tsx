@@ -5,6 +5,7 @@ import { op, useAction, useLoad } from './api.ts'
 import { useUe } from './ctx.tsx'
 import { h, t } from './host.ts'
 import { Badge, ErrorText, Note } from './ui.tsx'
+import { Skeleton } from '@panel/web/src/components/ui/motion/index'
 
 /** 桥接 lua.get 回的一个值（AgentPanelLua.cpp 的 Describe）：t 类型、v 标量值、n 表的项数、obj 对应的 UObject、src 函数定义位置 */
 export interface LuaDesc {
@@ -150,7 +151,9 @@ export function LuaTable({
             <Note tone="info">{data.data.note}</Note>
           </div>
         )}
-        {data.loading && !data.data && <p className="ue:px-4 ue:text-footnote ue:text-subtle">{t('读取中…')}</p>}
+        {data.loading && !data.data && (
+          <Skeleton rows={4} rowHeight={32} tag={false} sub={false} label={t('读取中…')} className="ue:px-2" />
+        )}
         {data.data && data.data.value.t !== 'table' && !data.data.note && (
           <div className="ue:px-4 ue:py-2 ue:font-mono ue:text-footnote ue:text-fg">{luaText(data.data.value)}</div>
         )}

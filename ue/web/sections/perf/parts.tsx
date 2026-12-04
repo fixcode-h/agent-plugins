@@ -3,100 +3,59 @@ import { useState, type MouseEvent, type ReactNode } from 'react'
 import { h, t } from '../../host.ts'
 import { shareColor, shareTone } from './share-tone.ts'
 import { openMenu, type MenuItem } from '@panel/web/src/components/ui/item-menu'
+import { Segmented as PanelSegmented } from '@panel/web/src/components/ui/segmented'
+import { TabBar, TabItem } from '@panel/web/src/components/ui/tab-bar'
+import { SkeletonBlock } from '@panel/web/src/components/ui/motion/index'
 
 /**
  * 性能页共用的小部件（用户 2026-11-11：部件都做成组件、该有动效的加动效）。
  * 视图、右栏、树、表格都从这里拼，动效统一在这里：标签下划线滑入、树展开、比例条长出来、加载占位闪光。
  */
 
-/** 一组标签：选中的那个下面一条强调色的线，切换时线从中间展开 */
+/**
+ * 一组标签：用面板的页签条（underline 样式），选中条在页签之间滑动、跟着面板的「动效」设置走（面板 ADR 0097）。
+ * 以前这里自己画了一条从中间展开的下划线，和面板别处的页签不一样
+ */
 export function Tabs<K extends string>({
   items,
   value,
   onChange,
   aside,
 }: {
-  items: { key: K; label: ReactNode; count?: number }[]
+  items: { key: K; label: string; count?: number }[]
   value: K
   onChange: (k: K) => void
   aside?: ReactNode
 }) {
-  const { cn } = h()
   return (
-    <div
-      role="tablist"
-      className="ue:flex ue:h-9 ue:shrink-0 ue:items-stretch ue:gap-1 ue:border-b ue:border-line ue:px-2"
-    >
-      {items.map((x) => {
-        const on = x.key === value
-        return (
-          <button
-            key={x.key}
-            type="button"
-            role="tab"
-            aria-selected={on}
-            onClick={() => onChange(x.key)}
-            className={cn(
-              'ue:relative ue:flex ue:items-center ue:gap-1.5 ue:rounded-md ue:px-2.5 ue:text-footnote ue:transition-colors ue:duration-150',
-              on ? 'ue:font-medium ue:text-fg' : 'ue:text-subtle ue:hover:text-fg',
-            )}
-          >
-            {x.label}
-            {x.count !== undefined && (
-              <span className="ue:rounded-sm ue:bg-hover ue:px-1 ue:font-mono ue:text-[10.5px] ue:text-muted">
-                {x.count}
-              </span>
-            )}
-            <span
-              className={cn(
-                'ue:absolute ue:inset-x-2 ue:-bottom-px ue:h-0.5 ue:origin-center ue:rounded-full ue:bg-accent ue:transition-transform ue:duration-200',
-                on ? 'ue:scale-x-100' : 'ue:scale-x-0',
-              )}
-            />
-          </button>
-        )
-      })}
-      {aside && <div className="ue:ml-auto ue:flex ue:items-center ue:gap-2">{aside}</div>}
-    </div>
+    <TabBar label={t('性能视图')} variant="underline" className="ue:h-9 ue:px-1" trailing={aside}>
+      {items.map((x) => (
+        <TabItem key={x.key} active={x.key === value} onSelect={() => onChange(x.key)} tag={x.count}>
+          {x.label}
+        </TabItem>
+      ))}
+    </TabBar>
   )
 }
 
-/** 小号分段开关（调用者 / 被调用者、列切换）：选中块滑到选中项的位置 */
+/** 小号分段开关（调用者 / 被调用者、列切换）：用面板的分段切换，选中块滑动由面板统一做 */
 export function Segmented<K extends string>({
   items,
   value,
   onChange,
 }: {
-  items: { key: K; label: ReactNode }[]
+  items: { key: K; label: string }[]
   value: K
   onChange: (k: K) => void
 }) {
-  const { cn } = h()
-  const i = Math.max(
-    0,
-    items.findIndex((x) => x.key === value),
-  )
   return (
-    <div className="ue:relative ue:inline-grid ue:auto-cols-fr ue:grid-flow-col ue:rounded-md ue:bg-hover ue:p-0.5 ue:text-caption">
-      <span
-        aria-hidden
-        className="ue:absolute ue:inset-y-0.5 ue:left-0.5 ue:rounded ue:bg-card ue:shadow-sm ue:transition-transform ue:duration-200 ue:ease-out"
-        style={{ width: `calc((100% - 4px) / ${items.length})`, transform: `translateX(${i * 100}%)` }}
-      />
-      {items.map((x) => (
-        <button
-          key={x.key}
-          type="button"
-          onClick={() => onChange(x.key)}
-          className={cn(
-            'ue:relative ue:z-10 ue:px-2.5 ue:py-0.5 ue:whitespace-nowrap ue:transition-colors',
-            x.key === value ? 'ue:font-medium ue:text-fg' : 'ue:text-subtle ue:hover:text-fg',
-          )}
-        >
-          {x.label}
-        </button>
-      ))}
-    </div>
+    <PanelSegmented<K>
+      size="sm"
+      label={t('视图')}
+      value={value}
+      onChange={onChange}
+      options={items.map((x) => ({ id: x.key, label: x.label }))}
+    />
   )
 }
 
@@ -115,23 +74,22 @@ export function PctBar({
   return (
     <span className={cn('ue:block ue:h-1 ue:overflow-hidden ue:rounded-full ue:bg-hover', className)}>
       <span
-        className={cn('ue:block ue:h-full ue:rounded-full ue:transition-[width] ue:duration-300 ue:ease-out', fill)}
+        className={cn(
+          'ue:block ue:h-full ue:rounded-full ue:transition-[width] ue:duration-(--dur-sheet) ue:ease-out',
+          fill,
+        )}
         style={{ width: `${Math.max(0, Math.min(100, pct))}%` }}
       />
     </span>
   )
 }
 
-/** 加载占位：几条闪光的灰条，比一行「正在加载」更能看出版面 */
+/** 加载占位：几条扫光的灰条，比一行「正在加载」更能看出版面；灰条和扫光用面板的骨架块（跟着「动效」设置开关） */
 export function Skeleton({ rows = 4, note }: { rows?: number; note?: ReactNode }) {
   return (
-    <div className="ue:flex ue:flex-col ue:gap-2 ue:p-4 ue:motion-safe:animate-fade">
+    <div role="status" aria-busy className="ue:flex ue:flex-col ue:gap-2 ue:p-4 ue:motion-safe:animate-fade">
       {Array.from({ length: rows }, (_, i) => (
-        <span
-          key={i}
-          className="ue:block ue:h-3 ue:rounded ue:bg-[linear-gradient(90deg,var(--hover)_25%,var(--line)_50%,var(--hover)_75%)] ue:bg-[length:200%_100%] ue:motion-safe:animate-shimmer"
-          style={{ width: `${92 - ((i * 17) % 40)}%` }}
-        />
+        <SkeletonBlock key={i} className="ue:block ue:h-3 ue:rounded" style={{ width: `${92 - ((i * 17) % 40)}%` }} />
       ))}
       {note && <div className="ue:mt-1 ue:text-footnote ue:text-subtle">{note}</div>}
     </div>
@@ -280,7 +238,7 @@ function TreeRow({
         {/* 行底一条占根比例条，按占根分档变色（share-tone.ts），比单独一列进度条省地方、轻重一眼能分 */}
         <span
           aria-hidden
-          className="ue:pointer-events-none ue:absolute ue:inset-y-0 ue:left-0 ue:transition-[width,background-color] ue:duration-300"
+          className="ue:pointer-events-none ue:absolute ue:inset-y-0 ue:left-0 ue:transition-[width,background-color] ue:duration-(--dur-sheet)"
           style={{ width: `${Math.min(100, pRoot)}%`, background: shareColor(pRoot, tone) }}
         />
         <span className="ue:relative ue:flex ue:min-w-0 ue:items-center ue:gap-1">
@@ -292,7 +250,7 @@ function TreeRow({
             className="ue:flex ue:h-4 ue:w-4 ue:shrink-0 ue:items-center ue:justify-center ue:rounded ue:text-subtle ue:hover:text-fg ue:disabled:opacity-0"
           >
             <ChevronRight
-              className={cn('ue:h-3 ue:w-3 ue:transition-transform ue:duration-150', open && 'ue:rotate-90')}
+              className={cn('ue:h-3 ue:w-3 ue:transition-transform ue:duration-(--dur-snap)', open && 'ue:rotate-90')}
             />
           </button>
           <button

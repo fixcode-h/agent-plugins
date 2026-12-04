@@ -407,7 +407,7 @@ export function Collapse({ open, children }: { open: boolean; children: ReactNod
   return (
     <div
       className={cn(
-        'ue:grid ue:transition-[grid-template-rows] ue:duration-200 ue:ease-out',
+        'ue:grid ue:transition-[grid-template-rows] ue:duration-(--dur-base) ue:ease-out',
         open ? 'ue:grid-rows-[1fr]' : 'ue:grid-rows-[0fr]',
       )}
     >

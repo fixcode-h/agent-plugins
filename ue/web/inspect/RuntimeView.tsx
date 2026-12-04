@@ -8,6 +8,7 @@ import { Inspect } from '../Inspect.tsx'
 import { Props } from '../Props.tsx'
 import { PANE_FILL, PANE_FIXED, SPLIT_ROW, SplitHandle, usePane } from '@panel/web/src/components/ui/split-pane'
 import { Card } from '../ui.tsx'
+import { Skeleton } from '@panel/web/src/components/ui/motion/index'
 
 /**
  * 运行时对象的检视（设计稿第 3 节的表，从原来的 Actor / Object 页抽出来）：
@@ -53,7 +54,8 @@ export function RuntimeView({
   const pane = usePane('actors.comps', '28%', 180)
   const ref = useRef<HTMLElement>(null)
 
-  if (!ready) return <p className="ue:p-4 ue:text-footnote ue:text-subtle">{t('读取中…')}</p>
+  if (!ready)
+    return <Skeleton rows={4} rowHeight={32} tag={false} sub={false} label={t('读取中…')} className="ue:p-2" />
   if (!items)
     return (
       <Card className="ue:min-h-0 ue:flex-1" bodyClass="ue:flex ue:min-h-0 ue:flex-col">

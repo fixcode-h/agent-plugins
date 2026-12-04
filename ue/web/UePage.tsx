@@ -55,6 +55,7 @@ import { loadIndex } from './jump/index-data.ts'
 import { ShotDialog } from './Shot.tsx'
 import { JumpEntry, NavItem, ProjectCard, SideFoot, TargetCard } from './Side.tsx'
 import { RailLayout } from './nav/RailLayout.tsx'
+import { Skeleton } from '@panel/web/src/components/ui/motion/index'
 
 /**
  * UE 管理页（设计文档 4.2，图 1）：左栏切项目和分区，右边是分区内容。地址 #/plugin/ue/main/<项目>/<分区>/<子位置>，
@@ -228,7 +229,11 @@ export function UePage({ path, project: fixed }: { path: string; project?: strin
   )
 
   if (projects.loading && !projects.data)
-    return <div className="ue:w-full ue:flex-1 ue:p-8 ue:text-body ue:text-subtle">{t('加载中…')}</div>
+    return (
+      <div className="ue:w-full ue:flex-1 ue:p-6">
+        <Skeleton rows={4} label={t('加载中…')} />
+      </div>
+    )
 
   if (!project)
     return (

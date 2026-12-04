@@ -20,6 +20,8 @@ export const stepWindowSupported = (gameTestVersion?: string) => atLeast(gameTes
 /** GameTest 2.15.0 起 gt.resolve 的 refs 认直接给的对象（来源字符串、{lua: 路径}），旧版按类找会报没写类 */
 export const directRefSupported = (gameTestVersion?: string) => atLeast(gameTestVersion, '2.15.0')
 export const overlayScaleSupported = (gameTestVersion?: string) => atLeast(gameTestVersion, '2.13.3')
+/** GameTest 2.20.0 起控件框只描细线（不再画文字标签），运行设置认 overlayLineWidth（框线宽，屏幕像素），旧版读到会报未知字段 */
+export const overlayLineWidthSupported = (gameTestVersion?: string) => atLeast(gameTestVersion, '2.20.0')
 /** GameTest 2.13.0 起运行设置认 timeScale、uiLint，报告带 seed、gt.run 认 seed（同一种子重跑） */
 export const checksSupported = (gameTestVersion?: string) => atLeast(gameTestVersion, '2.13.0')
 

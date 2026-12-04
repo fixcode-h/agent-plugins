@@ -16,6 +16,7 @@ import { readOnlyApi, roProp } from '../shell/ro-api.ts'
 import type { LayoutProps } from '../types.ts'
 import { shownDefault, toneKey, type Member } from './model.ts'
 import { useStruct } from './use-struct.ts'
+import { Skeleton } from '@panel/web/src/components/ui/motion/index'
 
 /**
  * 结构体的查看页（效果图 B8 右下）：中间成员表格（名字、带颜色点的类型、默认值、提示），右边选中成员的细节
@@ -122,7 +123,9 @@ export function StructLayout({ path, info, onOpen, layout }: LayoutProps) {
               empty={t('这个结构体没有成员')}
             />
           ) : (
-            !s.error && <p className="ue:p-4 ue:text-footnote ue:text-subtle">{t('读取中…')}</p>
+            !s.error && (
+              <Skeleton rows={4} rowHeight={32} tag={false} sub={false} label={t('读取中…')} className="ue:p-2" />
+            )
           )}
         </div>
       </Card>
