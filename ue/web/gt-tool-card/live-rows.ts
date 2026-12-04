@@ -19,6 +19,8 @@ export function hasRecord(records: Step[], c?: GtCurrentStep) {
 export function blockFailed(rows: TreeRow<Step>[], i: number) {
   const row = rows[i]
   if (row.step || row.pending) return false
-  for (let j = i + 1; j < rows.length && rows[j].depth > row.depth; j++) if (bad(rows[j].step)) return true
+  // 上一轮留下的失败（这一轮还没跑到）不算
+  for (let j = i + 1; j < rows.length && rows[j].depth > row.depth; j++)
+    if (!rows[j].stale && bad(rows[j].step)) return true
   return false
 }
