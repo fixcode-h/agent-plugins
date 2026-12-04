@@ -1,7 +1,7 @@
 {
   "id": "ui-design",
   "name": "UI 设计",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "icon": "palette",
   "description": "用对话设计游戏界面和网页：AI 改控件树、加图片和动画，出整屏原画、按原画抠切图和还原，标注、版本和导出（UE 控件树、React 网页、ZIP）。原来是面板自带的「设计」模式。",
   "author": "fixcode-h",
@@ -11,7 +11,26 @@
   "requires": {
     "comfy": ">=1.0.0"
   },
-  "settings": [],
+  "settings": [
+    {
+      "key": "partImageMode",
+      "type": "select",
+      "group": "生图",
+      "label": "部件出图方式",
+      "desc": "五步流程的生图这一步：每个部件怎么出图。重出、带修改意见的总是重画",
+      "default": "redraw",
+      "options": [
+        {
+          "value": "redraw",
+          "label": "全部按精确尺寸重画"
+        },
+        {
+          "value": "auto",
+          "label": "按清晰度自动选：部件图那块够清楚就直接截取，太小才重画"
+        }
+      ]
+    }
+  ],
   "skillGuide": {},
   "agents": [
     {

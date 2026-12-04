@@ -40,6 +40,8 @@ const ALL_SHEET_CATEGORIES = [...SHEET_CATEGORIES, 'large', 'medium', 'icon'] as
 export const MAX_PART_SHEETS = 3
 /** 一张零部件图最多几件（同上：一张多放些，清晰度可以低一点，样式一致更要紧） */
 export const MAX_PARTS_PER_SHEET = 20
+/** 一件的 look 最多几个字：400 太紧，121 号对话里描述大面板的 look 被退回了两次 */
+export const PART_LOOK_MAX = 800
 
 /**
  * 部件清单（用户 2026-12-03：先把要出的部件一起列出来，再顶着生图的并发上限同时出）：
@@ -52,7 +54,12 @@ export const PartsPlan = z.object({
       z.object({
         title: z.string().trim().max(40).default(''),
         parts: z
-          .array(z.object({ name: z.string().trim().min(1).max(60), look: z.string().trim().max(400).default('') }))
+          .array(
+            z.object({
+              name: z.string().trim().min(1).max(60),
+              look: z.string().trim().max(PART_LOOK_MAX).default(''),
+            }),
+          )
           .min(1)
           .max(MAX_PARTS_PER_SHEET),
       }),

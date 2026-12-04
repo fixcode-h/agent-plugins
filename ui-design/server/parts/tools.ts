@@ -3,7 +3,13 @@ import path from 'node:path'
 import type { Img } from '../image.ts'
 import { encodePng } from '../image.ts'
 import { drawBlocks } from '../../shared/parts/blocks.ts'
-import { MAX_PART_SHEETS, MAX_PARTS_PER_SHEET, PartsPlan, type PartsManifest } from '../../shared/parts/schema.ts'
+import {
+  MAX_PART_SHEETS,
+  MAX_PARTS_PER_SHEET,
+  PART_LOOK_MAX,
+  PartsPlan,
+  type PartsManifest,
+} from '../../shared/parts/schema.ts'
 import type { RestoreThresholds } from '../../shared/restore/thresholds.ts'
 
 /**
@@ -46,7 +52,7 @@ export const PARTS_TOOLS = [
       properties: {
         plan: {
           type: 'object',
-          description: `只在列清单那一轮写：sheets 是几张零部件图（最多 ${MAX_PART_SHEETS} 张，每张 parts 最多 ${MAX_PARTS_PER_SHEET} 件，name 中文短名、look 英文描述形状材质颜色和状态），background 是背景图的英文描述`,
+          description: `只在列清单那一轮写：sheets 是几张零部件图（最多 ${MAX_PART_SHEETS} 张，每张 parts 最多 ${MAX_PARTS_PER_SHEET} 件，name 中文短名、look 英文描述形状材质颜色，不超过 ${PART_LOOK_MAX} 字），background 是背景图的英文描述`,
         },
       },
     },
@@ -111,7 +117,7 @@ function planTool(p: PartsSession, raw: unknown): Result {
   if (!r.success)
     return err(
       `清单格式不对：${r.error.issues.map((i) => `${i.path.join('.') || 'plan'}：${i.message}`).join('；')}。` +
-        `sheets 最多 ${MAX_PART_SHEETS} 张、每张 parts 1–${MAX_PARTS_PER_SHEET} 件，每件 {name, look}，plan 原样传 JSON 对象。`,
+        `sheets 最多 ${MAX_PART_SHEETS} 张、每张 parts 1–${MAX_PARTS_PER_SHEET} 件，每件 {name, look}（look 不超过 ${PART_LOOK_MAX} 字），plan 原样传 JSON 对象。`,
     )
   p.plan = r.data
   p.changed = true

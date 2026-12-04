@@ -2,6 +2,10 @@ import {
   IMAGE_SLOT,
   WIDGETS,
   assignImage,
+  imageStateError,
+  imageStateOf,
+  whitenNewImageBrushes,
+  type ImageState,
   type SlotType,
   allNames,
   cloneWidget,
@@ -42,7 +46,7 @@ export type DesignOp =
   | { op: 'resizeComponent'; name: string; size: { X: number; Y: number } }
   | { op: 'setAnimation'; animation: unknown }
   | { op: 'removeAnimation'; in?: string; name: string }
-  | { op: 'useImage'; in?: string; target: string; image: UseImage }
+  | { op: 'useImage'; in?: string; target: string; image: UseImage; state?: ImageState }
 
 /** 挂到控件上的图：id 和尺寸、九宫格（和 assignImage 要的一样） */
 export interface UseImage {
@@ -57,14 +61,16 @@ export interface UseImage {
  * 以前列图和挂图是两步，AI 常常只列不挂，图生成好了却不在画布上（用户 2026-12-03 要求生成一张就用上一张）。
  * 子控件里的写成「子控件名/控件名」
  */
-export function imageUseOps(images: (UseImage & { widgets?: string[] })[]): DesignOp[] {
+export function imageUseOps(images: (UseImage & { widgets?: string[]; state?: ImageState })[]): DesignOp[] {
   return images.flatMap((img) =>
     (img.widgets ?? []).map((ref): DesignOp => {
       const i = ref.indexOf('/')
       const image = { id: img.id, width: img.width, height: img.height, nineSlice: img.nineSlice }
+      // 没写 state 按 id 后缀认：AI 常把四态图都写同一个按钮的 widgets
+      const state = img.state ?? imageStateOf(img.id)
       return i > 0
-        ? { op: 'useImage', in: ref.slice(0, i), target: ref.slice(i + 1), image }
-        : { op: 'useImage', target: ref, image }
+        ? { op: 'useImage', in: ref.slice(0, i), target: ref.slice(i + 1), image, state }
+        : { op: 'useImage', target: ref, image, state }
     }),
   )
 }
@@ -558,7 +564,14 @@ function applyOpInner(s: OpsState, raw: unknown): { state: OpsState; note?: stri
       // 只写 Properties / Slot 时值是对象，和原来的深合并（工具 update_widget 用）
       const whole = !rest.length && !!op.value && typeof op.value === 'object' && !Array.isArray(op.value)
       if (head === 'Properties' && (rest.length || whole))
-        return done(mapWidget(root, w.id, (x) => setPath(x, parts, op.value)))
+        return done(
+          mapWidget(root, w.id, (x) => {
+            const y = setPath(x, parts, op.value)
+            // 画刷从纯色换成图片时把默认的深灰着色改成白色，不然图片被压黑
+            const props = whitenNewImageBrushes(x.Properties, y.Properties, op.value, rest)
+            return props === y.Properties ? y : { ...y, Properties: props }
+          }),
+        )
       if (head === 'Slot' && (rest.length || whole)) {
         if (!w.Slot) return { error: `${w.Name} 是根控件，没有插槽` }
         const parent = findParent(root, w.id)
@@ -687,7 +700,10 @@ function applyOpInner(s: OpsState, raw: unknown): { state: OpsState; note?: stri
         return {
           error: `${w.Name} 是 ${w.Type}，不能直接放图：换成 Image、Border 或 Button，或者在它里面加一个 Image`,
         }
-      return done(mapWidget(root, w.id, (x) => assignImage(x, op.image)))
+      const state = op.state ?? 'normal'
+      const bad = imageStateError(w, state)
+      if (bad) return { error: bad }
+      return done(mapWidget(root, w.id, (x) => assignImage(x, op.image, state)))
     }
     default:
       return { error: `不认识的操作 ${(op as any).op}` }

@@ -667,3 +667,131 @@ test('set_data：单条数据、预设按名字合并、active 认 id 或名字�
   assert.equal((session.data as Design['data'])?.sets.length, 2)
   close()
 })
+
+test('状态图挂到按钮对应的格子，回合结束不再重挂，check 不报没用到（121 号对话）', async () => {
+  const { call, session, close } = open()
+  await call('add_widgets', {
+    items: [
+      { parent: 'RootCanvas', widget: { Type: 'Button', Name: 'Btn_Close', Slot: { x: 10, y: 10, w: 68, h: 68 } } },
+      { parent: 'RootCanvas', widget: { Type: 'Image', Name: 'Img_Tab', Slot: { x: 100, y: 10, w: 170, h: 64 } } },
+    ],
+  })
+  const r = await call('add_images', {
+    images: [
+      { id: 'btn_close', name: 'a', width: 68, height: 68, prompt: 'x', widgets: ['Btn_Close'] },
+      { id: 'btn_close_hover', name: 'b', width: 68, height: 68, prompt: 'x', widgets: ['Btn_Close'] },
+      { id: 'btn_close_x', name: 'c', width: 68, height: 68, prompt: 'x', widgets: ['Btn_Close'], state: 'pressed' },
+      { id: 'tab_normal', name: 'd', width: 170, height: 64, prompt: 'x', widgets: ['Img_Tab'] },
+      { id: 'tab_selected', name: 'e', width: 170, height: 64, prompt: 'x', widgets: ['Img_Tab'] },
+    ],
+  })
+  // 选中图挂不到 Image 上：说清楚改用 States
+  assert.match(r.text, /tab_selected：.*States/)
+  const ws = session.state.root.Children!.find((w) => w.Name === 'Btn_Close')!.Properties.WidgetStyle
+  assert.equal(ws.Normal.ResourceObject, 'img:btn_close')
+  assert.equal(ws.Hovered.ResourceObject, 'img:btn_close_hover')
+  assert.equal(ws.Pressed.ResourceObject, 'img:btn_close_x')
+  // 悬停、按下换成图片后不再乘默认的深灰
+  assert.equal(ws.Hovered.TintColor, '#FFFFFFFF')
+  assert.equal(ws.Pressed.TintColor, '#FFFFFFFF')
+  const st = await call('update_widgets', {
+    items: [
+      {
+        name: 'Img_Tab',
+        properties: {
+          States: [
+            { Name: 'Selected', When: { Field: 'selected', Equals: true }, Properties: { image: 'img:tab_selected' } },
+          ],
+        },
+      },
+    ],
+  })
+  assert.ok(!st.error, st.text)
+  const tab = session.state.root.Children!.find((w) => w.Name === 'Img_Tab')!
+  assert.equal(tab.Properties.Brush.ResourceObject, 'img:tab_normal')
+  assert.equal(tab.Properties.States[0].Properties.Brush.ResourceObject, 'img:tab_selected')
+  const chk = await call('check', {})
+  assert.doesNotMatch(chk.text, /没有被任何控件用到/)
+  close()
+})
+
+test('update_widgets 的 image / images 简写，手写画刷也把深灰着色改成白色', async () => {
+  const { call, session, close } = open()
+  await call('add_widgets', {
+    items: [
+      { parent: 'RootCanvas', widget: { Type: 'Button', Name: 'Btn_Use', Slot: { x: 10, y: 10, w: 196, h: 64 } } },
+    ],
+  })
+  await call('add_images', {
+    images: [
+      { id: 'b_n', name: 'a', width: 196, height: 64, prompt: 'x', nineSlice: [0.2, 0.25, 0.2, 0.25] },
+      { id: 'b_h', name: 'b', width: 196, height: 64, prompt: 'x' },
+      { id: 'b_d', name: 'c', width: 196, height: 64, prompt: 'x' },
+    ],
+  })
+  const r = await call('update_widgets', { items: [{ name: 'Btn_Use', images: { normal: 'img:b_n', hover: 'b_h' } }] })
+  assert.ok(!r.error, r.text)
+  const btn = () => session.state.root.Children!.find((w) => w.Name === 'Btn_Use')!.Properties.WidgetStyle
+  assert.equal(btn().Normal.ResourceObject, 'img:b_n')
+  assert.equal(btn().Normal.DrawAs, 'Box')
+  assert.equal(btn().Hovered.ResourceObject, 'img:b_h')
+  await call('update_widgets', {
+    items: [{ name: 'Btn_Use', properties: { WidgetStyle: { Disabled: { ResourceObject: 'img:b_d' } } } }],
+  })
+  assert.equal(btn().Disabled.TintColor, '#FFFFFFFF')
+  const bad = await call('update_widgets', { items: [{ name: 'Btn_Use', image: 'img:nope' }] })
+  assert.ok(bad.error)
+  close()
+})
+
+test('九宫格框挂到 Border：子控件内边距让开花边，AI 写过的不动', async () => {
+  const { call, session, close } = open()
+  await call('add_widgets', {
+    items: [
+      {
+        parent: 'RootCanvas',
+        widget: {
+          Type: 'Border',
+          Name: 'Panel_Main',
+          Slot: { x: 0, y: 0, w: 1000, h: 800 },
+          Children: [{ Type: 'CanvasPanel', Name: 'Inner' }],
+        },
+      },
+      {
+        parent: 'RootCanvas',
+        widget: {
+          Type: 'Border',
+          Name: 'Panel_B',
+          Slot: { x: 0, y: 0, w: 500, h: 500 },
+          Children: [{ Type: 'CanvasPanel', Name: 'InnerB', Slot: { padding: [20, 20, 20, 20] } }],
+        },
+      },
+    ],
+  })
+  await call('add_images', {
+    images: [
+      {
+        id: 'frame',
+        name: 'f',
+        width: 1000,
+        height: 800,
+        prompt: 'x',
+        nineSlice: { Left: 0.08, Top: 0.1, Right: 0.08, Bottom: 0.1 },
+        widgets: ['Panel_Main'],
+      },
+      {
+        id: 'frame_b',
+        name: 'g',
+        width: 500,
+        height: 500,
+        prompt: 'x',
+        nineSlice: [0.1, 0.1, 0.1, 0.1],
+        widgets: ['Panel_B'],
+      },
+    ],
+  })
+  const kid = (n: string) => session.state.root.Children!.find((w) => w.Name === n)!.Children![0]
+  assert.deepEqual(kid('Panel_Main').Slot!.Padding, { Left: 80, Top: 80, Right: 80, Bottom: 80 })
+  assert.deepEqual(kid('Panel_B').Slot!.Padding, { Left: 20, Top: 20, Right: 20, Bottom: 20 })
+  close()
+})

@@ -487,6 +487,7 @@
   "有 {n} 块地方没有框到元素，图上用红色标出来了": "{n} areas are not covered by any element; they are marked in red",
   "有 {n} 张图片没有生成出来": "{n} images failed to generate",
   "有 {n} 张图片没有生成出来：\n{list}": "{n} images weren’t generated:\n{list}",
+  "生图出完了：{n} 张全部生成": "Image generation finished: all {n} images generated",
   "有几组原画没有生成出来：{error}": "Some concept images could not be generated: {error}",
   "有剪贴蒙版：被剪贴的图层按自己的像素切，没有裁到下面那层的形状": "Some layers are clipping masks: clipped layers are sliced with their own pixels, not trimmed to the layer below",
   "有图层样式（描边、投影、发光）：切图只有图层本身的像素，样式要在引擎里补或者先在 PS 里栅格化": "Some layers have layer styles (stroke, shadow, glow): slices only hold the layer pixels, so add the styles in the engine or rasterize them in Photoshop first",
@@ -1094,5 +1095,10 @@
   "在大图上用框选、箭头、打点标出这张部件图要改的地方，在这里写意见，再点「按标注重出这张」": "Mark what to change on this parts sheet in the large view with box, arrow or pin, write your notes here, then click \"Redraw from marks\"",
   "按标注重出这张（{n}）": "Redraw from marks ({n})",
   "照出这张时的描述再画一次，参考模板和这张现在的样子；出好后换掉这一张，块编号会重新算": "Redraws it from its original description, using the template and the current sheet as references; the new one replaces it and block numbers are recalculated",
-  "正在按标注重出这张部件图，出好后换掉它": "Redrawing this parts sheet from your marks; it will replace the current one"
+  "正在按标注重出这张部件图，出好后换掉它": "Redrawing this parts sheet from your marks; it will replace the current one",
+  "部件出图方式": "Part image mode",
+  "五步流程的生图这一步：每个部件怎么出图。重出、带修改意见的总是重画": "How each part is produced in the image step of the five-step flow. Regenerations and revisions with notes are always redrawn",
+  "全部按精确尺寸重画": "Redraw every part at its exact size",
+  "按清晰度自动选：部件图那块够清楚就直接截取，太小才重画": "Auto by clarity: crop from the parts sheet when it is sharp enough, redraw only when too small",
+  "原画出好了，但没能让 AI 自动看图找问题：{error}。要的话直接在对话里让 AI 看一遍": "The concepts are ready, but the AI couldn't be asked to review them: {error}. Ask the AI in the chat to look them over if you want"
 }

@@ -68,7 +68,7 @@ import {
 } from '../shared/design.ts'
 import type { Project } from '../shared/schema.ts'
 import { agentRun, cliSettings, defaultCli } from '../shared/settings.ts'
-import { migrateGrids, normalizeTree, uniqueName } from '../shared/umg.ts'
+import { fixImageTints, migrateGrids, normalizeTree, uniqueName } from '../shared/umg.ts'
 import { getLang, t } from '../shared/i18n.ts'
 import { resolveTextLang, textLangLine } from '../shared/concept/text-lang.ts'
 import { askSession, askingScopes } from './asks.ts'
@@ -97,6 +97,8 @@ import {
   ensureSheets,
   finishParts,
   partCropPng,
+  partCropUsable,
+  partImageMode,
   partsSession,
   partsStageOf,
   redoSheet,
@@ -177,6 +179,8 @@ export function designsApi(deps: {
   tasks?: PluginTasks
   /** 推给页面（插件接口 7 的 ctx.pages.push）：设计变了页面再取一次；单测不给 */
   push?: (event: string, data: unknown) => number
+  /** 插件设置（plugin.json 的 settings，ctx.config）：部件出图方式等；单测不给按默认 */
+  config?: () => Record<string, unknown>
 }) {
   const cache = new Map<string, Design>()
   let loaded = false
@@ -226,8 +230,9 @@ export function designsApi(deps: {
           d.id,
           normalizeSlices({
             ...d,
-            root: migrateGrids(d.root),
-            components: d.components.map((c) => ({ ...c, Root: migrateGrids(c.Root) })),
+            // 图片按钮的悬停、按下着色以前留着默认深灰，读进来时改回白色（fixImageTints）
+            root: fixImageTints(migrateGrids(d.root)),
+            components: d.components.map((c) => ({ ...c, Root: fixImageTints(migrateGrids(c.Root)) })),
             images: resetStuckImages(d.images),
           }),
         )
@@ -561,6 +566,22 @@ export function designsApi(deps: {
     const partPng = img.part
       ? await partCropPng(partsDeps, cache.get(d.id) ?? d, img.part).catch(() => undefined)
       : undefined
+    // 设置「部件出图方式」选了按清晰度自动（用户 2026-12-04：默认全部重画，可选这个）：
+    // 部件图那块够清楚就直接用，抠底、裁边、缩放到图片位尺寸，不交生图重画；重出、带修改意见的照常重画
+    if (
+      partPng &&
+      !revision &&
+      !job.refine?.has(img.id) &&
+      partImageMode(deps.config?.()) === 'auto' &&
+      partCropUsable(partPng, img)
+    ) {
+      sink.add(partPng, false, { source: 'crop', score: 1 })
+      await sink.done()
+      if (!item.got) throw new Error(sink.error() || t('没有取到图片'))
+      sink.set({ status: 'idle' })
+      item.status = 'done'
+      return
+    }
     const crop =
       partPng ??
       (img.ref && approvedFile ? await templateCrop(approvedFile, cache.get(d.id)!.designSize, img.ref) : undefined)
@@ -1492,7 +1513,13 @@ export function designsApi(deps: {
       watchBusy(d, job)
       if (sess.concepts.length) {
         if (input.source.kind === 'none') throw new Error(t('出原画要先在对话框下面选生成图片的方式'))
-        await generateConcepts(d, sess.concepts, input.source, job, hadTemplate)
+        const made = await generateConcepts(d, sess.concepts, input.source, job, hadTemplate)
+        // 还没确认模板时出的原画：出完让 AI 自己看一遍、列出问题给用户勾选（用户 2026-12-04）
+        if (!hadTemplate && !ids.length && !job.abort.signal.aborted) {
+          job.status = 'done'
+          await startConceptReview(d, made)
+          return
+        }
       }
       if (ids.length && input.source.kind !== 'none') {
         const failed = await generateImages(d, ids, input.source, input.count, job)
@@ -1500,6 +1527,8 @@ export function designsApi(deps: {
         if (o.partsSess?.stage === 'images' && !job.abort.signal.aborted) {
           if (failed.length)
             await note(t('有 {n} 张图片没有生成出来：\n{list}', { n: failed.length, list: failed.join('\n') }))
+          // 出完记一笔：对话导出里能看到这一轮的图出完没有（121 号对话导出时看不出图是还在出还是失败了）
+          else await note(t('生图出完了：{n} 张全部生成', { n: ids.length }), false)
           job.status = 'done'
           await startReview(d, ids, failed)
           return
@@ -1628,6 +1657,8 @@ export function designsApi(deps: {
     job.concepts = progress
     const style = await projectStyle(d)
     const errors: string[] = []
+    /** 这一次出的原画 id：出完交给 AI 自动看一遍 */
+    const made: string[] = []
     let first = true
     for (const req of reqs) {
       if (job.abort.signal.aborted) break
@@ -1687,6 +1718,7 @@ export function designsApi(deps: {
             }
             first = false
             progress.got++
+            made.push(img.id)
             await save(dd)
           })
           .catch((e) => log.warn('designs', '保存原画失败', { error: (e as Error).message }))
@@ -1753,6 +1785,31 @@ export function designsApi(deps: {
       throw new Error(t('原画没有生成出来：{error}', { error: errors.join('\n') || t('没有取到图片') }))
     // 有的组出了图、有的组失败了：失败的也要告诉用户（以前只要出了一张，其余的错误就丢掉了）
     if (errors.length) systemNote(d.id, t('有几组原画没有生成出来：{error}', { error: errors.join('\n') }))
+    return made
+  }
+
+  /**
+   * 原画出完（对话里 AI 出的、还没确认模板）：自动发一轮让 AI 看图找问题（用户 2026-12-04 要求），
+   * 问题用 ask_user 多选列给用户，用户勾了哪些就照那几处在原图上补画重绘。直接出图不经 AI，不发
+   */
+  async function startConceptReview(d: Design, ids: string[]) {
+    const cur = cache.get(d.id)
+    const taskId = cur?.taskId
+    if (!ids.length || !taskId || !deps.tasks) return
+    const text = [
+      // 发给 Agent 的话不翻译
+      `原画出好了（${ids.length} 张：${ids.join('、')}），请自动看一遍再交给用户挑：`,
+      '1. 逐张 view_image 看全图（要看清细节时写 region 放大），对照用户的需求和整体风格找问题：需求里的区域、控件、文字有没有缺，数量对不对（格子行列、页签、按钮个数），文字有没有乱码、错字或不是要求的语言，有没有多余或画坏的东西，布局挤不挤、对不对齐、留白和层级清不清楚，几处风格是否统一。只列真实看到的问题，不要为了凑数挑刺。',
+      '2. 有问题：用 ask_user 问一个 multiSelect 为 true 的问题，header 写「原画问题」，每个问题一个选项（label 写哪张、哪里，desc 写打算怎么补画或重绘），最后加一项「都不用改」；问完就结束这一轮。用户勾选后，用 generate_concepts 写 base 为那张原画的 id，prompt 只写要补画、重绘的这几处，并写明其余部分保持不变。',
+      '3. 没看出明显问题：回复一句看过了、没发现问题，结束这一轮。',
+      '这一轮不要搭控件、不要 add_images、不要自己出原画。',
+    ].join('\n')
+    const r = await deps.tasks.send(taskId, text)
+    if (!r.ok)
+      systemNote(
+        d.id,
+        t('原画出好了，但没能让 AI 自动看图找问题：{error}。要的话直接在对话里让 AI 看一遍', { error: r.info }),
+      )
   }
 
   /** 用默认 CLI 生成或翻译项目提示词；格式不对时让它改一次 */
