@@ -19,7 +19,7 @@ import { applyOp, imageUseOps, type OpsState } from '../shared/design-ops.ts'
 import { DATA_TYPES, DataPreset, dataIssues, normalizeData, type DesignData } from '../shared/design-data.ts'
 import { bindBrief } from '../shared/data/binding.ts'
 import { ANIM_PROPS, ANIM_TRIGGERS, EASES, animationsBrief, presetCatalogText } from '../shared/anim.ts'
-import { compactTree, walk, type Widget } from '../shared/umg.ts'
+import { IMAGE_SLOT, compactTree, nineSliceRatios, walk, type ImageState, type Widget } from '../shared/umg.ts'
 import { rectLine } from '../shared/umg-layout.ts'
 import { layoutNote, layoutReport, sessionLayout } from './design-layout.ts'
 import { mkdir, writeFile } from 'node:fs/promises'
@@ -232,6 +232,7 @@ const BASE_TOOLS = [
     name: 'update_widgets',
     description:
       '改控件的属性和插槽，一次可以改很多个：properties、slot 只写要改的字段，和原来的合并（例如 {"Text":"背包"}、{"padding":[0,24,0,0]}）。UserWidget 换引用的子控件写 class。' +
+      '挂图用简写，不要手写整段画刷：image 写 "img:<id>"（挂常态，尺寸和九宫格从列过的图里取）；按钮几种状态一起挂写 images {"normal":"img:a","hover":"img:b","pressed":"img:c","disabled":"img:d"}。' +
       'items 原样传 JSON 数组，不要写成字符串。改完的结果里直接列出位置或大小变了的控件（游戏 UI，按画布的排版规则算出来，不用开页面），拿它回读 x/y/宽/高；字号等属性用 get_tree 读（它只列和默认值不同的属性，读不到就是默认值）。回读值等于你要汇报的值才写进总结，不一致就当场重改，并在回复里说明「上一轮没生效」。',
     inputSchema: batch(
       {
@@ -239,6 +240,8 @@ const BASE_TOOLS = [
         properties: { type: 'object' },
         slot: { type: 'object' },
         class: { type: 'string' },
+        image: { type: 'string' },
+        images: { type: 'object' },
         in: IN,
       },
       ['name'],
@@ -313,7 +316,8 @@ const BASE_TOOLS = [
   {
     name: 'add_images',
     description:
-      '列出这次要新建或重新生成的图片（id、name、prompt、negative、width、height、transparent、nineSlice、sheet、widgets）；同一个 id 再提交会覆盖。' +
+      '列出这次要新建或重新生成的图片（id、name、prompt、negative、width、height、transparent、nineSlice、sheet、widgets、state）；同一个 id 再提交会覆盖。' +
+      '同一个控件几种状态的图（按钮的悬停、按下、禁用）各写 state："normal" / "hover" / "pressed" / "disabled"，面板挂到按钮 WidgetStyle 对应的那一格；Image、Border 只有常态，选中、品质这类按数据切换的图不写 widgets，用 update_widgets 给控件写 States。nineSlice 写 {Left,Top,Right,Bottom} 或 [左,上,右,下]；挂到 Border 的九宫格框，面板会把里面子控件的内边距设成花边厚度，内容不压花边。' +
       'widgets 写要用这张图的控件名数组（子控件里的写 "子控件名/控件名"，控件要是 Image、Border 或 Button），面板马上把画刷挂好（九宫格的按 Box），图一出来画布上就是它；先搭好控件再列图，每张图都写 widgets，不用再另外 update_widgets 设 "img:<id>"。只给预览数据用的图标（数据行里写 "img:<id>"）不写 widgets。' +
       'prompt 是英文的正向描述（画什么、形状、材质、颜色、细节），negative 是反向提示词（不能出现的东西）。' +
       `尺寸统一的同类小图标（边长不超过 ${SHEET_MAX_SIDE}，例如 96×96 的背包物品、技能、货币图标）写成一组：同一个 sheet（例如 "items"），面板让图片模型在一张干净的底色上把它们等间距排成格子，再自动切开，快很多；大图（底框、按钮、面板、插图）和尺寸不一样的不要写 sheet，一张张生成。一次最多 ${MAX_TOOL_IMAGES} 张。` +
@@ -720,6 +724,101 @@ function warnings(s: Session) {
 }
 
 /** 当前设计（加上这一轮的改动）的检查 */
+/**
+ * AI 写惯的数组形状也收：nineSlice / part.box / ref 写成 [左, 上, 右, 下] 或 [x, y, w, h]。
+ * 以前只收对象，121 号对话里整批 13 张被退回重发一次
+ */
+function looseImage(x: any): any {
+  if (!x || typeof x !== 'object') return x
+  const margin = (v: any) =>
+    Array.isArray(v) && v.length === 4 ? { Left: v[0], Top: v[1], Right: v[2], Bottom: v[3] } : v
+  const box = (v: any) => (Array.isArray(v) && v.length === 4 ? { x: v[0], y: v[1], w: v[2], h: v[3] } : v)
+  return {
+    ...x,
+    ...(x.nineSlice !== undefined ? { nineSlice: margin(x.nineSlice) } : {}),
+    ...(x.ref !== undefined ? { ref: box(x.ref) } : {}),
+    ...(x.part && typeof x.part === 'object'
+      ? { part: { ...x.part, ...(x.part.box !== undefined ? { box: box(x.part.box) } : {}) } }
+      : {}),
+  }
+}
+
+const SHORT_STATES: Record<string, ImageState> = {
+  normal: 'normal',
+  hover: 'hover',
+  hovered: 'hover',
+  pressed: 'pressed',
+  disabled: 'disabled',
+}
+
+/** 找列过的图（这一轮的或设计里已有的） */
+const findImage = (s: Session, v: unknown) => {
+  const id = String(v ?? '').replace(/^img:/, '')
+  return s.images.find((i) => i.id === id) ?? s.design.images.find((i) => i.id === id)
+}
+
+/**
+ * States 里按数据换图（页签选中、品质边框）也能写简写：States[].Properties.image = "img:<id>"，
+ * 换成这个控件放图的那个画刷（Image 的 Brush、Border 的 Background、Button 的常态），尺寸和九宫格照列过的图填
+ */
+function stateImages(s: Session, x: any, props: Record<string, any>): Record<string, any> | string {
+  if (!Array.isArray(props.States) || !props.States.some((st: any) => st?.Properties?.image !== undefined)) return props
+  const tree = typeof x?.in === 'string' && x.in ? s.state.components.find((c) => c.Name === x.in)?.Root : s.state.root
+  let w: Widget | undefined
+  if (tree) walk(tree, (y) => (y.Name === x?.name ? (w = y) : undefined))
+  const path = w ? IMAGE_SLOT[w.Type] : undefined
+  if (!w || !path) return `States 里的 image 只能用在 Image、Border、Button 上（${x?.name}）`
+  const States = []
+  for (const st of props.States) {
+    if (st?.Properties?.image === undefined) {
+      States.push(st)
+      continue
+    }
+    const img = findImage(s, st.Properties.image)
+    if (!img) return `没有叫 ${String(st.Properties.image)} 的图片：先用 add_images 列出来（${x?.name}）`
+    const { image: _, ...rest } = st.Properties
+    const nine = nineSliceRatios(img.nineSlice, img.width, img.height)
+    const b = {
+      ResourceObject: `img:${img.id}`,
+      ImageSize: { X: img.width, Y: img.height },
+      TintColor: '#FFFFFFFF',
+      ...(nine && (nine.Left || nine.Top || nine.Right || nine.Bottom) ? { DrawAs: 'Box', Margin: nine } : {}),
+    }
+    const keys = path.split('.')
+    const out: Record<string, any> = { ...rest }
+    let cur = out
+    for (const k of keys.slice(0, -1)) cur = cur[k] = { ...(cur[k] ?? {}) }
+    cur[keys[keys.length - 1]] = b
+    States.push({ ...st, Properties: out })
+  }
+  return { ...props, States }
+}
+
+/** update_widgets 的 image / images 简写换成挂图操作；写错时返回说明 */
+function imageShorthand(s: Session, x: any): unknown[] | string {
+  const pairs: [ImageState, unknown][] = []
+  if (x?.image !== undefined) pairs.push(['normal', x.image])
+  if (x?.images && typeof x.images === 'object')
+    for (const [k, v] of Object.entries(x.images)) {
+      const st = SHORT_STATES[k.toLowerCase()]
+      if (!st) return `images 的键只能是 normal、hover、pressed、disabled（${x.name}：${k}）`
+      pairs.push([st, v])
+    }
+  const ops: unknown[] = []
+  for (const [state, v] of pairs) {
+    const img = findImage(s, v)
+    if (!img) return `没有叫 ${String(v)} 的图片：先用 add_images 列出来（${x.name}）`
+    ops.push({
+      op: 'useImage',
+      ...(typeof x.in === 'string' && x.in ? { in: x.in } : {}),
+      target: x.name,
+      image: { id: img.id, width: img.width, height: img.height, nineSlice: img.nineSlice },
+      state,
+    })
+  }
+  return ops
+}
+
 export function checkSession(s: Session) {
   return resolveDesignResult(
     { reply: '', images: s.images, ops: [] },
@@ -984,14 +1083,20 @@ async function callToolInner(s: Session, raw: string, args: any) {
     case 'update_widgets': {
       const ops: unknown[] = []
       for (const x of itemsOf(a)) {
-        const props = x?.properties ?? x?.props
+        // 简写：image 挂常态的图，images 一次挂按钮的几种状态；尺寸、九宫格从列过的图里取，不用手写整段画刷
+        const shorthand = imageShorthand(s, x)
+        if (typeof shorthand === 'string') return text(shorthand, true)
+        ops.push(...shorthand)
+        const raw = x?.properties ?? x?.props
+        const props = raw && typeof raw === 'object' ? stateImages(s, x, raw) : raw
+        if (typeof props === 'string') return text(props, true)
         if (props && typeof props === 'object')
           ops.push({ op: 'set', ...at(x), target: x.name, path: 'Properties', value: props })
         if (x?.slot && typeof x.slot === 'object')
           ops.push({ op: 'set', ...at(x), target: x.name, path: 'Slot', value: x.slot })
         if (str(x?.class)) ops.push({ op: 'set', ...at(x), target: x.name, path: 'Class', value: x.class })
       }
-      if (!ops.length) return text('每项至少写 properties、slot、class 中的一个', true)
+      if (!ops.length) return text('每项至少写 properties、slot、class、image、images 中的一个', true)
       return apply(s, ops)
     }
     case 'remove_widgets':
@@ -1049,7 +1154,7 @@ async function callToolInner(s: Session, raw: string, args: any) {
         namesOf(a).map((n) => ({ op: 'removeAnimation', in: str(a.in), name: n })),
       )
     case 'add_images': {
-      const list = Array.isArray(a.images) ? a.images : a.id ? [a] : []
+      const list = (Array.isArray(a.images) ? a.images : a.id ? [a] : []).map(looseImage)
       if (list.length > MAX_TOOL_IMAGES)
         return text(`一次最多 ${MAX_TOOL_IMAGES} 张，这次有 ${list.length} 张，没有记下。分几次提交。`, true)
       const p = z.array(AiImage).safeParse(list)

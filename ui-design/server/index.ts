@@ -67,6 +67,7 @@ const activate: ActivateServer = async (ctx) => {
     adopt: (list) => adoptOwnersOnce(list, { dataDir: ctx.dataDir, panel: projects.list, enable, log: ctx.log.info }),
     tasks: ctx.tasks,
     push: (event, data) => ctx.pages.push(event, data),
+    config: () => ctx.config(),
   })
   // 按项目启用（1.4.0）：启动时就归一次，不然没在任何项目里打开时页面进不去、永远轮不到归属
   void designs.loadProjects().catch((e) => ctx.log.warn('UI 设计：读 UI 项目失败', { error: (e as Error).message }))

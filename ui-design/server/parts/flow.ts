@@ -221,6 +221,16 @@ export function finishParts(d: Design, p: PartsSession | undefined, treeChanged:
 }
 
 /** 部件图上的一块（PartRef）：去掉底、裁出来的 PNG，生图时当第一张参考图；背景图不写块就是整张 */
+/** 部件出图方式（插件设置 partImageMode）：redraw 全部按精确尺寸重画（默认）；auto 部件图那块够清楚就直接截取 */
+export const partImageMode = (config: Record<string, unknown> | undefined): 'redraw' | 'auto' =>
+  config?.partImageMode === 'auto' ? 'auto' : 'redraw'
+
+/** 截下来的那块够不够清楚直接用：宽高都不小于图片位的 70%（再小放大会糊，交给生图重画） */
+export function partCropUsable(png: Buffer, want: { width: number; height: number }) {
+  const img = decodePng(png)
+  return !!img && img.width >= want.width * 0.7 && img.height >= want.height * 0.7
+}
+
 export async function partCropPng(deps: PartsDeps, d: Design, ref: PartRef): Promise<Buffer | undefined> {
   const sh = d.parts?.sheets.find((s) => s.id === ref.sheet)
   if (!sh?.file) return undefined

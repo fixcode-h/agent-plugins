@@ -30,6 +30,7 @@ test('imageUseOps：列图时写的 widgets 直接挂到控件上，九宫格按
     in: 'Cell',
     target: 'Bg',
     image: { id: 'slot', width: 96, height: 96, nineSlice: undefined },
+    state: 'normal',
   })
   const r = applyOps({ root: tree(), components: [] }, [ops[0]])
   assert.deepEqual(r.errors, [])

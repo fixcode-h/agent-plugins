@@ -5,6 +5,7 @@ import {
   newWidget,
   normalizeTree,
   usedImages,
+  IMAGE_STATES,
   walk,
   webRoot,
   widgetCatalogText,
@@ -16,7 +17,7 @@ import {
 } from './umg.ts'
 import { Attachment, type ToolUse } from './schema.ts'
 import { promptLangWord } from './prompt-lang.ts'
-import { applyOps, imageUseOps } from './design-ops.ts'
+import { applyOps } from './design-ops.ts'
 import { UiAnimation, animationsBrief, checkAnimations, presetCatalogText } from './anim.ts'
 import { DesignAnalysis } from './design-analysis.ts'
 import { DesignData, checkData, dataBrief, normalizeData } from './design-data.ts'
@@ -743,6 +744,8 @@ export const AiImage = z.object({
   negative: z.string().max(2000).optional(),
   /** 用这张图的控件名（子控件里的写「子控件名/控件名」）：列图时一起挂上，图一出来画布上就是它 */
   widgets: z.array(z.string().min(1)).max(100).optional(),
+  /** 这张是控件的哪种状态（按钮的悬停、按下、禁用挂到 WidgetStyle 对应那一格）；不写按 id 后缀认，认不出是常态 */
+  state: z.enum(IMAGE_STATES).optional(),
   /**
    * 尺寸统一的小图标（背包物品、技能、货币…，边长不超过 SHEET_MAX_SIDE）写成同一个 sheet：
    * 面板让图片模型在一张干净的底色上把它们等间距排成整齐的格子，再按格子切开，比一张张生成快很多。
@@ -1125,17 +1128,8 @@ export function resolveDesignResult(
     after = applied.state.components
     animations = applied.state.animations
   }
-  // 列图时写了 widgets 的，顺手挂到这些控件上（MCP 的 add_images 已经挂过，再挂一次结果一样）。
-  // 挂不上的（控件后来改名、删了）不算这一轮的错误：MCP 列图时已经报过，没挂上的图「检查」会列成没用到
-  const useOps = imageUseOps(r.images)
-  if (useOps.length) {
-    const applied = applyOps(
-      { root: root ?? d.root, components: after ?? d.components, animations: animations ?? d.animations ?? [] },
-      useOps,
-    )
-    root = applied.state.root
-    after = applied.state.components
-  }
+  // 列图时写的 widgets 只在 add_images 那一刻挂一次，这里不再重挂：重挂会把 AI 之后用 update_widgets 改好的画刷
+  // 改回去，几种状态的图写同一个控件时还会互相顶掉（121 号对话）
   const compNames = (after ?? d.components).map((c) => c.Name)
   errors.push(
     ...(root ? checkTree(root, compNames, imageIds) : []),

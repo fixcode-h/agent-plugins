@@ -1017,9 +1017,123 @@ export function syncBrushSlices(w: Widget, imgs: Map<string, SliceImage>): Widge
   return { ...w, Properties: props, ...(kids ? { Children: kids } : {}) }
 }
 
+/**
+ * 一张图是控件的哪种状态：常态挂在 IMAGE_SLOT，按钮的其余状态挂在 WidgetStyle 对应的那一格。
+ * 以前不分状态，AI 把常态、悬停、按下、禁用四张都写同一个控件，依次挂上去最后一张把常态顶掉（121 号对话）
+ */
+export const IMAGE_STATES = ['normal', 'hover', 'pressed', 'disabled', 'selected'] as const
+export type ImageState = (typeof IMAGE_STATES)[number]
+const BUTTON_STATE: Partial<Record<ImageState, string>> = {
+  normal: 'Normal',
+  hover: 'Hovered',
+  pressed: 'Pressed',
+  disabled: 'Disabled',
+}
+
+/** 没写 state 时按图片 id 的后缀认（img_btn_hover、tab_selected……），认不出的当常态 */
+export function imageStateOf(id: string): ImageState {
+  const m = /[_-](hover(?:ed)?|press(?:ed)?|down|disabled?|select(?:ed)?|active|on)$/i.exec(id)
+  if (!m) return 'normal'
+  const s = m[1].toLowerCase()
+  if (s.startsWith('hover')) return 'hover'
+  if (s.startsWith('press') || s === 'down') return 'pressed'
+  if (s.startsWith('disable')) return 'disabled'
+  return 'selected'
+}
+
+/** 这个控件能不能挂这种状态的图：只有按钮有自己的状态格，别的控件的选中、禁用要靠 States 按数据切 */
+export function imageStateError(w: Widget, state: ImageState): string {
+  if (state === 'normal') return ''
+  if (w.Type === 'Button' && BUTTON_STATE[state]) return ''
+  return `${w.Name} 是 ${w.Type}，没有「${state}」这一格，只能挂常态的图：这张不写 widgets，改用 update_widgets 给 ${w.Name} 写 States（按数据切换，Properties 里写 "image": "img:<id>"）；要悬停 / 按下效果的控件换成 Button`
+}
+
+/**
+ * 画刷第一次从纯色换成图片：原来的 TintColor 是那块纯色本身（按钮默认悬停 #4A4A4A、按下 #2A2A2A），
+ * 画布和 UE 都会把图片乘上它，图片几乎变成黑的（121 号对话：图片按钮一悬停就全黑）。
+ * 只要这次写进来的画刷没写 TintColor、原来又不是图片，就改成白色
+ */
+const BRUSH_PATHS = [
+  ['Brush'],
+  ['Background'],
+  ...['Normal', 'Hovered', 'Pressed', 'Disabled'].map((k) => ['WidgetStyle', k]),
+]
+export function whitenNewImageBrushes(
+  before: Record<string, any>,
+  after: Record<string, any>,
+  incoming: unknown,
+  at: string[] = [],
+) {
+  const get = (o: any, p: string[]) => p.reduce((x, k) => (x && typeof x === 'object' ? x[k] : undefined), o)
+  const isImg = (b: any) => typeof b?.ResourceObject === 'string' && b.ResourceObject.startsWith('img:')
+  let out = after
+  for (const p of BRUSH_PATHS) {
+    const b = get(after, p)
+    if (!isImg(b) || isImg(get(before, p))) continue
+    // incoming 是写在 at 这一层的值：画刷在它下面时取出这次写的那部分
+    const inc = p.length >= at.length && at.every((k, i) => p[i] === k) ? get(incoming, p.slice(at.length)) : undefined
+    if (inc && typeof inc === 'object' && 'TintColor' in inc) continue
+    if (b.TintColor === '#FFFFFFFF') continue
+    if (out === after) out = structuredClone(after)
+    get(out, p.slice(0, -1))[p[p.length - 1]] = { ...b, TintColor: '#FFFFFFFF' }
+  }
+  return out
+}
+
+/** 已经存下的设计：按钮状态格挂了图、着色还是默认深灰的，改回白色（和上面同一个毛病，修以前做的设计） */
+const DARK_STATE_TINTS = new Set(['#3A3A3AFF', '#4A4A4AFF', '#2A2A2AFF', '#2A2A2A80'])
+export function fixImageTints(w: Widget): Widget {
+  let props = w.Properties
+  if (w.Type === 'Button') {
+    const ws = props.WidgetStyle
+    for (const k of ['Normal', 'Hovered', 'Pressed', 'Disabled']) {
+      const b = ws?.[k]
+      if (
+        typeof b?.ResourceObject === 'string' &&
+        b.ResourceObject.startsWith('img:') &&
+        DARK_STATE_TINTS.has(b.TintColor)
+      ) {
+        if (props === w.Properties) props = structuredClone(w.Properties)
+        props.WidgetStyle[k] = { ...b, TintColor: '#FFFFFFFF' }
+      }
+    }
+  }
+  const kids = w.Children?.map(fixImageTints)
+  const kidsChanged = !!kids && kids.some((c, i) => c !== w.Children![i])
+  if (props === w.Properties && !kidsChanged) return w
+  return { ...w, Properties: props, ...(kids ? { Children: kids } : {}) }
+}
+
+/**
+ * 框图挂到 Border 上：子控件的内边距让开花边。九宫格边距就是花边的厚度，
+ * 以前内边距一直是默认 4px，页签、描述文字压在面板花边上（121 号对话）。AI 自己写过内边距的不动
+ */
+function padForFrame(w: Widget, nine: Margin, width: number, height: number): Widget {
+  if (w.Type !== 'Border' || w.Children?.length !== 1) return w
+  const child = w.Children[0]
+  const cur = child.Slot?.Padding
+  const isDefault = !cur || ['Left', 'Top', 'Right', 'Bottom'].every((k) => (cur[k] ?? 0) <= 4)
+  if (!isDefault) return w
+  const px = (r: number, size: number) => Math.round(r * size)
+  const Padding = {
+    Left: px(nine.Left, width),
+    Top: px(nine.Top, height),
+    Right: px(nine.Right, width),
+    Bottom: px(nine.Bottom, height),
+  }
+  return { ...w, Children: [{ ...child, Slot: { ...child.Slot, Padding } }] }
+}
+
 /** 把图用到控件上：设好画刷的图片；九宫格的图按 Box 拉伸，Image 顺便把尺寸设成图片尺寸 */
-export function assignImage(w: Widget, img: { id: string; width: number; height: number; nineSlice?: Margin }): Widget {
-  const path = IMAGE_SLOT[w.Type]
+export function assignImage(
+  w: Widget,
+  img: { id: string; width: number; height: number; nineSlice?: Margin },
+  state: ImageState = 'normal',
+): Widget {
+  const path =
+    state !== 'normal' && w.Type === 'Button' && BUTTON_STATE[state]
+      ? `WidgetStyle.${BUTTON_STATE[state]}`
+      : IMAGE_SLOT[w.Type]
   if (!path) return w
   const keys = path.split('.')
   const props = structuredClone(w.Properties)
@@ -1041,7 +1155,8 @@ export function assignImage(w: Widget, img: { id: string; width: number; height:
     ImageSize: { X: img.width, Y: img.height },
     ...(nine && hasSlice(nine) ? { DrawAs: 'Box', Margin: nine } : {}),
   }
-  return { ...w, Properties: props }
+  const out = { ...w, Properties: props }
+  return nine && hasSlice(nine) ? padForFrame(out, nine, img.width, img.height) : out
 }
 
 /** 控件在树里能不能有这些子控件：给 AI 的结果做检查，也给拖放做判断 */
