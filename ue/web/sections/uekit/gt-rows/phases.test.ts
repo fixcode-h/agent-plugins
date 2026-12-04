@@ -291,3 +291,66 @@ test('正在跑的那一条（GameTest 2.16.0 current）挂在调用下面、不
     ],
   )
 })
+
+test('循环进了下一轮：这一轮还没跑到的行标 stale，循环行标第几轮（用户 2026-12-04）', () => {
+  const round = () => [
+    r({ path: 'steps.0.do.0', title: '等本回合出杯窗口' }),
+    r({ path: 'steps.0.do.1', title: '等玩家选择' }),
+    r({ path: 'steps.0.do.2', id: 'over', action: 'if', block: true, message: '条件都不成立，没有 else' }),
+    r({ path: 'steps.0.do.3', title: '准备进入下一回合' }),
+  ]
+  const live = r({ path: 'steps.0.do.0', status: 'running' })
+  const rows = callTree([...round(), ...round(), ...round(), live])
+  assert.deepEqual(
+    rows.map((x) => [x.key, x.times, !!x.stale, x.round]),
+    [
+      ['steps.0', undefined, false, 4],
+      ['steps.0.do.0', 4, false, undefined],
+      ['steps.0.do.1', 3, true, undefined],
+      ['over', 3, true, undefined],
+      ['steps.0.do.3', 3, true, undefined],
+    ],
+  )
+  // 这一轮跑到第二步：第一步不再是 stale
+  const more = callTree([...round(), ...round(), r({ path: 'steps.0.do.0' }), r({ path: 'steps.0.do.1' })])
+  assert.deepEqual(
+    more.map((x) => [x.key, !!x.stale, x.round]),
+    [
+      ['steps.0', false, 3],
+      ['steps.0.do.0', false, undefined],
+      ['steps.0.do.1', false, undefined],
+      ['over', true, undefined],
+      ['steps.0.do.3', true, undefined],
+    ],
+  )
+  // 第一轮还没跑完：没有 stale，也不标轮次
+  const first = callTree(round().slice(0, 2))
+  assert.ok(first.every((x) => !x.stale && !x.round))
+  // 循环跑完收口：都照常显示，不标 stale、不标轮次
+  const end = callTree([
+    ...round(),
+    ...round(),
+    r({ path: 'steps.0.do.0' }),
+    r({ path: 'steps.0', action: 'loop', block: true }),
+  ])
+  assert.ok(end.every((x) => !x.stale && !x.round))
+})
+
+test('外层循环下一轮重新打开里层循环：里层的轮次从头数，上一次的行标 stale', () => {
+  const inner = (n: number) =>
+    Array.from({ length: n }, () => [r({ path: 'steps.0.do.0.do.0' }), r({ path: 'steps.0.do.0.do.1' })]).flat()
+  const rows = callTree([
+    ...inner(3),
+    r({ path: 'steps.0.do.0', action: 'loop', block: true }),
+    r({ path: 'steps.0.do.0.do.0' }),
+  ])
+  assert.deepEqual(
+    rows.map((x) => [x.key, !!x.stale, x.round]),
+    [
+      ['steps.0', false, 2],
+      ['steps.0.do.0', false, undefined],
+      ['steps.0.do.0.do.0', false, undefined],
+      ['steps.0.do.0.do.1', true, undefined],
+    ],
+  )
+})

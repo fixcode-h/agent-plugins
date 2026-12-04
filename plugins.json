@@ -13,7 +13,7 @@
     {
       "id": "ue",
       "name": "UE",
-      "version": "0.86.0",
+      "version": "0.86.1",
       "description": "按项目连接正在运行的 Unreal Engine（5.4 及以上）：控制台、GM、按类和名字找 Actor 等运行时对象、读改运行时属性、DataTable 和资源（编辑器没开也能读）、日志和截图；资源的摘要、引用关系、新建复制改名删除，蓝图的变量、组件和图表读写与编译，资源的版本差异（每一版改了哪些属性、组件、节点）；对话里点 .uasset 直接弹窗看数据表、属性和蓝图；装了 UnLua 的项目还能搜 Lua 实例、看改 Lua 字段、执行 Lua；Agent 也能用这些操作排查、调数值和改蓝图；项目里装了 UEKit 的 AssetForge、GameTest 扩展时，还能在 UE 页管配置驱动的资产、跑和录制游戏测试。",
       "icon": "gamepad",
       "tag": "ue-v0.86.0",
@@ -73,11 +73,11 @@
     {
       "id": "gpt-image",
       "name": "GPT 生图",
-      "version": "1.2.0",
+      "version": "1.2.1",
       "description": "借用浏览器里已登录的 ChatGPT 网页生图、改图：Agent 在对话里调工具按需求单出图（单张、批量、并发）、局部修改和去背景，进度实时显示，图片存到对话目录；插件页一键把配套的浏览器扩展装进 Chrome / Edge；UI 设计等插件出图也走它；可选把原画、部件图等交给 ChatGPT 的 Dot（聊天助手）出。自带技能 gpt-image（需求单写法和提示词指南，参考图照着出）和 material-from-reference（照参考图做可平铺材质），插件页可一键装进 Claude Code。",
       "icon": "image",
-      "tag": "gpt-image-v1.2.0",
-      "asset": "gpt-image-1.2.0.zip",
+      "tag": "gpt-image-v1.2.1",
+      "asset": "gpt-image-1.2.1.zip",
       "homepage": "https://github.com/fixcode-h/agent-plugins/tree/main/gpt-image"
     }
   ],

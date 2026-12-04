@@ -238,9 +238,22 @@ function LiveRow({
         <span className={cn('ue:truncate', failed ? 'ue:text-danger' : 'ue:text-fg')}>
           {nameOf(row, phase, outline, current)}
         </span>
+        {row.round && (
+          <span className="ue:shrink-0 ue:text-caption ue:text-run">{t('第 {n} 轮', { n: row.round })}</span>
+        )}
       </Line>
     )
   const s = row.step
+  const line = liveStepLine(s)
+  if (row.stale && s.status !== LIVE && s.status !== PAUSED)
+    // 循环进了下一轮、这一轮还没跑到：按等待画（空心圈、淡色），留着跑过几次；上一轮的结果不再显示，免得像这一轮已经跑完
+    return (
+      <Line depth={row.depth} rule={rule} data-gt-pending="later">
+        <StepIcon />
+        <span className={cn('ue:min-w-0 ue:truncate ue:text-subtle', line.code && 'ue:font-mono')}>{line.title}</span>
+        <Times n={row.times} />
+      </Line>
+    )
   if (s.status === PAUSED)
     // 停在这一步、还没跑（断点、to）
     return (
@@ -263,7 +276,6 @@ function LiveRow({
         <span className="ue:shrink-0 ue:text-caption ue:text-run">{t('正在跑')}</span>
       </Line>
     )
-  const line = liveStepLine(s)
   const bad = s.status === 'failed' && !s.warn
   return (
     <Line depth={row.depth} rule={rule} title={line.detail || undefined}>

@@ -68,6 +68,13 @@ export interface TreeRow<S> {
   depth: number
   /** 循环、整块重做里同一步跑了几次（大于 1 才有）：只列一行，step 是最后一次的记录 */
   times?: number
+  /**
+   * 所在的块还开着、已经进了下一轮，这一行这一轮还没跑到：step 是上一轮留下的记录。
+   * 跑着的卡片按「等待」画（用户 2026-12-04：上面那步在转圈、下面却打着勾，看着像跑反了）
+   */
+  stale?: boolean
+  /** 还开着的块现在跑到第几轮（大于 1 才有，循环、整块重做） */
+  round?: number
 }
 
 interface Node<S> {
@@ -76,6 +83,13 @@ interface Node<S> {
   kind?: 'call' | 'block'
   times?: number
   children: Node<S>[]
+  /** 最后一次走到这个节点的先后序号（下面 touch 记的） */
+  at?: number
+  /** 子节点里上一次走到的是第几个：又从前面的走起就是进了下一轮 */
+  last?: number
+  /** 这一轮从哪个序号起：子节点的 at 比它小就是上一轮留下的 */
+  roundAt?: number
+  round?: number
 }
 
 const isCall = (r: PhaseRecord) => r.block === true && r.action === 'call'
@@ -105,6 +119,26 @@ export function callTree<S extends PhaseRecord>(records: S[]): TreeRow<S>[] {
   // 还开着（自己的记录没到）的调用和块：链路 → 节点
   const open = new Map<string, Node<S>>()
   const SEP = '\u0001'
+  let tick = 0
+  /**
+   * 走到 parent 下的子节点 n：子节点又从前面的（或同一个又记了一轮）走起，就是 parent 进了下一轮。
+   * again：n 是上一轮已经跑完、这次重新走进来的（叶子又来一条记录、跑完的块又打开）
+   */
+  const touch = (parent: Node<S>, n: Node<S>, again: boolean) => {
+    const idx = parent.children.indexOf(n)
+    if (parent.last !== undefined && (idx < parent.last || (idx === parent.last && again))) {
+      parent.round = (parent.round ?? 1) + 1
+      parent.roundAt = tick + 1
+    }
+    parent.last = idx
+    n.at = ++tick
+  }
+  /** 跑完的块又打开（外层循环的下一轮）：它自己的轮次从头数 */
+  const reopen = (n: Node<S>) => {
+    n.round = undefined
+    n.last = undefined
+    n.roundAt = tick + 1
+  }
   /**
    * 同一层里已经跑完一轮的块：循环下一轮接着往它里面合（调用不合，各自一组）。
    * 按记录的路径认，不只按 key：块写了 id 又没走分支（「条件都不成立，没有 else」，里面没有子步骤）时，
@@ -114,14 +148,19 @@ export function callTree<S extends PhaseRecord>(records: S[]): TreeRow<S>[] {
     parent.children.find((c) => c.kind === 'block' && !!c.step && (c.key === path || c.step.path === path))
   const child = (parent: Node<S>, id: string, key: string, kind: 'call' | 'block') => {
     let n = open.get(id)
+    let again = false
     if (!n) {
       n = (kind === 'block' && sameBlock(parent, key)) || undefined
-      if (!n) {
+      if (n) {
+        again = true
+        reopen(n)
+      } else {
         n = { key, kind, children: [] }
         parent.children.push(n)
       }
       open.set(id, n)
     }
+    touch(parent, n, again)
     return n
   }
   /** 记下块 / 步骤这一轮的记录：已经有上一轮的就数一次 */
@@ -166,16 +205,22 @@ export function callTree<S extends PhaseRecord>(records: S[]): TreeRow<S>[] {
       const again = !isCall(r) && r.path ? sameBlock(at.parent, r.path) : undefined
       if (again) record(again, r)
       else at.parent.children.push({ step: r, key: keyOf(r), kind: isCall(r) ? 'call' : 'block', children: [] })
+      touch(at.parent, again ?? at.parent.children.at(-1)!, !!again)
       continue
     }
     const parent = intoBlocks(chain, r.path).parent
     const again = r.path ? parent.children.find((c) => !c.kind && c.step?.path === r.path) : undefined
     if (again) record(again, r)
     else parent.children.push({ step: r, key: keyOf(r), children: [] })
+    touch(parent, again ?? parent.children.at(-1)!, !!again)
   }
+  // 记录走完还开着的块：只有它们的子节点会是「这一轮还没跑到」
+  const running = new Set(open.values())
   const out: TreeRow<S>[] = []
-  const walk = (n: Node<S>, depth: number, inDone: boolean) => {
+  const walk = (n: Node<S>, depth: number, inDone: boolean, staleUp: boolean) => {
     for (const c of n.children) {
+      // 上一轮留下的：外层已经是上一轮的，或者所在的块还开着、这一轮还没走到它
+      const stale = staleUp || (running.has(n) && (c.at ?? 0) < (n.roundAt ?? 0))
       out.push({
         step: c.step,
         key: c.key,
@@ -183,13 +228,15 @@ export function callTree<S extends PhaseRecord>(records: S[]): TreeRow<S>[] {
         ...(!c.step && c.kind && { kind: c.kind }),
         ...(inDone && { inDone }),
         ...(c.times && c.times > 1 && { times: c.times }),
+        ...(stale && { stale }),
+        ...(running.has(c) && !stale && c.round && c.round > 1 && { round: c.round }),
       })
       // 跑完没失败的块（调用不算：子脚本的步骤照旧挂着看）里的行，跑着的卡片可以收起
       const done = inDone || (c.kind === 'block' && !!c.step && c.step.status !== 'failed')
-      walk(c, depth + 1, done)
+      walk(c, depth + 1, done, stale)
     }
   }
-  walk(root, 0, false)
+  walk(root, 0, false, false)
   return out
 }
 
@@ -205,15 +252,7 @@ export function listedSteps<S extends PhaseRecord>(records: S[]): S[] {
 }
 
 export type PhaseState =
-  | 'pending'
-  | 'running'
-  | 'paused'
-  | 'passed'
-  | 'failed'
-  | 'blocked'
-  | 'warned'
-  | 'empty'
-  | 'skipped'
+  'pending' | 'running' | 'paused' | 'passed' | 'failed' | 'blocked' | 'warned' | 'empty' | 'skipped'
 
 export interface PhaseGroup<S> {
   phase: PhaseKey
