@@ -5900,5 +5900,12 @@
   "按运行设置（默认鼠标）": "Follow run settings (mouse by default)",
   "触摸": "Touch",
   "触摸（点击和拖动都用手指）": "Touch (clicks and drags use a finger)",
-  "不动鼠标：直接调按钮的点击（按下、点击、松开），找不到按钮时发虚拟鼠标事件，回放时可以照常用鼠标。真实鼠标：移光标按下松开，能测出遮挡和悬停，但回放时别动鼠标。触摸：点击和拖动都用手指（触摸事件），触屏游戏的摇杆、触控面板只认触摸时选它，需要 GameTest 2.19.0。单个步骤写 via 时以步骤为准。": "No mouse: calls the button's click directly (press, click, release); sends virtual mouse events when no button is found, so you can keep using the mouse during replay. Real mouse: moves the cursor and presses/releases, which catches overlap and hover issues, but don't touch the mouse during replay. Touch: clicks and drags use a finger (touch events); pick it when a touchscreen game's joystick or touch panel only responds to touch. Requires GameTest 2.19.0. A step's own via takes precedence."
+  "不动鼠标：直接调按钮的点击（按下、点击、松开），找不到按钮时发虚拟鼠标事件，回放时可以照常用鼠标。真实鼠标：移光标按下松开，能测出遮挡和悬停，但回放时别动鼠标。触摸：点击和拖动都用手指（触摸事件），触屏游戏的摇杆、触控面板只认触摸时选它，需要 GameTest 2.19.0。单个步骤写 via 时以步骤为准。": "No mouse: calls the button's click directly (press, click, release); sends virtual mouse events when no button is found, so you can keep using the mouse during replay. Real mouse: moves the cursor and presses/releases, which catches overlap and hover issues, but don't touch the mouse during replay. Touch: clicks and drags use a finger (touch events); pick it when a touchscreen game's joystick or touch panel only responds to touch. Requires GameTest 2.19.0. A step's own via takes precedence.",
+  "长按": "Long press",
+  "不填是点一下": "Empty means a single click",
+  "拖多久": "Drag duration",
+  "不填是 8 帧拖完": "Empty means 8 frames",
+  "到了按住": "Hold at end",
+  "不填是到了就松开": "Empty means release on arrival",
+  "推摇杆走一段路：位移定方向，按住定走多久": "To push a joystick for a while: offset sets the direction, hold sets how long"
 }

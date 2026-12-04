@@ -49,6 +49,12 @@ registerFields('click', [
   }),
   { ...mouseButton, when: (s) => s.via === 'pointer' },
   at(),
+  // GameTest 2.19.0：长按（真实鼠标或触摸；调按钮点击的方式没有「按住」）
+  f('holdMs', () => t('长按'), 'number', {
+    unit: () => t('毫秒'),
+    placeholder: () => t('不填是点一下'),
+    when: (s) => s.via === 'pointer' || s.via === 'touch',
+  }),
 ])
 
 registerFields('drag', [
@@ -69,6 +75,13 @@ registerFields('drag', [
     ),
   }),
   { ...mouseButton, when: (s) => s.via !== 'touch' },
+  // GameTest 2.19.0：拖多快、到了按住多久（推摇杆走一段路）
+  f('durationMs', () => t('拖多久'), 'number', { unit: () => t('毫秒'), placeholder: () => t('不填是 8 帧拖完') }),
+  f('holdMs', () => t('到了按住'), 'number', {
+    unit: () => t('毫秒'),
+    placeholder: () => t('不填是到了就松开'),
+    hint: () => t('推摇杆走一段路：位移定方向，按住定走多久'),
+  }),
 ])
 
 registerFields('wheel', [
