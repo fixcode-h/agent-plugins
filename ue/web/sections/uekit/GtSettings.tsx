@@ -482,7 +482,9 @@ export function GtSettings({ onClose, onOpenRules }: { onClose?: () => void; onO
               { value: '1', label: t('细（默认）') },
               { value: '2', label: t('中') },
               { value: '3', label: t('粗') },
-              ...(OVERLAY_LINE_WIDTHS.includes(overlayLineWidth) ? [] : [{ value: overlayLineWidth, label: `${overlayLineWidth} px` }]),
+              ...(OVERLAY_LINE_WIDTHS.includes(overlayLineWidth)
+                ? []
+                : [{ value: overlayLineWidth, label: `${overlayLineWidth} px` }]),
             ]}
           />
         </SettingRow>
