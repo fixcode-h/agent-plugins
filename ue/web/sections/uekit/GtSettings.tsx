@@ -37,8 +37,8 @@ interface GtRunConfig {
   uiWaitTimeoutMs?: number
   /** 相邻两个 UI 操作之间至少隔多久（GameTest 1.2.6，毫秒）；没写按 1000 */
   uiStepGapMs?: number
-  /** click 没写 via 时的点击方式（GameTest 1.2.0-beta.7）：code 不动鼠标（默认），pointer 真实鼠标 */
-  clickVia?: 'code' | 'pointer'
+  /** click 没写 via 时的点击方式（GameTest 1.2.0-beta.7）：code 不动鼠标（默认），pointer 真实鼠标；touch 触摸（2.19.0，drag 没写 via 时也用触摸） */
+  clickVia?: 'code' | 'pointer' | 'touch'
   /** pie.start 没写 window 时开在哪（GameTest 2.5.0）：viewport 选中的视口（默认），new 独立窗口 */
   pieWindow?: 'viewport' | 'new'
   /** 跑测试时在游戏画面上标出点击位置和操作的控件（GameTest 2.12.0，默认 true） */
@@ -123,7 +123,7 @@ export function GtSettings({ onClose, onOpenRules }: { onClose?: () => void; onO
   const [wait, setWait] = useState('')
   const [gap, setGap] = useState('')
   const [every, setEvery] = useState('')
-  const [clickVia, setClickVia] = useState<'code' | 'pointer'>('code')
+  const [clickVia, setClickVia] = useState<'code' | 'pointer' | 'touch'>('code')
   const [pieWindow, setPieWindow] = useState<'viewport' | 'new'>('viewport')
   const [overlay, setOverlay] = useState(true)
   const [overlayScale, setOverlayScale] = useState('1')
@@ -220,8 +220,8 @@ export function GtSettings({ onClose, onOpenRules }: { onClose?: () => void; onO
         ...(gapSeconds === undefined ? {} : { uiStepGapMs: Math.round(gapSeconds * 1000) }),
         // 默认每帧（0）不写，旧版 GameTest 不认这个字段
         ...(everyMs > 0 ? { condEveryMs: everyMs } : {}),
-        // 默认就是 code：只在改成真实鼠标时写进文件，文件里不留没意义的默认值
-        ...(clickVia === 'pointer' ? { clickVia } : {}),
+        // 默认就是 code：只在改成别的方式时写进文件，文件里不留没意义的默认值
+        ...(clickVia !== 'code' ? { clickVia } : {}),
         ...(pieWindow === 'new' ? { pieWindow } : {}),
         // 默认开，文件里只留关掉的（旧版 GameTest 上开关是灰的，改不成 false）
         ...(overlay ? {} : { overlay: false }),
@@ -346,17 +346,18 @@ export function GtSettings({ onClose, onOpenRules }: { onClose?: () => void; onO
           title={t('点击方式')}
           desc={t('回放时怎么点按钮')}
           hint={t(
-            '不动鼠标：直接调按钮的点击（按下、点击、松开），找不到按钮时发虚拟鼠标事件，回放时可以照常用鼠标。真实鼠标：移光标按下松开，能测出遮挡和悬停，但回放时别动鼠标。单个步骤写 via 时以步骤为准。',
+            '不动鼠标：直接调按钮的点击（按下、点击、松开），找不到按钮时发虚拟鼠标事件，回放时可以照常用鼠标。真实鼠标：移光标按下松开，能测出遮挡和悬停，但回放时别动鼠标。触摸：点击和拖动都用手指（触摸事件），触屏游戏的摇杆、触控面板只认触摸时选它，需要 GameTest 2.19.0。单个步骤写 via 时以步骤为准。',
           )}
         >
           <ui.Select
             size="sm"
             className="ue:w-full"
             value={clickVia}
-            onChange={(e: { target: { value: string } }) => setClickVia(e.target.value as 'code' | 'pointer')}
+            onChange={(e: { target: { value: string } }) => setClickVia(e.target.value as 'code' | 'pointer' | 'touch')}
             options={[
               { value: 'code', label: t('不动鼠标（默认）') },
               { value: 'pointer', label: t('真实鼠标') },
+              { value: 'touch', label: t('触摸（点击和拖动都用手指）') },
             ]}
           />
         </SettingRow>

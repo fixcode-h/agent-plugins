@@ -44,6 +44,7 @@ registerFields('click', [
       ['', () => t('按运行设置')],
       ['code', () => t('调按钮的点击（不动鼠标）')],
       ['pointer', () => t('真实鼠标')],
+      ['touch', () => t('触摸（手指）')],
     ),
   }),
   { ...mouseButton, when: (s) => s.via === 'pointer' },
@@ -59,7 +60,15 @@ registerFields('drag', [
   }),
   at('at', () => t('从哪按下')),
   at('toAt', () => t('松在哪')),
-  mouseButton,
+  // GameTest 2.19.0：触屏的摇杆、触控面板只认触摸委托，鼠标拖不动时选触摸
+  f('via', () => t('用什么拖'), 'select', {
+    options: opts(
+      ['', () => t('按运行设置（默认鼠标）')],
+      ['pointer', () => t('鼠标')],
+      ['touch', () => t('触摸（手指）')],
+    ),
+  }),
+  { ...mouseButton, when: (s) => s.via !== 'touch' },
 ])
 
 registerFields('wheel', [

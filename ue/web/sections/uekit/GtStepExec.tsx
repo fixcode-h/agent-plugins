@@ -55,7 +55,14 @@ export function GtStepExec(o: {
           { id: 'inherit', label: t('跟随场景') },
           { id: 'code', label: t('不动鼠标') },
           { id: 'pointer', label: t('真实鼠标') },
+          { id: 'touch', label: t('触摸') },
         ]
+      : def.action === 'drag'
+        ? [
+            { id: 'inherit', label: t('跟随场景') },
+            { id: 'pointer', label: t('鼠标') },
+            { id: 'touch', label: t('触摸') },
+          ]
       : def.action === 'type'
         ? [
             { id: 'inherit', label: t('跟随场景') },
