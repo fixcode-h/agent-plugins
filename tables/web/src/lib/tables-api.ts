@@ -12,6 +12,7 @@ import type { ReplaceResult, TableReplaceBody, TableSearchOpts } from '@shared/t
 import type { CellAt, CellChange } from '@shared/table-blame'
 import type { EnumScan, ScanRun, ScanState } from '@shared/table-enum-scan'
 import type { ScanExample } from '@shared/table-enum-scan-ai'
+import type { ColumnChange } from '@shared/table-agent-cols'
 import type { SavedAnalysis } from '@shared/tables-assist'
 import { failure, json, request } from './api'
 import { trackedFetch } from './connection'
@@ -138,6 +139,8 @@ export interface TableProposal {
   cells: number
   added: number
   removed: number
+  /** 列的改动，一项一句（加列 X、删列 Y）；没改列时没有 */
+  columns?: ColumnChange[]
   at: string
 }
 

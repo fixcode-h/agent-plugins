@@ -142,6 +142,22 @@ test('行列一起改：插一行一列再填格子，读回来和预期一样',
   ])
 })
 
+test('日期列右边加的新列不照日期格式：填数字 1 不会变成 1899-12-31', () => {
+  // 道具表 D 列是日期样式（s=4），在它后面加一列再给数据行填数字
+  const out = roundtrip(gameBook(), [
+    {
+      name: '道具',
+      rows: [],
+      cols: [{ at: 4, n: 1 }],
+      cells: [
+        { r: 2, c: 4, v: 'Count' },
+        { r: 3, c: 4, v: '1' },
+      ],
+    },
+  ])
+  assert.match(sheet1(out), /<c r="E4"><v>1<\/v><\/c>/)
+})
+
 test('CSV：加列删列照常保存，分隔符和换行不变', async () => {
   const { TablesConfig } = await import('../../shared/tables.ts')
   const { saveTable } = await import('./write.ts')

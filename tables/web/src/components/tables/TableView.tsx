@@ -562,10 +562,10 @@ export function TableView({
         schema={schema}
         dirty={pending.length > 0}
         onDrop={() => setProposal(null)}
-        onApply={(name, after, ops) => {
+        onApply={(name, after, ops, cols) => {
           const i = doc.sheets.findIndex((x) => x.name === name)
           if (i < 0) return
-          onEdits((e) => replaceIn(e, doc.sheets[i], after, ops))
+          onEdits((e) => replaceIn(e, doc.sheets[i], after, ops, cols))
           if (i !== index) onSheet(i)
         }}
       />

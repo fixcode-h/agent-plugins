@@ -169,11 +169,14 @@ function freshCols(ops: ColOp[]) {
  * 新插的列上面没有可照的，就照同一行左边那格的样式（和 Excel 插列一样：表头行还是表头的底色），
  * 但不照它的类型——左边是数字列不代表新列也是，按值本身判断
  */
-function likeCell(rows: Row[], row: Row, r: number, col: number, fresh: Set<number>): string | undefined {
+function likeCell(rows: Row[], row: Row, r: number, col: number, fresh: Set<number>, ctx: Ctx): string | undefined {
   if (!fresh.has(col)) return aboveCell(rows, r, col)
   const left = cellsOf(row)
     .filter((x) => x.col < col && !fresh.has(x.col))
     .pop()
+  // 左边是日期列时不照它的样式：日期格式会让新列里的数字 1 显示成 1899-12-31（读回来对不上，保存被拒）
+  const s = left ? attr(left.raw.match(/^<c\b([^>]*?)\/?>/)?.[1] ?? '', 's') : undefined
+  if (s && ctx.dates[Number(s)]) return undefined
   return left?.raw.replace(/^(<c\b[^>]*?)\st="[^"]*"/, '$1')
 }
 
@@ -277,7 +280,7 @@ function editSheet(xml: string, edit: SheetEdit, book: string, part: string, ctx
       const i = cells.findIndex((x) => x.col === c)
       const old = i >= 0 ? cells[i].raw : undefined
       if (old && FORMULA.test(old)) unsupported(t('{ref} 是公式格，不能在这里改', { ref }))
-      const made = newCell(ref, v, old, old ? undefined : likeCell(list, row, r, c, fresh), ctx)
+      const made = newCell(ref, v, old, old ? undefined : likeCell(list, row, r, c, fresh, ctx), ctx)
       if (i >= 0) {
         if (made) cells[i].raw = made
         else cells.splice(i, 1)

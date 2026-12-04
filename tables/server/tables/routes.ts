@@ -23,6 +23,7 @@ import { HttpError } from './http-error.ts'
 import { backup, saveTable } from './write.ts'
 import { shiftReasons } from './xlsx-write.ts'
 import { SheetEdit, TableSave } from '../../shared/table-edit.ts'
+import { ColumnChange } from '../../shared/table-agent-cols.ts'
 import { detectVcs } from '../vcs/detect.ts'
 import { p4Runner } from '../p4-split.ts'
 import { p4Open, p4WritePlan } from '../vcs/p4-plan.ts'
@@ -521,6 +522,10 @@ export function tablesApi(deps: TablesDeps) {
           const p = safeRel(dir, String(b.path ?? ''), cfg)
           const edit = SheetEdit.parse(b.edit)
           const num = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : 0)
+          const cols = z
+            .array(ColumnChange)
+            .max(200)
+            .safeParse(b.columns ?? [])
           return c.json(
             putProposal(project.id, {
               path: p.rel,
@@ -531,6 +536,7 @@ export function tablesApi(deps: TablesDeps) {
               cells: num(b.cells),
               added: num(b.added),
               removed: num(b.removed),
+              ...(cols.success && cols.data.length ? { columns: cols.data } : {}),
             }),
           )
         } catch (e) {

@@ -5,7 +5,8 @@
  */
 import { z } from 'zod'
 import type { SheetHeader } from './sheet-header.ts'
-import { applyRowOps, setCells, type CellSet, type RowOp, type SheetEdit } from './table-edit.ts'
+import { applyRowOps, changedCells, setCells, type CellSet, type RowOp, type SheetEdit } from './table-edit.ts'
+import { ColumnEditInput, hasColumnEdit, planColumns, type ColumnChange, type ColumnOpts } from './table-agent-cols.ts'
 
 export const TableQueryInput = z.object({
   path: z.string().trim().min(1).max(600).describe('表格文件相对项目目录的路径，见 table.list'),
@@ -21,7 +22,7 @@ export const TableQueryInput = z.object({
 export type TableQueryInput = z.infer<typeof TableQueryInput>
 
 const Row = z.record(z.string(), z.string())
-export const TableEditInput = z.object({
+export const TableEditInput = ColumnEditInput.extend({
   path: z.string().trim().min(1).max(600),
   sheet: z.string().max(200).optional(),
   set: z
@@ -58,7 +59,7 @@ export function colLetters(c: number) {
   return s
 }
 
-function columns(rows: string[][], header: SheetHeader) {
+export function columns(rows: string[][], header: SheetHeader) {
   const names = fieldNames(rows, header)
   const width = rows.reduce((m, r) => Math.max(m, r.length), names.length)
   return Array.from({ length: width }, (_, c) => names[c] || colLetters(c))
@@ -86,17 +87,32 @@ export function queryRows(rows: string[][], header: SheetHeader, key: string, q:
   return { fields: cols, key: cols.includes(key) ? key : '', dataFrom: from + 1, total, rows: out }
 }
 
+export interface EditPlan {
+  edit: SheetEdit
+  after: string[][]
+  touched: CellSet[]
+  removed: number
+  /** 列的改动，一项一句（加列 X、删列 Y）；没有列改动时是空的 */
+  columns: ColumnChange[]
+  /** 改了的字段名：旧名 → 新名（表格结构里的设置要跟着改名） */
+  renamed: Record<string, string>
+}
+
 /**
- * 把 Agent 的改动换成表格页同样的「行操作 + 格子」：先删行（从下往上）、再在末尾加行、最后改格子。
+ * 把 Agent 的改动换成表格页同样的「行操作 + 列操作 + 格子」：先做列（改名、删、挪、加，见 table-agent-cols.ts），
+ * 再在列做完的表上删行（从下往上）、在末尾加行、改格子；set / add 里的字段名按列做完之后的算。
  * 找不到的主键 / 字段直接报错，不猜
  */
 export function planEdit(
-  rows: string[][],
+  original: string[][],
   header: SheetHeader,
   key: string,
   sheet: string,
   e: TableEditInput,
-): { edit: SheetEdit; after: string[][]; touched: CellSet[]; removed: number } {
+  o: ColumnOpts = {},
+): EditPlan {
+  const colPlan = hasColumnEdit(e) ? planColumns(original, header, columns(original, header), e, o) : null
+  const rows = colPlan?.grid ?? original
   const cols = columns(rows, header)
   const from = header.start + header.roles.length
   const kc = cols.indexOf(key)
@@ -134,7 +150,28 @@ export function planEdit(
   if (e.add.length) ops.push({ at: end, n: e.add.length })
   e.add.forEach((values, i) => {
     for (const [f, v] of Object.entries(values)) cells.push({ r: end + i, c: col(f), v })
+    // 这次新加的列有默认值：加的行没写这个字段时也填上
+    for (const [c, v] of colPlan?.defaults ?? [])
+      if (!Object.keys(values).some((f) => col(f) === c)) cells.push({ r: end + i, c, v })
   })
   const after = setCells(applyRowOps(rows, ops), cells)
-  return { edit: { name: sheet, rows: ops, cells }, after, touched: cells, removed: del.length }
+  if (!colPlan)
+    return {
+      edit: { name: sheet, rows: ops, cells },
+      after,
+      touched: cells,
+      removed: del.length,
+      columns: [],
+      renamed: {},
+    }
+  // 有列改动时：和原表做完行列操作后的样子比，变了的格子就是要写的（表头、挪过的列、默认值、set / add 都在里面）
+  const all = changedCells(original, ops, after, colPlan.ops)
+  return {
+    edit: { name: sheet, rows: ops, cols: colPlan.ops, cells: all },
+    after,
+    touched: all,
+    removed: del.length,
+    columns: colPlan.summary,
+    renamed: colPlan.renamed,
+  }
 }

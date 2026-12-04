@@ -4,6 +4,7 @@ import { checkTouched, headerOf, workbookNeeds } from '../shared/table-struct.ts
 import { describeSheet } from '../shared/table-describe.ts'
 import { colLetters } from '../shared/table-agent.ts'
 import { TableEditInput, TableQueryInput, planEdit, queryRows } from '../shared/table-agent.ts'
+import { columnChangeText, hasColumnEdit, renameSchemaColumns, type ColumnOpts } from '../shared/table-agent-cols.ts'
 import type { PluginAction, PluginActionCtx as ActionCtx } from '../../sdk/server.ts'
 import type { TablesCheck } from './tables/check.ts'
 import { EnumScan, type ScanRun } from '../shared/table-enum-scan.ts'
@@ -77,6 +78,38 @@ async function mustPass(
         .map((p) => `- 第 ${p.r + 1} 行 ${p.field}：${p.msg}`)
         .join('\n')}\n改对后再提交；用户明确要求照写时加 force: true`,
     )
+}
+
+/** set、add、remove 和列的改动一项都没写 */
+const emptyEdit = (a: TableEditInput) => !a.set.length && !a.add.length && !a.remove.length && !hasColumnEdit(a)
+const EMPTY = 'set、add、remove、addColumns、removeColumns、renameColumns 至少写一项'
+
+/** 改列之前：xlsx 原文件的列到第几列（带样式的空格子也算）、能不能在中间插删列，和表格页插列前问的是同一个接口 */
+async function columnOpts(pid: string, path: string, sheet: string, a: TableEditInput, ctx: ActionCtx) {
+  if (!hasColumnEdit(a)) return {}
+  const r = (await ctx.api('GET', `${API}/tables/${enc(pid)}/shift-check?path=${enc(path)}`)) as Record<
+    string,
+    { why: string[]; last: number }
+  >
+  const info = r[sheet]
+  return info ? ({ end: info.last + 1, blocked: info.why } satisfies ColumnOpts) : {}
+}
+
+/** 按 Agent 的参数算出改动：找不到的字段、主键，不能插删列这些都换成交给模型的错误 */
+async function planFor(
+  pid: string,
+  a: TableEditInput,
+  ctx: ActionCtx,
+): Promise<Awaited<ReturnType<typeof openSheet>> & { plan: ReturnType<typeof planEdit> }> {
+  const opened = await openSheet(pid, a.path, a.sheet, ctx)
+  if (emptyEdit(a)) throw new ActionError(EMPTY)
+  const { sheet, schema, header } = opened
+  const opts = await columnOpts(pid, a.path, sheet.name, a, ctx)
+  try {
+    return { ...opened, plan: planEdit(sheet.rows, header, schema.style.key, sheet.name, a, opts) }
+  } catch (e) {
+    throw new ActionError((e as Error).message)
+  }
 }
 
 export const tableActions: PluginAction[] = [
@@ -164,31 +197,29 @@ export const tableActions: PluginAction[] = [
     name: 'table.edit',
     title: '改表格',
     description:
-      '按主键（或 Excel 行号）改一张配置表的格子、在末尾加行、删行。只写这些格子，样式、公式、其它工作表原样保留，文件格式不变，写之前自动备份。' +
+      '按主键（或 Excel 行号）改一张配置表的格子、在末尾加行、删行，也能加列、删列、改字段名（挪列不支持，要挪请用户在 Excel / WPS 里拖）。只写这些格子，样式、公式、其它工作表原样保留，文件格式不变，写之前自动备份。' +
+      '列的改动先做，set / add 里的字段名按列改完之后的算（可以同一次加列再给这列填值）。' +
       '按项目的表格结构检查（类型、枚举、引用、范围、主键重复），有问题时不写并列出原因。改 xlsx 一律用它，不要用 openpyxl 之类整本重写。',
     level: 'write',
-    useWhen: '用户明确要你直接改表格时',
+    useWhen: '用户明确要你直接改表格时（改值、增删行、增删改列都用它）',
     avoidWhen: '用户想先看差异再决定时用 table.propose',
     input: TableEditInput.extend({ projectId: PID }),
     run: async (a, ctx) => {
       const pid = pidOf(a.projectId, ctx)
-      const { doc, sheet, schema, header } = await openSheet(pid, a.path, a.sheet, ctx)
-      if (!a.set.length && !a.add.length && !a.remove.length) throw new ActionError('set、add、remove 至少写一项')
-      const key = schema.style.key
-      let plan
-      try {
-        plan = planEdit(sheet.rows, header, key, sheet.name, a)
-      } catch (e) {
-        throw new ActionError((e as Error).message)
-      }
+      const { doc, sheet, schema, plan } = await planFor(pid, a, ctx)
       if (!a.force) await mustPass(pid, a.path, doc, sheet.name, schema, plan, ctx)
       await ctx.api('POST', `${API}/tables/${enc(pid)}/save`, { path: a.path, mtime: doc.mtime, sheets: [plan.edit] })
+      // 改了字段名：表格结构里按字段名记的设置（类型、枚举、引用）跟着改名，不然设置就丢在旧名字上
+      const moved = renameSchemaColumns(schema, a.path, sheet.name, plan.renamed)
+      if (moved) await ctx.api('PUT', `${API}/tables/${enc(pid)}/schema`, moved)
       return {
         saved: a.path,
         sheet: sheet.name,
         cells: plan.touched.length,
         added: a.add.length,
         removed: plan.removed,
+        ...(plan.columns.length ? { columns: plan.columns.map(columnChangeText) } : {}),
+        ...(moved ? { schema: '改名的字段在表格结构里的设置已跟着改名' } : {}),
         note: '只改了这些格子，文件格式没变；改之前的文件备份在面板的数据目录（tables-backup）。',
       }
     },
@@ -197,7 +228,7 @@ export const tableActions: PluginAction[] = [
     name: 'table.propose',
     title: '提议改表格（给用户确认）',
     description:
-      '和 table.edit 参数一样，但不写文件：按表格结构检查通过后，把改动交给用户在表格页里看差异、确认后再放进表格保存。' +
+      '和 table.edit 参数一样（含加列、删列、改字段名），但不写文件：按表格结构检查通过后，把改动交给用户在表格页里看差异、确认后再放进表格保存。' +
       '用户从表格页让你「照着描述加几行」「修检查出的问题」时用它，不要用 table.edit。note 用一两句话说明改了什么、依据是什么。同一张表再提会替换上一份。',
     level: 'read',
     useWhen: '改动要用户确认后再写、或用户没明确说直接改时',
@@ -207,14 +238,7 @@ export const tableActions: PluginAction[] = [
     }),
     run: async (a, ctx) => {
       const pid = pidOf(a.projectId, ctx)
-      const { doc, sheet, schema, header } = await openSheet(pid, a.path, a.sheet, ctx)
-      if (!a.set.length && !a.add.length && !a.remove.length) throw new ActionError('set、add、remove 至少写一项')
-      let plan
-      try {
-        plan = planEdit(sheet.rows, header, schema.style.key, sheet.name, a)
-      } catch (e) {
-        throw new ActionError((e as Error).message)
-      }
+      const { doc, sheet, schema, plan } = await planFor(pid, a, ctx)
       if (!a.force) await mustPass(pid, a.path, doc, sheet.name, schema, plan, ctx)
       await ctx.api('POST', `${API}/tables/${enc(pid)}/proposal`, {
         path: a.path,
@@ -224,14 +248,21 @@ export const tableActions: PluginAction[] = [
         cells: plan.touched.length,
         added: a.add.length,
         removed: plan.removed,
+        columns: plan.columns,
       })
+      const renamedWithRules = renameSchemaColumns(schema, a.path, sheet.name, plan.renamed)
       return {
         proposed: a.path,
         sheet: sheet.name,
         cells: plan.touched.length,
         added: a.add.length,
         removed: plan.removed,
-        note: '还没写进文件：用户在表格页看过差异、确认后才会放进表格。告诉用户去表格页看「AI 提的改动」。',
+        ...(plan.columns.length ? { columns: plan.columns.map(columnChangeText) } : {}),
+        note:
+          '还没写进文件：用户在表格页看过差异、确认后才会放进表格。告诉用户去表格页看「AI 提的改动」。' +
+          (renamedWithRules
+            ? '改名的字段在表格结构里有设置，用户保存后要在列设置里按新名字重新设一下，提醒用户。'
+            : ''),
       }
     },
   }),
