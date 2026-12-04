@@ -63,13 +63,13 @@ export function GtStepExec(o: {
             { id: 'pointer', label: t('鼠标') },
             { id: 'touch', label: t('触摸') },
           ]
-      : def.action === 'type'
-        ? [
-            { id: 'inherit', label: t('跟随场景') },
-            { id: 'keys', label: t('真实按键') },
-            { id: 'code', label: t('直接写入') },
-          ]
-        : undefined
+        : def.action === 'type'
+          ? [
+              { id: 'inherit', label: t('跟随场景') },
+              { id: 'keys', label: t('真实按键') },
+              { id: 'code', label: t('直接写入') },
+            ]
+          : undefined
   const via: Via = typeof def.via === 'string' ? def.via : 'inherit'
   const onFail = def.onFail === 'continue' ? 'continue' : 'stop'
 
