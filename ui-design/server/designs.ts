@@ -358,6 +358,7 @@ export function designsApi(deps: {
               concurrency: (await getSettings()).imageGen.concurrency,
               references: refs,
               owner: `ui-design:${cur.id}`,
+              purpose: 'parts',
               onConversation,
               onProgress: (text) => {
                 progress.text = text
@@ -678,6 +679,7 @@ export function designsApi(deps: {
                   // 裁下来的那一块放在前面：模型主要照它画，整张模板只看风格（和图片 CLI 一样）
                   references: [...(cropFile ? [cropFile] : []), ...(ref ? [ref] : [])],
                   owner: `ui-design:${d.id}`,
+                  purpose: 'image',
                   onProgress: (text) => (item.text = text),
                   onImage: (b) => sink.add(b),
                 },
@@ -771,6 +773,7 @@ export function designsApi(deps: {
               concurrency: (await getSettings()).imageGen.concurrency,
               references: ref ? [ref] : undefined,
               owner: `ui-design:${d.id}`,
+              purpose: 'image',
               onProgress: (text) => items.forEach((it) => (it.text = text)),
               onImage: onSheet,
             },
@@ -1748,6 +1751,7 @@ export function designsApi(deps: {
                     instruction: `${req.prompt}\n${langLine}`,
                     regions: req.regions ?? [],
                     owner: `ui-design:${cur.id}`,
+                    purpose: 'concept',
                     conversation: baseImg?.conversation,
                     onConversation: (id) => (conversation = id),
                     onProgress: (text) => (progress.text = text),
@@ -1765,6 +1769,7 @@ export function designsApi(deps: {
                       concurrency: (await getSettings()).imageGen.concurrency,
                       references: ref ? [ref] : undefined,
                       owner: `ui-design:${cur.id}`,
+                      purpose: 'concept',
                       conversation: baseImg?.conversation,
                       onConversation: (id) => (conversation = id),
                       onProgress: (text) => (progress.text = text),

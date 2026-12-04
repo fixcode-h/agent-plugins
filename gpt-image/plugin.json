@@ -1,9 +1,9 @@
 {
   "id": "gpt-image",
   "name": "GPT 生图",
-  "version": "1.1.6",
+  "version": "1.2.0",
   "icon": "image",
-  "description": "借用浏览器里已登录的 ChatGPT 网页生图、改图：Agent 在对话里调工具按需求单出图（单张、批量、并发）、局部修改和去背景，进度实时显示，图片存到对话目录；插件页一键把配套的浏览器扩展装进 Chrome / Edge；UI 设计等插件出图也走它。自带技能 gpt-image（需求单写法和提示词指南，参考图照着出）和 material-from-reference（照参考图做可平铺材质），插件页可一键装进 Claude Code。",
+  "description": "借用浏览器里已登录的 ChatGPT 网页生图、改图：Agent 在对话里调工具按需求单出图（单张、批量、并发）、局部修改和去背景，进度实时显示，图片存到对话目录；插件页一键把配套的浏览器扩展装进 Chrome / Edge；UI 设计等插件出图也走它；可选把原画、部件图等交给 ChatGPT 的 Dot（聊天助手）出。自带技能 gpt-image（需求单写法和提示词指南，参考图照着出）和 material-from-reference（照参考图做可平铺材质），插件页可一键装进 Claude Code。",
   "author": "fixcode-h",
   "homepage": "https://github.com/fixcode-h/agent-plugins/tree/main/gpt-image",
   "activation": "global",
@@ -58,6 +58,60 @@
       "default": 30,
       "min": 0,
       "max": 1440
+    },
+    {
+      "key": "dotMode",
+      "type": "select",
+      "group": "Dot 聊天生图",
+      "label": "交给 Dot 出图",
+      "desc": "Dot 是 chatgpt.com/dots 里的聊天助手（例如「小美」），会先想再画，出原画、部件图常常更好，但慢、一次只做一张。默认不走；也可以全部走，或按下面勾选的种类走",
+      "default": "off",
+      "options": [
+        { "value": "off", "label": "不走 Dot" },
+        { "value": "all", "label": "全部走 Dot" },
+        { "value": "pick", "label": "按图的种类" }
+      ]
+    },
+    {
+      "key": "dotUrl",
+      "type": "text",
+      "group": "Dot 聊天生图",
+      "label": "Dot 链接",
+      "desc": "在浏览器里打开你的 Dot 对话（chatgpt.com/dots/…），把地址栏的链接粘到这里",
+      "default": "",
+      "placeholder": "https://chatgpt.com/dots/…"
+    },
+    {
+      "key": "dotConcept",
+      "type": "boolean",
+      "group": "Dot 聊天生图",
+      "label": "原画（按种类时）",
+      "desc": "UI 设计出的整屏原画、效果图",
+      "default": true
+    },
+    {
+      "key": "dotParts",
+      "type": "boolean",
+      "group": "Dot 聊天生图",
+      "label": "部件图（按种类时）",
+      "desc": "UI 设计从原画拆出来的部件图、拆解图",
+      "default": true
+    },
+    {
+      "key": "dotImage",
+      "type": "boolean",
+      "group": "Dot 聊天生图",
+      "label": "其他单张图（按种类时）",
+      "desc": "UI 设计里逐张出的图标、按钮等",
+      "default": false
+    },
+    {
+      "key": "dotAgent",
+      "type": "boolean",
+      "group": "Dot 聊天生图",
+      "label": "Agent 出的图（按种类时）",
+      "desc": "Agent 在对话里调生图工具出的图；Agent 也可以按用户要求单张指定走 Dot",
+      "default": false
     },
     {
       "key": "outDir",

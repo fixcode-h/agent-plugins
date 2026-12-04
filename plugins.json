@@ -23,11 +23,11 @@
     {
       "id": "ui-design",
       "name": "UI 设计",
-      "version": "1.11.0",
+      "version": "1.11.1",
       "description": "用对话设计游戏界面和网页：AI 改控件树、加图片和动画，出整屏原画、抠切图和还原，标注、版本和导出（UE 控件树、React 网页、ZIP）。原来是面板自带的「设计」模式。",
       "icon": "palette",
-      "tag": "ui-design-v1.11.0",
-      "asset": "ui-design-1.11.0.zip",
+      "tag": "ui-design-v1.11.1",
+      "asset": "ui-design-1.11.1.zip",
       "homepage": "https://github.com/fixcode-h/agent-plugins/tree/main/ui-design"
     },
     {
@@ -73,11 +73,11 @@
     {
       "id": "gpt-image",
       "name": "GPT 生图",
-      "version": "1.1.6",
-      "description": "借用浏览器里已登录的 ChatGPT 网页生图、改图：Agent 在对话里调工具按需求单出图（单张、批量、并发）、局部修改和去背景，进度实时显示，图片存到对话目录；插件页一键把配套的浏览器扩展装进 Chrome / Edge；UI 设计等插件出图也走它。自带技能 gpt-image（需求单写法和提示词指南，参考图照着出）和 material-from-reference（照参考图做可平铺材质），插件页可一键装进 Claude Code。",
+      "version": "1.2.0",
+      "description": "借用浏览器里已登录的 ChatGPT 网页生图、改图：Agent 在对话里调工具按需求单出图（单张、批量、并发）、局部修改和去背景，进度实时显示，图片存到对话目录；插件页一键把配套的浏览器扩展装进 Chrome / Edge；UI 设计等插件出图也走它；可选把原画、部件图等交给 ChatGPT 的 Dot（聊天助手）出。自带技能 gpt-image（需求单写法和提示词指南，参考图照着出）和 material-from-reference（照参考图做可平铺材质），插件页可一键装进 Claude Code。",
       "icon": "image",
-      "tag": "gpt-image-v1.1.6",
-      "asset": "gpt-image-1.1.6.zip",
+      "tag": "gpt-image-v1.2.0",
+      "asset": "gpt-image-1.2.0.zip",
       "homepage": "https://github.com/fixcode-h/agent-plugins/tree/main/gpt-image"
     }
   ],

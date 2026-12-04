@@ -408,7 +408,8 @@
   // ---------- 附件 ----------
   // 只认当前输入框所在的 form：ChatGPT 在页面内切对话时，旧对话视图（连同它自己的输入框和上传入口）会隐藏着留在 DOM 里，
   // 全页找 input[type=file] 会把图塞进别的对话的输入框，当前对话发出去就没有图
-  const composerForm = () => findComposer()?.closest('form') || null
+  // Dot（chatgpt.com/dots/…）的输入区不在 form 里，外层是 .composer-wrap（2026-12 用户导出的页面）
+  const composerForm = () => findComposer()?.closest('form, .composer-wrap') || null
   function pickFileInput(form) {
     const inputs = qa('input[type="file"]', form).filter((i) => !i.disabled)
     const name = (i) => norm(i.getAttribute('aria-label') || i.getAttribute('title') || '')
@@ -910,6 +911,74 @@
     }
   }
 
+  // ======================= Dot（chatgpt.com/dots/…） =======================
+  // Dot 是一个会聊天的助手（例如「小美」），一个 Dot 只有一条长对话。结构（2026-12 用户导出的页面）：
+  // 每条消息一个 article.message-row，自己发的带 .self；回复里的图在 .attachment-list 的 img.attachment-image（blob: 地址）；
+  // 小美还在想、在干活时底部有 .typing-indicator（aria-hidden="false"）。一次回复常拆成好几条消息，图在其中一条里。
+  const DOT = {
+    row: 'article.message-row',
+    self: 'self',
+    image: '.attachment-list img.attachment-image, img.attachment-image',
+    text: '.message-text',
+    typing: '.typing-indicator',
+  }
+  const dotRows = () => qa(DOT.row)
+  function dotSnapshot() {
+    const rows = dotRows()
+    return { ok: true, selfCount: rows.filter((r) => r.classList.contains(DOT.self)).length, rows: rows.length }
+  }
+  // 从我们发的那条（第 selfCount+1 条自己的消息）往后看：小美回了哪些文字、哪些图，还在不在干活
+  function dotPoll(selfCount) {
+    const rows = dotRows()
+    let seen = 0
+    let start = -1
+    for (let i = 0; i < rows.length; i++) {
+      if (!rows[i].classList.contains(DOT.self)) continue
+      seen++
+      if (seen === selfCount + 1) start = i
+    }
+    const typing = q(DOT.typing)
+    const working = !!typing && typing.getAttribute('aria-hidden') !== 'true' && rendered(typing)
+    if (start < 0) return { ok: true, sent: false, working, images: [], text: '', url: location.href }
+    // 回复后面又有自己发的消息（用户在页面上插话）：只看到那里为止
+    const rest = rows.slice(start + 1)
+    const stop = rest.findIndex((r) => r.classList.contains(DOT.self))
+    const after = stop < 0 ? rest : rest.slice(0, stop)
+    const images = []
+    for (const r of after)
+      for (const img of qa(DOT.image, r)) {
+        const src = img.currentSrc || img.src
+        if (!src) continue
+        images.push({
+          src,
+          key: src,
+          alt: img.alt || '',
+          loaded: img.complete && img.naturalWidth > 0,
+          nw: img.naturalWidth,
+          nh: img.naturalHeight,
+        })
+      }
+    const text = after
+      .map((r) =>
+        norm(
+          qa(DOT.text, r)
+            .map((t) => t.innerText)
+            .join('\n'),
+        ),
+      )
+      .filter(Boolean)
+      .join('\n')
+    return {
+      ok: true,
+      sent: true,
+      working,
+      images,
+      text: text.slice(-2000),
+      quota: UI.quota.test(text) || UI.quota.test(noticeText()),
+      url: location.href,
+    }
+  }
+
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     const run = async () => {
       switch (msg && msg.cmd) {
@@ -917,6 +986,10 @@
           return { ok: true }
         case 'probe':
           return probe()
+        case 'dotSnapshot':
+          return dotSnapshot()
+        case 'dotPoll':
+          return dotPoll(Number(msg.selfCount) || 0)
         case 'snapshot':
           return {
             ok: true,

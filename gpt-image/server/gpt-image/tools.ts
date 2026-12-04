@@ -43,6 +43,12 @@ const BRIEF = {
   text: str('图里要出现的文字（逐字照写）。不填则要求图中不出现任何文字和水印。'),
   count: num('同一需求一次要几张不同方案（1–4，默认 1）。ChatGPT 有时会少出，结果的 notes 里会注明。'),
   transparent_background: bool('要透明背景（图标、贴花、UI 元素）。保存后会核对 PNG 是不是真透明。'),
+  via: {
+    type: 'string',
+    enum: ['auto', 'chatgpt', 'dot'],
+    description:
+      '在哪出图：auto（默认）按插件设置；chatgpt 普通 ChatGPT 对话；dot 交给插件设置里的 Dot（chatgpt.com/dots 里的聊天助手，会先想再画，慢，一次一张排队）。用户点名要 Dot 出时才传 dot。',
+  },
   transparent_mode: {
     type: 'string',
     enum: ['native', 'green'],
