@@ -44,10 +44,17 @@ registerFields('click', [
       ['', () => t('按运行设置')],
       ['code', () => t('调按钮的点击（不动鼠标）')],
       ['pointer', () => t('真实鼠标')],
+      ['touch', () => t('触摸（手指）')],
     ),
   }),
   { ...mouseButton, when: (s) => s.via === 'pointer' },
   at(),
+  // GameTest 2.19.0：长按（真实鼠标或触摸；调按钮点击的方式没有「按住」）
+  f('holdMs', () => t('长按'), 'number', {
+    unit: () => t('毫秒'),
+    placeholder: () => t('不填是点一下'),
+    when: (s) => s.via === 'pointer' || s.via === 'touch',
+  }),
 ])
 
 registerFields('drag', [
@@ -59,7 +66,22 @@ registerFields('drag', [
   }),
   at('at', () => t('从哪按下')),
   at('toAt', () => t('松在哪')),
-  mouseButton,
+  // GameTest 2.19.0：触屏的摇杆、触控面板只认触摸委托，鼠标拖不动时选触摸
+  f('via', () => t('用什么拖'), 'select', {
+    options: opts(
+      ['', () => t('按运行设置（默认鼠标）')],
+      ['pointer', () => t('鼠标')],
+      ['touch', () => t('触摸（手指）')],
+    ),
+  }),
+  { ...mouseButton, when: (s) => s.via !== 'touch' },
+  // GameTest 2.19.0：拖多快、到了按住多久（推摇杆走一段路）
+  f('durationMs', () => t('拖多久'), 'number', { unit: () => t('毫秒'), placeholder: () => t('不填是 8 帧拖完') }),
+  f('holdMs', () => t('到了按住'), 'number', {
+    unit: () => t('毫秒'),
+    placeholder: () => t('不填是到了就松开'),
+    hint: () => t('推摇杆走一段路：位移定方向，按住定走多久'),
+  }),
 ])
 
 registerFields('wheel', [
