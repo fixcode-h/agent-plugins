@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
@@ -109,4 +109,20 @@ test('包里的技能：按 skills/<分类>/<名字>/SKILL.md 列出，说明取
   // 真实的包：两个技能都在
   const real = bundledSkills(path.join(import.meta.dirname, '../../skills')).map((s) => s.name)
   assert.deepEqual(real, ['gpt-image', 'material-from-reference'])
+})
+
+test('replaceDir：升级时旧版多出来的文件不留', async () => {
+  const { replaceDir } = await import('./extension-files.ts')
+  const root = mkdtempSync(path.join(os.tmpdir(), 'gi-ext-'))
+  const src = path.join(root, 'src')
+  const dir = path.join(root, 'ext')
+  mkdirSync(src)
+  mkdirSync(dir)
+  writeFileSync(path.join(src, 'manifest.json'), '{"version":"2"}')
+  writeFileSync(path.join(dir, 'manifest.json'), '{"version":"1"}')
+  writeFileSync(path.join(dir, 'stale.js'), 'old')
+  replaceDir(src, dir)
+  assert.equal(readFileSync(path.join(dir, 'manifest.json'), 'utf8'), '{"version":"2"}')
+  assert.equal(existsSync(path.join(dir, 'stale.js')), false)
+  assert.equal(existsSync(dir + '.new') || existsSync(dir + '.old'), false)
 })
