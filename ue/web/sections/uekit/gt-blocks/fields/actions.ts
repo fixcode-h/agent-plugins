@@ -76,6 +76,8 @@ registerFields('drag', [
   }),
   { ...mouseButton, when: (s) => s.via !== 'touch' },
   // GameTest 2.19.0：拖多快、到了按住多久（推摇杆走一段路）
+  // GameTest 2.19.1：先长按再拖（长按一会儿才进入拖动的按钮）
+  f('pressMs', () => t('先长按'), 'number', { unit: () => t('毫秒'), placeholder: () => t('不填是按下就拖') }),
   f('durationMs', () => t('拖多久'), 'number', { unit: () => t('毫秒'), placeholder: () => t('不填是 8 帧拖完') }),
   f('holdMs', () => t('到了按住'), 'number', {
     unit: () => t('毫秒'),
