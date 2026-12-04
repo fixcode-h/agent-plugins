@@ -10,6 +10,7 @@ import { useOpenInEditor } from './asset-menu.ts'
 import { useFolderContents, type StatItem } from './folder-contents.ts'
 import { pkgOf } from './folder-data.ts'
 import { FolderTable } from './FolderTable.tsx'
+import { Skeleton } from '@panel/web/src/components/ui/motion/index'
 
 /** 挂载根的显示名：/Game 在 UE 里叫 Content */
 const segName = (seg: string, i: number) => (i === 0 && seg === 'Game' ? 'Content' : seg)
@@ -129,7 +130,7 @@ export function FolderView({
         </div>
       )}
       {busy && !data ? (
-        <p className="ue:px-3 ue:py-6 ue:text-center ue:text-footnote ue:text-subtle">{t('读取中…')}</p>
+        <Skeleton rows={5} rowHeight={32} tag={false} sub={false} label={t('读取中…')} className="ue:p-2" />
       ) : data ? (
         <FolderTable
           key={path}

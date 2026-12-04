@@ -50,7 +50,7 @@ export function StatsBar({ items, badge }: { items: StatItem[]; badge?: string }
           </div>
           <div
             className={cn(
-              'ue:font-mono ue:text-[19px] ue:leading-tight ue:font-semibold ue:tabular-nums ue:transition-colors ue:duration-300',
+              'ue:font-mono ue:text-[19px] ue:leading-tight ue:font-semibold ue:tabular-nums ue:transition-colors ue:duration-(--dur-sheet)',
               VALUE[x.level ?? 'none'],
             )}
           >

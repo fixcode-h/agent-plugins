@@ -13,6 +13,7 @@ import { LayoutShell } from '../shell/LayoutShell.tsx'
 import { readOnlyApi, roProp } from '../shell/ro-api.ts'
 import type { LayoutProps } from '../types.ts'
 import { parseEnum, type EnumEntry } from './model.ts'
+import { Skeleton } from '@panel/web/src/components/ui/motion/index'
 
 /**
  * 枚举的查看页（效果图 B8 右上「整页就是条目列表编辑器」）：中间条目表格，右边选中条目的细节（序号、内部名、显示名、完整名）
@@ -112,7 +113,9 @@ export function EnumLayout({ path, info, onOpen, layout }: LayoutProps) {
               empty={t('这个枚举没有条目')}
             />
           ) : (
-            !data.error && <p className="ue:p-4 ue:text-footnote ue:text-subtle">{t('读取中…')}</p>
+            !data.error && (
+              <Skeleton rows={4} rowHeight={32} tag={false} sub={false} label={t('读取中…')} className="ue:p-2" />
+            )
           )}
         </div>
         <p className="ue:border-t ue:border-line ue:px-4 ue:py-1.5 ue:text-caption ue:text-subtle">

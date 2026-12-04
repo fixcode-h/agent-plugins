@@ -262,7 +262,10 @@ export function TimersTable({
                   <span aria-hidden className="ue:pointer-events-none ue:absolute ue:inset-0 ue:bg-hover" />
                   <span className="ue:relative ue:flex ue:items-center ue:gap-1">
                     <ChevronRight
-                      className={cn('ue:h-3 ue:w-3 ue:transition-transform ue:duration-150', !off && 'ue:rotate-90')}
+                      className={cn(
+                        'ue:h-3 ue:w-3 ue:transition-transform ue:duration-(--dur-snap)',
+                        !off && 'ue:rotate-90',
+                      )}
                     />
                     {g.label}
                     <span className="ue:font-normal ue:text-subtle">({g.list.length})</span>
@@ -306,7 +309,7 @@ export function TimersTable({
                         {/* 行底一条淡的占比条：独占时间占范围的比例，扫一眼就知道谁最重 */}
                         <span
                           aria-hidden
-                          className="ue:pointer-events-none ue:absolute ue:inset-y-0 ue:left-0 ue:bg-accent/8 ue:transition-[width] ue:duration-300"
+                          className="ue:pointer-events-none ue:absolute ue:inset-y-0 ue:left-0 ue:bg-accent/8 ue:transition-[width] ue:duration-(--dur-sheet)"
                           style={{ width: `${Math.min(100, pct)}%` }}
                         />
                         <span className="ue:relative ue:flex ue:min-w-0 ue:items-center ue:gap-1.5 ue:pl-4">

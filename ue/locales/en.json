@@ -5907,5 +5907,6 @@
   "不填是 8 帧拖完": "Empty means 8 frames",
   "到了按住": "Hold at end",
   "不填是到了就松开": "Empty means release on arrival",
-  "推摇杆走一段路：位移定方向，按住定走多久": "To push a joystick for a while: offset sets the direction, hold sets how long"
+  "推摇杆走一段路：位移定方向，按住定走多久": "To push a joystick for a while: offset sets the direction, hold sets how long",
+  "性能视图": "Profiler views"
 }

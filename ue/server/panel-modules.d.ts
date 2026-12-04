@@ -717,3 +717,61 @@ declare module '@panel/server/custom-tools/host' {
 declare module '@panel/shared/review/semantic' {
   export function lineDiffText(a: string, b: string, context?: number): string
 }
+
+/** 网页：动效共用件（面板 web/src/components/ui/motion/，ADR 0097）：跟着面板设置 →「外观 → 动效」走 */
+declare module '@panel/web/src/components/ui/motion/index' {
+  import type { CSSProperties, ReactElement, ReactNode } from 'react'
+  export function SkeletonBlock(p: { className?: string; style?: CSSProperties }): ReactElement
+  export function Skeleton(p: {
+    rows?: number
+    rowHeight?: number
+    icon?: boolean
+    tag?: boolean
+    sub?: boolean
+    className?: string
+    label?: string
+  }): ReactElement
+  export function ListPresence<T>(p: {
+    items: T[]
+    itemKey: (item: T) => string
+    children: (item: T) => ReactNode
+    enter?: boolean
+  }): ReactElement
+  export function NumberRoll(p: { value: number | string; className?: string }): ReactElement
+}
+
+/** 网页：分段单选（选中块滑动，面板 web/src/components/ui/segmented.tsx） */
+declare module '@panel/web/src/components/ui/segmented' {
+  import type { ReactElement } from 'react'
+  export function Segmented<T extends string>(p: {
+    value: T
+    onChange: (v: T) => void
+    options: { id: T; label: string; disabled?: boolean; dot?: string }[]
+    label: string
+    className?: string
+    size?: 'sm' | 'md'
+    fill?: boolean
+  }): ReactElement
+}
+
+/** 网页：页签条（下划线滑动，面板 web/src/components/ui/tab-bar.tsx） */
+declare module '@panel/web/src/components/ui/tab-bar' {
+  import type { ReactElement, ReactNode } from 'react'
+  export function TabBar(p: {
+    label: string
+    className?: string
+    children: ReactNode
+    leading?: ReactNode
+    trailing?: ReactNode
+    variant?: 'bar' | 'underline' | 'fit'
+  }): ReactElement
+  export function TabItem(p: {
+    active: boolean
+    onSelect: () => void
+    icon?: ReactNode
+    tag?: ReactNode
+    title?: string
+    className?: string
+    children: ReactNode
+  }): ReactElement
+}

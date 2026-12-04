@@ -12,13 +12,14 @@
 /*
  * 动效（用户 2026-11-11：该有动效的地方加动效）。时长都很短，只用来交代「从哪来、到哪去」：
  * rise 内容出现（切换视图、展开树、弹出提示），fade 叠层淡入，shimmer 加载占位。
- * 系统设置了「减少动态效果」时全部关掉。
+ * 系统设置了「减少动态效果」时全部关掉（面板设置里关了「跟随系统」时不关）；面板动效档位是「关闭」时也全部关掉。
  */
 @theme {
-  --animate-rise: ue-rise 180ms cubic-bezier(0.2, 0.7, 0.3, 1) both;
-  --animate-fade: ue-fade 140ms ease-out both;
-  --animate-shimmer: ue-shimmer 1.4s linear infinite;
-  --animate-pop: ue-pop 120ms cubic-bezier(0.2, 0.7, 0.3, 1) both;
+  /* 时长用面板的动效令牌（面板 ADR 0097）：跟着设置 →「外观 → 动效」的速度一起缩放，「关闭」档一起停 */
+  --animate-rise: ue-rise var(--dur-base) var(--ease-snap) both;
+  --animate-fade: ue-fade var(--dur-snap) ease-out both;
+  --animate-shimmer: ue-shimmer var(--dur-loop) linear infinite;
+  --animate-pop: ue-pop var(--dur-snap) var(--ease-snap) both;
   @keyframes ue-pop {
     from {
       opacity: 0;
@@ -58,9 +59,12 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  [class*='ue:animate-'],
-  [class*='ue:transition'] {
+  :root:not([data-motion-ignore-system]) :is([class*='ue:animate-'], [class*='ue:transition']) {
     animation: none !important;
     transition: none !important;
   }
+}
+:root[data-motion='off'] :is([class*='ue:animate-'], [class*='ue:transition']) {
+  animation: none !important;
+  transition: none !important;
 }

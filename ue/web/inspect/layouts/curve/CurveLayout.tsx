@@ -15,6 +15,7 @@ import { keyProps } from './key-props.ts'
 import { KeyTable } from './KeyTable.tsx'
 import { parseKeyId, valueRange } from './model.ts'
 import { useCurve } from './use-curve.ts'
+import { Skeleton } from '@panel/web/src/components/ui/motion/index'
 
 /**
  * 曲线的查看页（效果图 B9）：左边曲线列表、中间曲线编辑器（工具条切切线 / 插值、删键）、下面关键帧表、右边细节。
@@ -94,7 +95,9 @@ export function CurveLayout({ path, info, onOpen, layout }: LayoutProps) {
             </Note>
           </div>
         )}
-        {!cv.props && !cv.error && <p className="ue:p-4 ue:text-footnote ue:text-subtle">{t('读取中…')}</p>}
+        {!cv.props && !cv.error && (
+          <Skeleton rows={4} rowHeight={32} tag={false} sub={false} label={t('读取中…')} className="ue:p-2" />
+        )}
         {cv.curves.length > 0 && <CurveGraph curves={shown} picked={s.picked} onPick={(id) => patch({ picked: id })} />}
       </Card>
     )

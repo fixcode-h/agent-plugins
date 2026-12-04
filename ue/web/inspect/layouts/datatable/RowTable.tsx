@@ -6,6 +6,7 @@ import { EntryTable, type EntryCol } from '../shell/EntryTable.tsx'
 import { CellView } from './Cells.tsx'
 import { nextSort, sortRows, type Sort, type Table, type TableRow } from './model.ts'
 import type { TableData } from './use-table.ts'
+import { Skeleton } from '@panel/web/src/components/ui/motion/index'
 
 /**
  * 中间的行表格（效果图 B1 上半）：工具条（行数、行结构、搜索、加行 / 复制 / 删除选中行），表头写列名和 UE 类型，
@@ -116,7 +117,9 @@ export function RowTable({
             empty={t('没有匹配的行')}
           />
         ) : (
-          !data.error && <p className="ue:p-4 ue:text-footnote ue:text-subtle">{t('读取中…')}</p>
+          !data.error && (
+            <Skeleton rows={4} rowHeight={32} tag={false} sub={false} label={t('读取中…')} className="ue:p-2" />
+          )
         )}
       </div>
       {d && data.pages > 1 && (

@@ -439,7 +439,7 @@ export function Timeline({
       {/* 取数时顶上一条细的闪光进度条 */}
       <div
         className={cn(
-          'ue:pointer-events-none ue:absolute ue:inset-x-0 ue:top-0 ue:z-10 ue:h-0.5 ue:bg-[linear-gradient(90deg,transparent,var(--accent),transparent)] ue:bg-[length:200%_100%] ue:transition-opacity ue:duration-300 ue:motion-safe:animate-shimmer',
+          'ue:pointer-events-none ue:absolute ue:inset-x-0 ue:top-0 ue:z-10 ue:h-0.5 ue:bg-[linear-gradient(90deg,transparent,var(--accent),transparent)] ue:bg-[length:200%_100%] ue:transition-opacity ue:duration-(--dur-sheet) ue:motion-safe:animate-shimmer',
           loading ? 'ue:opacity-100' : 'ue:opacity-0',
         )}
       />
