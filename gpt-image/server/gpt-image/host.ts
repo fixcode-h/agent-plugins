@@ -115,7 +115,9 @@ export function convIdOf(url?: string) {
 }
 
 /** 任务所在通道：同一对话里的任务排队（ChatGPT 一个对话生成时不能再发消息），新对话不排队 */
-export function laneOf(p: { newChat?: boolean; conversationUrl?: string; tabId?: number }) {
+export function laneOf(p: { newChat?: boolean; conversationUrl?: string; tabId?: number; site?: string }) {
+  // Dot 只有一条对话，小美一次做一件事：走 Dot 的任务都排一队
+  if (p.site === 'dot') return 'dot'
   if (p.newChat) return undefined
   const cid = convIdOf(p.conversationUrl)
   if (cid) return 'conv:' + cid

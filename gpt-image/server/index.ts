@@ -57,8 +57,9 @@ const activate: ActivateServer = (ctx) => {
     convs,
     bundledVersion: () => bundled,
     transparentMode: () => (cfg().transparentMode === 'green' ? 'green' : 'native'),
+    config: cfg,
   })
-  const unregister = registerProvider({ host, t: ctx.t, maxParallel })
+  const unregister = registerProvider({ host, t: ctx.t, maxParallel, config: cfg })
 
   /** 默认存哪：插件参数「保存目录」（相对路径按对话的工作目录算），空时是对话目录下的 images/ */
   const outDirFor = (taskId: string, cwd: string) => {

@@ -12,14 +12,21 @@ import { chromaKey } from '../../shared/raster.ts'
 import { localEditPrompt } from './brief.ts'
 import { ConvPool } from './conv-pool.ts'
 import { convUrl } from './convs.ts'
+import { dotPrompt, dotRoute, kindOfPurpose } from './dot-route.ts'
 import { convIdOf, type BridgeHost } from './host.ts'
 import { readReferences } from './save.ts'
 
-export function registerProvider(o: { host: BridgeHost; t: (zh: string) => string; maxParallel: () => number }) {
+export function registerProvider(o: {
+  host: BridgeHost
+  t: (zh: string) => string
+  maxParallel: () => number
+  /** 插件设置：按它决定哪些图交给 Dot */
+  config: () => Record<string, unknown>
+}) {
   const { host, t } = o
   const pool = new ConvPool(o.maxParallel)
-  const run = (p: Parameters<typeof send>[3], req: Common, x: Parameters<typeof send>[5]) =>
-    send(host, t, pool, p, req, x)
+  const run = (p: Parameters<typeof send>[1], req: Common, x: Parameters<typeof send>[3]) =>
+    send({ host, t, pool, config: o.config }, p, req, x)
   return registerImageProvider({
     id: 'gpt-image',
     // 取值时再翻译：插件启动时面板的界面语言可能还没定，固定成那一刻的语言会和 detail 不一致
@@ -67,6 +74,8 @@ export function registerProvider(o: { host: BridgeHost; t: (zh: string) => strin
 }
 
 type Common = {
+  /** 图的用途（UI 设计传 concept / parts）：插件设置按它决定这张图走不走 Dot */
+  purpose?: string
   conversation?: string
   onConversation?: (id: string) => void
   chroma?: boolean
@@ -76,29 +85,41 @@ type Common = {
 }
 
 /** generate 和 edit 共用：选对话、发出去、交回对话、抠绿底 */
+interface SendCtx {
+  host: BridgeHost
+  t: (zh: string) => string
+  pool: ConvPool
+  config: () => Record<string, unknown>
+}
+
 async function send(
-  host: BridgeHost,
-  t: (zh: string) => string,
-  pool: ConvPool,
+  x: SendCtx,
   payload: { prompt: string; expectCount: number; references: unknown },
   req: Common,
   o: { count: number; summary: string; edit?: boolean },
 ) {
-  // 给了对话就接着那个对话出；没给就从这个调用方的对话池里取（复用空闲的，都忙且没到上限才开新的）
+  const { host, t, pool } = x
   const owner = req.owner || 'plugin'
-  const lease = req.conversation ? undefined : await pool.acquire(owner, req.signal)
+  // 插件设置让这类图走 Dot：发进 Dot 的那条长对话（不分对话、不进对话池），排队一张张出
+  const dot = dotRoute(x.config(), kindOfPurpose(req.purpose))
+  if (dot === 'missing') throw new Error(t('设置了走 Dot 出图，但没填 Dot 链接：在 设置 → 插件 → GPT 生图 里填'))
+  // 给了对话就接着那个对话出；没给就从这个调用方的对话池里取（复用空闲的，都忙且没到上限才开新的）
+  const lease = dot || req.conversation ? undefined : await pool.acquire(owner, req.signal)
   const target = req.conversation || lease?.conversation
   let r: any
   try {
     r = await host.generate(
+      dot
+        ? { ...payload, prompt: dotPrompt(payload.prompt), site: 'dot', dotUrl: dot }
+        : {
+            ...payload,
+            ...(target ? { conversationUrl: convUrl(target) } : { newChat: true }),
+            activate: false,
+            useImageTool: false,
+          },
       {
-        ...payload,
-        ...(target ? { conversationUrl: convUrl(target) } : { newChat: true }),
-        activate: false,
-        useImageTool: false,
-      },
-      {
-        timeoutMs: (4 + o.count * 2) * 60_000,
+        // Dot 是会先想再画的助手，比直接生图慢得多
+        timeoutMs: (dot ? 10 + o.count * 4 : 4 + o.count * 2) * 60_000,
         taskId: owner,
         summary: o.summary.slice(0, 80),
         ...(o.edit ? { edit: true } : {}),
@@ -110,7 +131,7 @@ async function send(
     lease?.release(undefined, true)
     throw e
   }
-  const conv = r?.conversationId || convIdOf(r?.conversationUrl)
+  const conv = dot ? undefined : r?.conversationId || convIdOf(r?.conversationUrl)
   lease?.release(conv)
   if (conv && req.conversation) pool.remember(owner, conv)
   if (conv) req.onConversation?.(conv)

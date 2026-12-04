@@ -27,6 +27,8 @@ const cancelled = new Set()
 const outbox = new Map()
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+// Dot 聊天生图（opGenerateDot）：单独一个文件，函数和这里的共用一个全局作用域
+importScripts('dot.js')
 class CancelError extends Error {
   constructor() {
     super('任务已取消')
@@ -308,7 +310,10 @@ async function onServerMessage(msg) {
       jobs.set(id, { id, op, message: '开始', phase: 'prepare', at: Date.now() })
       updateBadge()
       try {
-        data = await opGenerate(payload || {}, progress, id)
+        data =
+          payload && payload.site === 'dot'
+            ? await opGenerateDot(payload, progress, id)
+            : await opGenerate(payload || {}, progress, id)
       } finally {
         jobs.delete(id)
         cancelled.delete(id)

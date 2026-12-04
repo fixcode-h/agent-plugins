@@ -19,6 +19,7 @@ import {
   type Region,
 } from './brief.ts'
 import type { ConvBook } from './convs.ts'
+import { dotPrompt, dotRoute } from './dot-route.ts'
 import { BridgeError, cancelError, type BridgeHost } from './host.ts'
 import { transparencyNote } from './png.ts'
 import { readReferences, saveImages, type SavedImage, type WireImage } from './save.ts'
@@ -38,6 +39,8 @@ export interface ServiceDeps {
   bundledVersion: () => string
   /** 插件设置里透明背景的默认做法（调用时传了 transparent_mode 以调用为准） */
   transparentMode?: () => 'native' | 'green'
+  /** 插件设置：Agent 出的图走不走 Dot 按它定 */
+  config?: () => Record<string, unknown>
 }
 
 /** 绿幕出的图抠成透明：不是 PNG、四角不是绿的原样留着（chromaKey 自己判断） */
@@ -59,6 +62,8 @@ export interface GenerateArgs extends BriefArgs {
   timeout_sec?: number
   ignore_quota?: boolean
   write_metadata?: boolean
+  /** 在哪出：auto（默认，按插件设置）/ chatgpt（普通对话）/ dot（插件设置里的 Dot） */
+  via?: 'auto' | 'chatgpt' | 'dot'
 }
 
 const fileOf = (f: SavedImage): ImageFile => ({
@@ -119,20 +124,31 @@ export function createService(d: ServiceDeps) {
     const count = clampCount(a.count)
     // 多张时默认超时按张数放宽
     const timeoutSec = Math.min(Math.max(Number(a.timeout_sec) || 300 * Math.max(1, Math.ceil(count / 2)), 30), 1800)
-    const target = d.convs.resolve(env.owner, a)
+    const cfg = d.config?.() ?? {}
+    const dot =
+      a.via === 'chatgpt'
+        ? undefined
+        : a.via === 'dot'
+          ? dotRoute({ ...cfg, dotMode: 'all' }, 'agent')
+          : dotRoute(cfg, 'agent')
+    if (dot === 'missing')
+      throw new BridgeError('要走 Dot 出图，但插件设置里没填 Dot 链接：请用户在 设置 → 插件 → GPT 生图 里填', 'bad-arg')
     const prompt = buildPrompt(a)
     const references = readReferences(a.reference_images, env.cwd)
     const r = await d.host.generate(
+      dot
+        ? { prompt: dotPrompt(prompt), expectCount: a.raw ? 1 : count, references, site: 'dot', dotUrl: dot }
+        : {
+            prompt,
+            expectCount: a.raw ? 1 : count,
+            ...d.convs.resolve(env.owner, a),
+            activate: !!a.activate_tab,
+            useImageTool: a.use_image_tool === true,
+            references,
+          },
       {
-        prompt,
-        expectCount: a.raw ? 1 : count,
-        ...target,
-        activate: !!a.activate_tab,
-        useImageTool: a.use_image_tool === true,
-        references,
-      },
-      {
-        timeoutMs: timeoutSec * 1000,
+        // Dot 会先想再画，超时放宽到至少 10 分钟
+        timeoutMs: (dot ? Math.max(timeoutSec, 600) : timeoutSec) * 1000,
         taskId: env.owner,
         summary: String(a.prompt).slice(0, 80),
         ignoreQuota: !!a.ignore_quota,
