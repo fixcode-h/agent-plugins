@@ -3,13 +3,14 @@ import type { HookInput, HookOutput } from '../../../../sdk/server.ts'
 import { projectForRun } from '../../registry.ts'
 import { scenarioRoot } from '../gt-disk.ts'
 import { findCovers } from './find.ts'
-import { COVERS_HOOKS, coversAfterEdit, coversBeforeEnd, coversBeforeLua } from './hooks.ts'
+import { COVERS_HOOKS, coversAfterEdit, coversBeforeAsk, coversBeforeEnd, coversBeforeLua } from './hooks.ts'
 
 export { COVERS_HOOKS }
 
 /** 清单 hooks 的 gt-covers-* 交到这里：项目没在 UE 页接入、场景根读不到时不管 */
 export async function coversHook(id: string, input: HookInput): Promise<HookOutput | undefined> {
   if (id === 'gt-covers-lua') return coversBeforeLua(input)
+  if (id === 'gt-covers-ask') return coversBeforeAsk(input)
   if (id === 'gt-covers-end') return coversBeforeEnd(input)
   if (id !== 'gt-covers-edit') return undefined
   return coversAfterEdit(input, async (inp, files) => {

@@ -6,6 +6,7 @@ import type { PluginConfirm, PluginServerContext } from '../../sdk/server.ts'
 import type { OpCtx } from './ops.ts'
 import { needsSelfTest, SELF_TEST_RULE, selfTestGate } from './self-test-gate.ts'
 import { setCtx } from './util.ts'
+import { noteReview } from './uekit/gt-covers/state.ts'
 
 setCtx({
   t: (zh: string, vars?: Record<string, string | number>) =>
@@ -59,4 +60,14 @@ test('不需要卡的调用不弹，用户在页面上点的也不弹', async ()
   const user = { ...ctx(false, seen), actor: { kind: 'user' } } as OpCtx
   assert.equal(await selfTestGate('ue_gametest', { action: 'run', tag: 'regression' }, user), '')
   assert.equal(seen.length, 0)
+})
+
+test('子对话评审修完后，GameTest 的卡片标题写明是在问要不要跑测试', async () => {
+  const seen: PluginConfirm[] = []
+  noteReview('t1', 'settled')
+  await selfTestGate('ue_gametest', { action: 'run', scenario: 'a.json' }, ctx(true, seen))
+  assert.match(seen[0].title, /评审已通过.*要跑 GameTest 测试脚本吗/)
+  noteReview('t1', 'none')
+  await selfTestGate('ue_gametest', { action: 'run', scenario: 'a.json' }, ctx(true, seen))
+  assert.doesNotMatch(seen[1].title, /评审/)
 })

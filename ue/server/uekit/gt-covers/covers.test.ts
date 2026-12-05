@@ -1,4 +1,4 @@
-// 回归脚本覆盖：covers / tags 找脚本、改文件后提示、ue_lua 手搓提醒一次、没跑通过结束拦一次（碰杯 SHIPPING 宏对话复盘 V5/V7/V8）
+// 回归脚本覆盖：covers / tags 找脚本、改文件后提示、ue_lua 手搓提醒一次、收尾前问一次用户要不要跑（子对话等评审修完）（碰杯 SHIPPING 宏对话复盘 V5/V7/V8）
 // 用法：node --test ue/server/uekit/gt-covers/covers.test.ts
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
@@ -8,8 +8,8 @@ import { before, beforeEach, test } from 'node:test'
 import type { HookInput, PluginServerContext } from '../../../../sdk/server.ts'
 import { setCtx } from '../../util.ts'
 import { clearCoversCache, findCovers } from './find.ts'
-import { calledFns, coversAfterEdit, coversBeforeEnd, coversBeforeLua } from './hooks.ts'
-import { notePass, resetCoversState } from './state.ts'
+import { calledFns, coversAfterEdit, coversBeforeAsk, coversBeforeEnd, coversBeforeLua } from './hooks.ts'
+import { notePass, resetCoversState, reviewOf } from './state.ts'
 
 let root = ''
 let scen = ''
@@ -95,8 +95,59 @@ test('父对话：改到覆盖文件提醒交给子对话跑，不拦收尾', as
     tool: { kind: 'edit', name: 'Edit', input: { file_path: 'Content/Script/ClinkGlasses/A.lua' } },
   })
   const first = await coversAfterEdit(edit, find)
-  assert.match(first?.context ?? '', /你是父对话，不在这里跑 GameTest：交给子对话跑/)
+  assert.match(first?.context ?? '', /你是父对话也不在这里跑：用户要跑时交给子对话/)
   assert.equal(coversBeforeEnd(input({ task: parent, event: 'turn.beforeEnd' })), undefined)
+})
+
+test('子对话：评审没修完不让跑 GameTest、不问；评审修完 submit_merge 前问一次（用户 2026-12-05）', async () => {
+  const find = (_: HookInput, files: string[]) => findCovers(root, scen, files)
+  const child = (review: HookInput['review'], over: Partial<HookInput> = {}) => input({ review, ...over })
+  const first = await coversAfterEdit(
+    child('pending', {
+      tool: { kind: 'edit', name: 'Edit', input: { file_path: 'Content/Script/ClinkGlasses/A.lua' } },
+    }),
+    find,
+  )
+  assert.match(first?.context ?? '', /子对话不默认跑 GameTest/)
+
+  const run = (review: HookInput['review']) =>
+    child(review, {
+      event: 'tool.before',
+      tool: {
+        kind: 'any',
+        name: 'mcp__ue__ue_gametest',
+        input: { action: 'run', scenario: 'regression/cg/碰杯.json' },
+      },
+    })
+  const denied = coversBeforeAsk(run('pending'))
+  assert.equal(denied?.deny, true)
+  assert.match(denied?.reason ?? '', /request_override/)
+  assert.equal(reviewOf('t1'), 'pending', '记下评审进度给授权卡用')
+  assert.equal(coversBeforeEnd(child('pending', { event: 'turn.beforeEnd' })), undefined, '评审没修完不问')
+
+  const merge = (review: HookInput['review']) =>
+    child(review, {
+      event: 'tool.before',
+      tool: { kind: 'panel', name: 'submit_merge', panel: 'submit_merge', input: {} },
+    })
+  assert.equal(coversBeforeAsk(merge('pending')), undefined, '评审没过由面板的评审门禁管')
+  const ask = coversBeforeAsk(merge('settled'))
+  assert.equal(ask?.deny, true)
+  assert.match(ask?.reason ?? '', /评审已经做完.*弹卡问用户要不要跑/)
+  assert.equal(coversBeforeAsk(merge('settled')), undefined, '只问一次')
+  assert.equal(coversBeforeEnd(child('settled', { event: 'turn.beforeEnd' })), undefined, '问过了收尾不再拦')
+  assert.equal(coversBeforeAsk(run('settled')), undefined, '评审修完可以跑（授权卡问用户）')
+  assert.equal(reviewOf('t1'), 'settled')
+})
+
+test('子对话没有覆盖脚本：评审修完也不提醒跑', () => {
+  const merge = input({
+    review: 'settled',
+    event: 'tool.before',
+    tool: { kind: 'panel', name: 'submit_merge', panel: 'submit_merge', input: {} },
+  })
+  assert.equal(coversBeforeAsk(merge), undefined)
+  assert.equal(coversBeforeEnd(input({ review: 'settled', event: 'turn.beforeEnd' })), undefined)
 })
 
 test('calledFns 认出调的函数名', () => {
