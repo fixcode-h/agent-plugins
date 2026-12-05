@@ -15,12 +15,13 @@ import { readJson, writeJson } from '../util.ts'
 export const DEFAULT_LUA_BUILD: LuaBuildConfig = {
   fullTool: '',
   incrementalTool: '',
+  reloadTool: '',
   scriptDir: 'Content/Script',
   autoReload: true,
   editor: '',
 }
 
-export const SHARED_KEYS = ['fullTool', 'incrementalTool', 'scriptDir'] as const
+export const SHARED_KEYS = ['fullTool', 'incrementalTool', 'reloadTool', 'scriptDir'] as const
 type SharedKey = (typeof SHARED_KEYS)[number]
 export type SharedLuaBuild = Partial<Pick<LuaBuildConfig, SharedKey>>
 

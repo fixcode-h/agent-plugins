@@ -308,7 +308,7 @@ const DEFS = [
   tool(
     'ue_lua',
     'UnLua 项目的 Lua：action=exec（默认）执行 code（会请用户确认，用户可选本对话不再询问）：单个表达式直接返回值，多条语句用 return；print 和执行期间的日志在 output 里；返回表时列前 50 项，不超过 20 项的子表就地展开（depth 默认 2、最多 3，UELink 2.23），不用改成 print 拼字符串；path 给了对象时 self 是它的实例表；timeoutMs 默认 5000、最多 60000。' +
-      '改完 .lua 的验证：check 只编译不执行（files 是 .lua 路径，相对项目目录；不开游戏也能查）→ reload 重载 modules（模块名）或 changed=true 重载改过还没重载的 → 触发后 errors 看有没有新报错（按消息和位置归并，带次数、调用栈；since 写上次结果的 seq 只看新的，clear=true 清空）。modules 列改过还没重载的模块（all=true 或 filter 列全部）。' +
+      '改完 .lua 的验证：check 只编译不执行（files 是 .lua 路径，相对项目目录；不开游戏也能查）→ reload 重载 modules（模块名，UI.BagPanel 和 UI/BagPanel 都认，游戏里没加载的会报出来）或 changed=true 重载改过还没重载的（刚改的文件拿不准算不算「改过」时直接给 modules）。Lua 页「编译工具」里挂了「重载取脚本」工具时 reload 先跑它拿到每个模块要加载的文件（可以是它编好的 luac）再交给 UELink 加载；没挂但选了增量编译工具、这些文件改过还没编时，reload 先增量编译再重载（回编译结果和 reload）；每项回 changed（和原来不一样的函数数，0 = 加载回来的还是旧代码，没生效）、patched（Lua 堆里换掉的旧函数引用数）、source（加载的是哪份文件）→ 触发后 errors 看有没有新报错（按消息和位置归并，带次数、调用栈；since 写上次结果的 seq 只看新的，clear=true 清空）。modules 列改过还没重载的模块（all=true 或 filter 列全部）。' +
       'call 调 Lua 函数（按运行时权限，不用每次确认）：lua 是函数路径（如 BagSystem.AddItem），path 给对象时从它的实例表开始，self=true 用 obj:fn() 的方式调，args 是参数数组（JSON，对象和数组转成 Lua 表）。只读字段用 ue_get（functions=true 看函数签名），改简单字段用 ue_set（能撤回）。\n' +
       'snippet（不带 code）执行用户在 Lua 页批准过的片段，不用确认；名字不对时回现有片段。snap 快照点（不暂停游戏）：file（文件或模块名）+ line 加，执行到时记局部变量和调用栈，hits 次后自动撤；id 看记录；remove=true 撤（不给 id 全撤）；都不给列全部。profile 采 seconds 秒（默认 5）按函数回用时和文件行（平铺总表；要看哪一帧慢、调用关系，改用 ue_perf 录含 Lua 的 trace）。leaks 列 Lua 还拿着、UObject 已销毁或世界已关的对象和引用路径。\n' +
       'compile 在本机跑 Lua 页「编译」里给增量 / 全编译选好的项目工具（/createtool 做的，不经过 UE）：mode=incremental（默认）只编上次成功以来改过的，full 全编译；最多等 20 秒，没编完返回 job，再带 job 调一次接着等；完整输出在 logFile。',

@@ -86,7 +86,12 @@ const NONE = /$^/
  * 起一次编译：跑设置里给这个按钮选的项目工具（/createtool 做的）。mode=incremental 时 pick 不给就编全部改过的，
  * 改过的文件经工具参数交过去：filelist 填列表文件（每行一个，相对脚本目录），files 填空格隔开的文件。返回这次的记录（还在跑）
  */
-export async function startLuaBuild(ctx: OpCtx, mode: 'full' | 'incremental', pick?: string[]): Promise<LuaBuildRun> {
+export async function startLuaBuild(
+  ctx: OpCtx,
+  mode: 'full' | 'incremental',
+  pick?: string[],
+  opts: { reload?: boolean } = {},
+): Promise<LuaBuildRun> {
   const p = ctx.project
   const cur = lives.get(p.id)
   if (cur?.run.status === 'running') throw new Error(t('这个项目已经有一次 Lua 编译在跑：等它结束或先停止'))
@@ -188,7 +193,7 @@ export async function startLuaBuild(ctx: OpCtx, mode: 'full' | 'incremental', pi
       NONE,
       dirs,
     )
-    await afterBuild(ctx, live, mtimes, reloadFiles, dirs).catch((e: Error) =>
+    await afterBuild(ctx, live, mtimes, reloadFiles, dirs, opts.reload).catch((e: Error) =>
       addLine(p.id, live, e.message, NONE, dirs),
     )
     live.log?.end()
@@ -208,7 +213,15 @@ export async function startLuaBuild(ctx: OpCtx, mode: 'full' | 'incremental', pi
 }
 
 /** 记下这次编成功的基准，按设置自动重载编过的模块 */
-async function afterBuild(ctx: OpCtx, live: Live, mtimes: Map<string, number>, reloadFiles: string[], dirs: ErrorDirs) {
+/** forceReload：ue_lua action=reload 替 luac 项目先编译时，不管「编完重载」开没开都要重载（Agent 要的就是重载） */
+async function afterBuild(
+  ctx: OpCtx,
+  live: Live,
+  mtimes: Map<string, number>,
+  reloadFiles: string[],
+  dirs: ErrorDirs,
+  forceReload?: boolean,
+) {
   const r = live.run
   const p = ctx.project
   if (r.status === 'stopped') return
@@ -222,7 +235,7 @@ async function afterBuild(ctx: OpCtx, live: Live, mtimes: Map<string, number>, r
       s.built = {}
     } else for (const f of r.files) s.built[f] = mtimes.get(f) ?? r.startedAt
   })
-  if (r.status !== 'ok' || !luaBuildConfig(p).autoReload || !reloadFiles.length) return
+  if (r.status !== 'ok' || !(forceReload || luaBuildConfig(p).autoReload) || !reloadFiles.length) return
   // 按需加载：重载要经 ops.ts 连桥接，那边牵着面板开放的模块，编译本身（和单测）用不到
   const { reloadModules } = await import('./reload.ts')
   r.reload = await reloadModules(ctx, reloadFiles.map(moduleName))

@@ -78,6 +78,11 @@ export interface LuaBuildConfig {
    * files 填空格隔开的文件（都相对脚本目录）
    */
   incrementalTool: string
+  /**
+   * 重载用的项目工具 id（用户 2026-12-05）；空 = 用 UELink 的重载（require 兜底）。挂了以后 ue_lua action=reload 和编完自动重载
+   * 都跑它：模块经参数 modules（空格隔开的模块名）、files（空格隔开、相对脚本目录）、filelist（列表文件）交过去，有哪个填哪个
+   */
+  reloadTool: string
   /** Lua 脚本根目录，相对项目根（UnLua 默认 Content/Script）：找改过的文件、文件名换模块名都按它 */
   scriptDir: string
   /** 编译成功后重载这次编过的模块 */

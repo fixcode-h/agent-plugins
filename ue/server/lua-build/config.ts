@@ -19,7 +19,7 @@ const TOOL_ID = /^[a-z][a-z0-9-]{1,47}$/
 
 export async function saveLuaBuildConfig(p: UeProject, patch: Record<string, unknown>) {
   const next: LuaBuildConfig = luaBuildConfig(p)
-  for (const k of ['fullTool', 'incrementalTool'] as const)
+  for (const k of ['fullTool', 'incrementalTool', 'reloadTool'] as const)
     if (k in patch) {
       const v = String(patch[k] ?? '').trim()
       if (v && !TOOL_ID.test(v)) throw new Error(t('工具 id 不对：{id}', { id: v }))
