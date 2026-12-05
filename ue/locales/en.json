@@ -5917,5 +5917,16 @@
   "推摇杆走一段路：位移定方向，按住定走多久": "To push a joystick for a while: offset sets the direction, hold sets how long",
   "先长按": "Long-press first",
   "不填是按下就拖": "Empty means drag right after press",
-  "性能视图": "Profiler views"
+  "性能视图": "Profiler views",
+  "Lua 编译设置里「重载取脚本」挂的工具 {id} 在项目里找不到了（可能被删了或改了 id）：到 Lua 页「编译工具」里重新选": "The reload script tool {id} set in Lua build settings is no longer in the project (deleted or renamed): pick it again under Build tools on the Lua page",
+  "Lua 重载取脚本": "Fetch Lua reload scripts",
+  "重载取脚本工具 {s} 秒没结束，已经停掉": "The reload script tool did not finish within {s} seconds and was stopped",
+  "重载取脚本工具退出码 {code}": "Reload script tool exited with code {code}",
+  "工具输出里没有这些模块的「模块名=文件路径」：{list}": "The tool output has no \"module=path\" line for: {list}",
+  "重载取脚本工具 {tool} 失败：{msg}": "Reload script tool {tool} failed: {msg}",
+  "{n} 个模块加载回来的和原来一模一样，改动没进去：{list}": "{n} modules loaded back identical to before, the changes did not get in: {list}",
+  "重载取脚本": "Reload scripts",
+  "不选时 UELink 按 require 加载；要先编 luac 或另有产物的项目挂一个工具：模块经参数 modules、files、filelist 交过去，工具逐行输出「模块名=文件路径」": "When empty, UELink loads via require. Projects that compile luac or have other build output can pick a tool: modules are passed via modules, files and filelist, and the tool prints one \"module=path\" line per module",
+  "不用（UELink 按 require 加载）": "None (UELink loads via require)",
+  "让 Agent 分析项目做取脚本工具": "Have the Agent analyze the project and make a reload script tool"
 }

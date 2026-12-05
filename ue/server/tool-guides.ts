@@ -69,7 +69,10 @@ export const UE_GUIDES: Record<string, Guide> = {
     summary:
       '执行 Lua、检查语法、重载模块、看 Lua 报错、调 Lua 函数，在本机跑项目配好的 Lua 增量 / 全编译；快照点、性能采样、查 Lua 持有的已销毁对象',
     useWhen:
-      'UnLua 项目里改完 .lua 时按 check（或 compile 跑项目选好的编译工具）→ reload → errors 走一遍，按返回的 文件:行 修；功能对不对用 ue_gametest 跑覆盖它的回归脚本验证（look what=covers），不在这里调业务接口手搓；要调一个 Lua 函数用 action=call；ue_get / ue_set 做不到的复杂读写才用 exec；' +
+      'UnLua 项目里改完 .lua 时按 check（或 compile 跑项目选好的编译工具）→ reload → errors 走一遍，按返回的 文件:行 修；' +
+      'reload 回包每个模块的 changed 是和原来不一样的函数数：改了代码它却为 0，说明加载回来的还是旧代码（luac 项目没编、名字对错了文件），不要当成已生效；' +
+      'Lua 页「编译工具」里挂了「重载取脚本」工具时 reload 先跑它拿文件、已经按项目方式处理好，直接用，不要再分析项目；没挂而 changed 一直为 0 或 debug.getinfo 对不上时，停下告诉用户，建议点那里的「让 Agent 分析项目做取脚本工具」做一个挂上（每个项目分析一次，用户明确要求才重做）；' +
+      '功能对不对用 ue_gametest 跑覆盖它的回归脚本验证（look what=covers），不在这里调业务接口手搓；要调一个 Lua 函数用 action=call；ue_get / ue_set 做不到的复杂读写才用 exec；' +
       '要看某行执行时的局部变量用 snap（不暂停游戏），Lua 卡顿粗看热点用 profile（要看哪一帧慢、从哪个 UE 回调进来，用 ue_perf kind=trace lua=true），界面关了对象释放不掉用 leaks；用户批准过的常用代码用 exec 带 snippet，不用确认',
     avoidWhen:
       '只读字段用 ue_get（functions=true 看函数），改简单字段用 ue_set（能撤回）；exec 每次都要用户确认，能用 call 就别用 exec；验证改动有回归脚本时用 ue_gametest run，不用 exec / call 开界面、发协议、改数据来「试一下」',
