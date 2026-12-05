@@ -1,5 +1,6 @@
 import type { OpCtx } from './ops.ts'
 import { t } from './util.ts'
+import { reviewOf } from './uekit/gt-covers/state.ts'
 
 /**
  * Agent 自己在游戏里测试前的授权卡（用户 2026-11-25）：普通对话里 Agent 第一次跑 GameTest、执行或保存 GM、开 PIE 时
@@ -7,7 +8,9 @@ import { t } from './util.ts'
  * grants），面板直接按允许返回、不弹卡。替掉以前的 gt-offer 钩子：那个靠模型自己去问，「提问」开关关着时问题根本到不了用户。
  * 这张卡和「提问」开关无关。查询类（look、validate、report、list…）不拦：写草稿、查一查不打扰用户；
  * ue_call / ue_set 是排查的基本工具，按「权限与设置」管，也不拦（用户 2026-11-25 按建议定）。
- * 要拦的调用登记在 SELF_TEST_OPS（接口 + 注册表），新的测试类入口往里加一行，不在工具里各写一遍
+ * 要拦的调用登记在 SELF_TEST_OPS（接口 + 注册表），新的测试类入口往里加一行，不在工具里各写一遍。
+ * GameTest 测试脚本只在用户明确同意时跑（用户 2026-12-05）：这张卡就是「要不要跑测试流程」的那一问；
+ * 子对话在评审修完之前不会走到这里（gt-covers/hooks.ts 的 gt-covers-ask 先拦下），评审修完后卡片标题写明这一点
  */
 
 /** 规则键：面板加上 plugin:ue: 前缀记进对话的放行规则（plugin.json 工作流 grants 里写全名 plugin:ue:self-test） */
@@ -65,8 +68,11 @@ export async function selfTestGate(tool: string, a: Record<string, unknown>, ctx
   const op = opOf(tool, a)
   if (!op || !needsSelfTest(tool, a) || ctx.actor.kind !== 'agent') return ''
   if (!ctx.confirm) return '这一步要用户先同意 Agent 在游戏里测试，但这次调用不在对话里，没法弹出授权卡。'
+  const afterReview = tool === 'ue_gametest' && reviewOf(ctx.actor.taskId) === 'settled'
   const r = await ctx.confirm({
-    title: t('让 Agent 自己用 GameTest / GM 在游戏里测试'),
+    title: afterReview
+      ? t('代码评审已通过、意见已修完：要跑 GameTest 测试脚本吗？')
+      : t('让 Agent 自己用 GameTest / GM 在游戏里测试'),
     detail: `${op.what(a)}\n${t('会在编辑器或 PIE 里操作界面、执行 GM，改的是运行中的游戏状态，不改资源和代码。')}`,
     rule: SELF_TEST_RULE,
     ruleLabel: t('自己写和跑游戏内测试（GameTest / GM）'),

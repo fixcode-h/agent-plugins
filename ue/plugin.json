@@ -1,7 +1,7 @@
 {
   "id": "ue",
   "name": "UE",
-  "version": "0.89.1",
+  "version": "0.90.0",
   "icon": "gamepad",
   "description": "按项目连接正在运行的 Unreal Engine（5.4 及以上）：控制台、GM、按类和名字找 Actor 等运行时对象、读改运行时属性、DataTable 和资源（编辑器没开也能读）、日志和截图；资源的摘要、引用关系、新建复制改名删除，蓝图的变量、组件和图表读写与编译，资源的版本差异（每一版改了哪些属性、组件、节点）；对话里点 .uasset 直接弹窗看数据表、属性和蓝图；装了 UnLua 的项目还能搜 Lua 实例、看改 Lua 字段、执行 Lua；Agent 也能用这些操作排查、调数值和改蓝图；项目里装了 UEKit 的 AssetForge、GameTest 扩展时，还能在 UE 页管配置驱动的资产、跑和录制游戏测试。",
   "author": "fixcode-h",
@@ -415,8 +415,8 @@
     },
     {
       "id": "gt-covers-edit",
-      "name": "改到回归脚本覆盖的代码时提示跑脚本",
-      "description": "改的文件被某份 GameTest 回归脚本的 covers 覆盖（没写 covers 时按 tags 里的模块名猜）时，告诉 Agent 改完跑哪份脚本验证",
+      "name": "改到回归脚本覆盖的代码时说明有哪份脚本",
+      "description": "改的文件被某份 GameTest 回归脚本的 covers 覆盖（没写 covers 时按 tags 里的模块名猜）时，告诉 Agent 有哪份脚本；脚本不默认跑，收尾前经授权卡问用户（子对话等评审修完再问）",
       "event": "tool.after",
       "match": {
         "tool": "edit"
@@ -425,8 +425,18 @@
     },
     {
       "id": "gt-covers-lua",
-      "name": "有回归脚本时先跑脚本再手搓 Lua",
-      "description": "改了回归脚本覆盖的代码后，Agent 第一次用 ue_lua 调业务函数手动验证时拦一次，提示改跑脚本；再调一次就放行",
+      "name": "有回归脚本时不手搓 Lua 验证",
+      "description": "改了回归脚本覆盖的代码后，Agent 第一次用 ue_lua 调业务函数手动验证时拦一次，提示验证功能用脚本；再调一次就放行",
+      "event": "tool.before",
+      "match": {
+        "tool": "any"
+      },
+      "onError": "allow"
+    },
+    {
+      "id": "gt-covers-ask",
+      "name": "子对话评审修完后才问要不要跑 GameTest",
+      "description": "子对话评审没做完、意见没修完时不让跑 GameTest（用户明确要求可经放行卡跑）；评审修完、要 submit_merge 时有覆盖脚本就拦一次，让 Agent 调 run 弹卡问用户要不要跑",
       "event": "tool.before",
       "match": {
         "tool": "any"
@@ -452,8 +462,8 @@
     },
     {
       "id": "gt-covers-end",
-      "name": "改了覆盖代码没跑脚本不收尾",
-      "description": "改了回归脚本覆盖的代码、之后没跑通过覆盖脚本就要结束这一轮时拦一次，要求跑脚本或说明为什么没跑",
+      "name": "收尾前问用户要不要跑覆盖脚本",
+      "description": "改了回归脚本覆盖的代码、还没问过用户就要结束这一轮时拦一次，让 Agent 调一次 ue_gametest run 弹卡问用户要不要跑；子对话等评审修完才问",
       "event": "turn.beforeEnd",
       "onError": "allow"
     }

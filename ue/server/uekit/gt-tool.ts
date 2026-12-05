@@ -184,7 +184,7 @@ async function look(op: Op, a: Record<string, unknown>, ctx: Parameters<typeof g
 export const GT_TOOL = tool(
   'ue_gametest',
   'GameTest：在 PIE / 游戏进程里跑 UI 和玩法测试脚本（场景根下的 JSON，schemaVersion 5；对象引用 {class, in?, ident}、部件 {obj, part}，属性路径 @/子控件.属性、@.属性、@#Lua字段、@:状态；写法按技能 ue-gametest-authoring）。' +
-    'look what=…：status 连接；props 属性树和推荐标识；widgets WBP 控件树；screen 此刻屏上控件（含列表条目），带 node 出它的引用；vars 字段和函数；api 接口库；actions 动作字段；docs 查写法（先查它，别读插件源码）；covers 带 changed（改过的文件）找覆盖它们的回归脚本——验证改动先跑它，不用 ue_lua 手搓；scenarios 场景；library 公共库（写前先查）；gmRecent 刚执行的 GM；history 最近结果。' +
+    'look what=…：status 连接；props 属性树和推荐标识；widgets WBP 控件树；screen 此刻屏上控件（含列表条目），带 node 出它的引用；vars 字段和函数；api 接口库；actions 动作字段；docs 查写法（先查它，别读插件源码）；covers 带 changed（改过的文件）找覆盖它们的回归脚本——验证改动用它（不默认跑：run 前弹卡问用户，子对话等评审修完再问），不用 ue_lua 手搓；scenarios 场景；library 公共库（写前先查）；gmRecent 刚执行的 GM；history 最近结果。' +
     '写测试：look→写文件→validate（能机械改的错回 fix.edits，fix=true 直接改）；新场景先 edit op=scaffold 出三段骨架；改已有场景用 edit 按步骤 id 增删改（改完自动校验），不整份重写。' +
     'run：scenario（可带 params、from / to / through 步骤 id，停住后 resume；失败默认停住，改好文件后 resume 在现场重做这一步）、steps + name、批量 tag / scenarios，或 scenario + rows 按参数表多行跑，马上返回编号；job 等进度（最多 45 秒）；report 报告（截图、日志、坐标）；step 执行一步（只查状态用 ue_lua eval）；resolve 核对引用；inspect 看视口某点；stop 停。' +
     '预备段自动开游戏，不写 pie.start；aborted 就重跑。编辑器没开时 look、report 读磁盘。跑场景文件通过的 report / job 算完成依据。',

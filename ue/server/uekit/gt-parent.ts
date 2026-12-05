@@ -29,15 +29,27 @@ export const parentDenied = (tool: string, a: Record<string, unknown>) =>
  * 挂工具时按 kind 记下每个对话是不是父对话，钩子按它判断；没记过的（面板刚重启、还没挂过工具）退回看有没有父对话
  */
 const parentTasks = new Map<string, boolean>()
+/** 同一时机记下是不是子对话（kind=child；旧面板没有 kind 时看有没有父对话且不是工作流）：子对话的 GameTest 要等评审修完（gt-covers/ask.ts） */
+const childTasks = new Map<string, boolean>()
+
+export function isChildRun(run: Pick<PluginRun, 'kind' | 'parentTaskId' | 'mode'>): boolean {
+  if (run.kind) return run.kind === 'child'
+  return !!run.parentTaskId && run.mode !== 'workflow'
+}
 
 export function noteRunKind(run: Pick<PluginRun, 'taskId' | 'kind' | 'parentTaskId' | 'mode' | 'pluginTask'>) {
   if (!run.taskId) return
   parentTasks.set(run.taskId, isParentRun(run))
+  childTasks.set(run.taskId, isChildRun(run))
   // 只记最近的一批，长时间运行的面板不无限涨
   if (parentTasks.size > 500) parentTasks.delete(parentTasks.keys().next().value as string)
+  if (childTasks.size > 500) childTasks.delete(childTasks.keys().next().value as string)
 }
 
 export const isParentTask = (task: { id: string; parent: boolean }) => parentTasks.get(task.id) ?? task.parent
+
+/** 钩子里判断是不是子对话：记过的按 kind，没记过的看面板给不给评审进度（只有子对话有 review） */
+export const isChildTask = (task: { id: string }, review?: string) => childTasks.get(task.id) ?? !!review
 
 /** 拒绝时交回给 Agent 的说明：说清交给谁跑，别换工具绕过去 */
 export const PARENT_DENY_TEXT =

@@ -36,6 +36,8 @@ export interface HookInput {
     result?: { output: string; failed?: boolean }
   }
   plan?: { done: number; total: number; current: string }
+  /** 子对话的评审走到哪了（面板 shared/review/status.ts）：none 不用等评审、pending 评审没做完或意见没处理完、settled 评审修完了。只有子对话有，旧面板没有 */
+  review?: 'none' | 'pending' | 'settled'
   /** 只通知的对话事件：对话现在的状态，做完的那一步或收尾说明 */
   notice?: { status: string; step: string }
   /** schedule.finished：计划这一轮的结果 */

@@ -16,7 +16,8 @@ export interface Pending {
   /** 已经在改文件后提示过的脚本：同一份不重复提示 */
   told: Set<string>
   luaReminded?: boolean
-  endBlocked?: boolean
+  /** 已经让 Agent 调一次 ue_gametest run 去弹卡问用户要不要跑（收尾前只问一次；又改了覆盖文件再问） */
+  asked?: boolean
 }
 
 const pending = new Map<string, Pending>() // 模块状态：对话 id → 待跑，丢了只是少提醒
@@ -34,7 +35,7 @@ export function notePending(taskId: string, projectId: string, hits: CoverHit[])
   }
   // 又改了一轮：前面的「跑过了」作废，从这次改动起重新算
   p.at = Date.now()
-  p.endBlocked = false
+  p.asked = false
   const fresh: CoverHit[] = []
   for (const h of hits) {
     for (const f of h.files) p.files.add(f)
@@ -68,8 +69,25 @@ export function settled(taskId: string): boolean {
 
 export const pendingOf = (taskId: string) => pending.get(taskId)
 
+/**
+ * 子对话的评审走到哪了（面板钩子输入 HookInput.review，见面板 shared/review/status.ts）：每次钩子来都记下最新的，
+ * 工具里（self-test-gate.ts 的授权卡）按它换卡片标题。旧面板不给，记不到就是 undefined
+ */
+export type ReviewState = 'none' | 'pending' | 'settled'
+const reviews = new Map<string, ReviewState>() // 模块状态：对话 id → 评审进度，丢了只是卡片标题少一句
+
+export function noteReview(taskId: string, review: ReviewState | undefined) {
+  if (!review) return
+  reviews.delete(taskId)
+  reviews.set(taskId, review)
+  if (reviews.size > 500) reviews.delete(reviews.keys().next().value as string)
+}
+
+export const reviewOf = (taskId: string) => reviews.get(taskId)
+
 /** 单测用 */
 export function resetCoversState() {
   pending.clear()
   passes.clear()
+  reviews.clear()
 }
