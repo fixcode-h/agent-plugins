@@ -41,7 +41,11 @@ export function SkillCard() {
         {t('面板里的对话会自动带上这些技能，不用装。要在面板外直接用某个 CLI 时，再把技能安装到那个 Agent。')}
       </p>
       {skills.map((s) => (
-        <div key={s.name} className="gi:flex gi:items-start gi:gap-2 gi:border-t gi:border-line gi:pt-2" data-gi-skill={s.name}>
+        <div
+          key={s.name}
+          className="gi:flex gi:items-start gi:gap-2 gi:border-t gi:border-line gi:pt-2"
+          data-gi-skill={s.name}
+        >
           <div className="gi:flex gi:min-w-0 gi:flex-1 gi:flex-col gi:gap-0.5">
             <code className="gi:font-mono gi:text-footnote gi:text-fg">{s.name}</code>
             {s.description && (
