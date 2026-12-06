@@ -6,7 +6,8 @@
 import type { McpCallContext, McpResult, McpTool } from '../../../sdk/server.ts'
 import { TOOL_EDIT, TOOL_GENERATE, TOOL_STATUS, type ImageJob } from '../../shared/gpt-image/types.ts'
 import { BridgeError } from './host.ts'
-import type { GenerateArgs, Service } from './service.ts'
+import { jobView, type BoxJob, type JobBox } from './jobs.ts'
+import type { CallEnv, GenerateArgs, Service } from './service.ts'
 
 export interface ToolDeps {
   service: Service
@@ -14,7 +15,21 @@ export interface ToolDeps {
   status: (owner: string) => Promise<Record<string, unknown>>
   /** 这个对话默认存哪（插件参数 outDir，空时是对话目录下的 images/） */
   outDir: (taskId: string, cwd: string) => string
+  /** 任务箱：给了 wait_sec、或面板外的接入方调用时，任务登记在这里，等不到就交回任务号（jobs.ts） */
+  box?: JobBox
 }
+
+/** 一次绑定的调用方：面板对话（taskId）或面板外的接入方（ext:<key>） */
+export interface ToolRun {
+  taskId: string
+  cwd: string
+  /** 面板外的接入方：显示名；有它时默认最多等 EXTERNAL_WAIT_SEC 秒 */
+  client?: string
+}
+
+/** 面板外：外部 CLI 一次调用多半 60 秒超时（Codex 默认 tool_timeout_sec 60），留出余量 */
+export const EXTERNAL_WAIT_SEC = 45
+const MAX_WAIT_SEC = 50
 
 const str = (description: string) => ({ type: 'string', description })
 const bool = (description: string) => ({ type: 'boolean', description })
@@ -81,6 +96,9 @@ const RUN = {
   timeout_sec: num('等出图的超时秒数，默认 300（多张按张数放宽），范围 30–1800。'),
   ignore_quota: bool('刚报过额度受限时默认直接失败（熔断）；用户确认额度已恢复时才设 true。'),
   write_metadata: bool('在图片旁写同名 .json 生成记录（提示词、参数、对话），默认 true。'),
+  wait_sec: num(
+    `在工具里最多等几秒（1–${MAX_WAIT_SEC}）。到时还没出图就返回 { job, state: "running" }，任务接着跑，再用 gptimage_status action=wait job=<job> 取结果（也等最多 ${MAX_WAIT_SEC} 秒）。默认：Agent 面板的对话里一直等到出图；面板外（终端里的 Claude Code、Codex 等）${EXTERNAL_WAIT_SEC} 秒。`,
+  ),
 }
 
 const GENERATE_SCHEMA = {
@@ -171,15 +189,49 @@ function errorResult(e: unknown): McpResult {
   return { content: [{ type: 'text', text: JSON.stringify(obj) }], structuredContent: obj, isError: true }
 }
 
-/** 一轮对话的工具（cwd、taskId 都按这一轮绑定） */
-export function gptImageTools(d: ToolDeps, run: { taskId: string; cwd: string }): McpTool[] {
-  const env = (c: McpCallContext) => {
+const STATUS_SCHEMA = {
+  type: 'object',
+  properties: {
+    action: {
+      type: 'string',
+      enum: ['status', 'wait', 'jobs', 'cancel'],
+      description:
+        'status（默认）：扩展、页签、额度、你开过的 ChatGPT 对话；wait：等 job 出结果（最多 wait_sec 秒，出了直接带结果）；jobs：列你最近的任务；cancel：取消 job。',
+    },
+    job: str('wait / cancel 用：生图返回的任务号（j_ 开头）。'),
+    wait_sec: num(`wait 最多等几秒（1–${MAX_WAIT_SEC}，默认 ${EXTERNAL_WAIT_SEC}）。`),
+  },
+  additionalProperties: false,
+}
+
+const clampWait = (v: unknown, def: number) => {
+  const n = Number(v)
+  return Number.isFinite(n) && n > 0 ? Math.min(Math.max(n, 1), MAX_WAIT_SEC) : def
+}
+
+/** 任务箱里的任务 → 工具结果：做完了就是原来的结果，没做完给任务号和下一步 */
+function boxResult(j: BoxJob): McpResult {
+  if (j.state !== 'running' && j.result) return result({ ...j.result, job: j.id })
+  return result({
+    ok: true,
+    job: j.id,
+    state: 'running',
+    overall: j.overall ?? 0,
+    ...(j.message ? { message: j.message } : {}),
+    next: `还没出图，任务在接着跑：调 gptimage_status action=wait job=${j.id} 取结果`,
+  })
+}
+
+/** 一轮对话的工具（cwd、taskId 都按这一轮绑定）；面板外的接入方也用这一份（run.client） */
+export function gptImageTools(d: ToolDeps, run: ToolRun): McpTool[] {
+  const env = (c: Pick<McpCallContext, 'signal' | 'progress'>): CallEnv => {
     let last = ''
     return {
       owner: run.taskId,
       cwd: run.cwd,
       outDir: d.outDir(run.taskId, run.cwd),
       signal: c.signal,
+      clientName: run.client,
       // 进度一行一行显示在工具那一行的输出里：只在文字变了时报，心跳不刷屏
       onProgress: (text: string, job: ImageJob) => {
         const line = `${Math.round(job.overall)}% ${text}`
@@ -187,13 +239,51 @@ export function gptImageTools(d: ToolDeps, run: { taskId: string; cwd: string })
       },
     }
   }
+  /**
+   * 给了 wait_sec 或面板外的调用：登记进任务箱跑，最多等这么久；没给（面板对话）直接跑到出图。
+   * 交给任务箱后，这次调用结束（CLI 超时、这一轮结束）不取消任务，只有 Agent 调 cancel 才取消
+   */
+  const runTool = async (
+    tool: 'generate' | 'edit' | 'batch',
+    args: Record<string, unknown>,
+    c: McpCallContext,
+    direct: () => Promise<McpResult>,
+    work: (e: CallEnv) => Promise<Record<string, unknown>>,
+  ) => {
+    const def = run.client ? EXTERNAL_WAIT_SEC : 0
+    const waitSec = clampWait(args.wait_sec, def)
+    if (!waitSec || !d.box) return direct()
+    const e0 = env(c)
+    const job = d.box.start(
+      {
+        owner: run.taskId,
+        client: run.client ?? '',
+        tool,
+        summary: String(args.prompt ?? args.instruction ?? args.user_request ?? '').slice(0, 80),
+        args,
+        cwd: run.cwd,
+        outDir: e0.outDir,
+      },
+      (ctl) =>
+        work({
+          ...e0,
+          signal: ctl.signal,
+          onHostJob: ctl.hostJob,
+          onProgress: (text, j) => {
+            ctl.progress(j.overall, text)
+            e0.onProgress?.(text, j)
+          },
+        }),
+    )
+    return boxResult((await d.box.wait(run.taskId, job.id, waitSec * 1000, c.signal)) ?? job)
+  }
   return [
     {
       name: TOOL_GENERATE,
       description:
         '用用户浏览器里已登录的 ChatGPT 网页（GPT 生图）生成图片，存到本地并返回文件路径。参数是一张需求单：用途、画面、细节、风格、画幅分开写，' +
         '写得太笼统、把用户原话直接当画面会被退回（不耗额度）。只在本对话自己开的 ChatGPT 对话里发消息：默认沿用当前的，new_chat 另开。' +
-        '同一 ChatGPT 对话里的任务排队，不同对话并发。一张通常 30–120 秒，工具里等到出图再返回，不用轮询。返回后用读图片的方式打开 files 检查。' +
+        '同一 ChatGPT 对话里的任务排队，不同对话并发。一张通常 30–120 秒：在 Agent 面板里工具等到出图再返回；在面板外最多等 wait_sec（默认 45 秒），没出图返回任务号，再用 gptimage_status action=wait 取。返回后用读图片的方式打开 files 检查。' +
         '写法见技能 gpt-image。',
       inputSchema: GENERATE_SCHEMA,
       guide: {
@@ -209,10 +299,23 @@ export function gptImageTools(d: ToolDeps, run: { taskId: string; cwd: string })
       call: async (args, c) => {
         try {
           const a = args as GenerateArgs & { items?: unknown[]; return_image?: boolean }
-          if (Array.isArray(a.items) && a.items.length)
-            return result({ ...(await d.service.batch(a as never, env(c))) })
-          const { images, ...r } = await d.service.generate(a, env(c))
-          return result({ ...r }, a.return_image ? images : [])
+          const batch = Array.isArray(a.items) && a.items.length > 0
+          const work = async (e: CallEnv): Promise<Record<string, unknown>> => {
+            if (batch) return { ...(await d.service.batch(a as never, e)) }
+            const { images: _i, ...r } = await d.service.generate(a, e)
+            return { ...r }
+          }
+          return await runTool(
+            batch ? 'batch' : 'generate',
+            args,
+            c,
+            async () => {
+              if (batch) return result(await work(env(c)))
+              const { images, ...r } = await d.service.generate(a, env(c))
+              return result({ ...r }, a.return_image ? images : [])
+            },
+            work,
+          )
         } catch (e) {
           return errorResult(e)
         }
@@ -235,7 +338,8 @@ export function gptImageTools(d: ToolDeps, run: { taskId: string; cwd: string })
       timeoutSec: 3600,
       call: async (args, c) => {
         try {
-          return result({ ...(await d.service.edit(args as never, env(c))) })
+          const work = async (e: CallEnv) => ({ ...(await d.service.edit(args as never, e)) })
+          return await runTool('edit', args, c, async () => result(await work(env(c))), work)
         } catch (e) {
           return errorResult(e)
         }
@@ -244,19 +348,35 @@ export function gptImageTools(d: ToolDeps, run: { taskId: string; cwd: string })
     {
       name: TOOL_STATUS,
       description:
-        '查 GPT 生图能不能用：浏览器扩展连没连上、版本对不对、有哪些 ChatGPT 页签（登录没有、忙不忙）、额度熔断、正在排队的任务，以及本对话开过的 ChatGPT 对话。',
-      inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+        '查 GPT 生图能不能用：浏览器扩展连没连上、版本对不对、有哪些 ChatGPT 页签（登录没有、忙不忙）、额度熔断、正在排队的任务，以及本对话开过的 ChatGPT 对话。' +
+        '生图返回了任务号（state: running）时用 action=wait 取结果。',
+      inputSchema: STATUS_SCHEMA,
       guide: {
         title: 'GPT 生图状态',
         summary: '查扩展连接、ChatGPT 页签、额度和本对话开过的 ChatGPT 对话',
-        useWhen: '生图报错（扩展没连上、超时、额度受限）后弄清原因再告诉用户，或要指定在哪个 ChatGPT 对话里继续生成时',
+        useWhen:
+          '生图返回 state: running 和任务号时用 action=wait job=<任务号> 取结果；生图报错（扩展没连上、超时、额度受限）后弄清原因再告诉用户，或要指定在哪个 ChatGPT 对话里继续生成时',
         avoidWhen: '正常生图不用先查，直接调 gptimage_generate',
         group: '生图',
       },
       timeoutSec: 60,
-      call: async () => {
+      call: async (args, c) => {
         try {
-          return result(await d.status(run.taskId))
+          const action = String(args.action ?? 'status')
+          if (action === 'status') return result(await d.status(run.taskId))
+          if (!d.box) throw new BridgeError('这里没有任务箱：生图在工具里一直等到出图，不用 wait', 'bad-arg')
+          if (action === 'jobs') return result({ ok: true, jobs: d.box.mine(run.taskId).slice(0, 20).map(jobView) })
+          const id = String(args.job ?? '').trim()
+          if (!id) throw new BridgeError(`action=${action} 要传 job（生图返回的任务号）`, 'bad-arg')
+          if (!d.box.get(run.taskId, id))
+            throw new BridgeError(
+              `没有你的任务 ${id}（任务只保留 24 小时，也只能查自己的）：用 action=jobs 看你最近的任务`,
+              'bad-arg',
+            )
+          if (action === 'cancel')
+            return result({ ok: d.box.cancel(run.taskId, id), job: id, note: '已请求取消；已经做完的任务不受影响' })
+          const j = await d.box.wait(run.taskId, id, clampWait(args.wait_sec, EXTERNAL_WAIT_SEC) * 1000, c.signal)
+          return boxResult(j!)
         } catch (e) {
           return errorResult(e)
         }

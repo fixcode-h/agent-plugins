@@ -9,6 +9,7 @@ import { IconButton } from '@/components/ui/icon-button'
 import { StatusPill, type StatusTone } from '@/components/ui/status-pill'
 import { h } from '../../../host.ts'
 import { JobRow } from './JobRow.tsx'
+import { AgentsCard } from './AgentsCard.tsx'
 import { SkillCard } from './SkillCard.tsx'
 import { useGptImageStatus } from './use-status.ts'
 
@@ -152,6 +153,7 @@ export function GptImageStatusPanel() {
         </p>
       )}
       <Jobs jobs={jobs} max={s.maxParallel} />
+      <AgentsCard />
       <SkillCard />
     </div>
   )

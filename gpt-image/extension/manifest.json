@@ -1,10 +1,10 @@
 {
   "manifest_version": 3,
   "name": "Agent 面板 · GPT 生图",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Agent 面板 GPT 生图插件的浏览器端：在已登录的 ChatGPT 页签里替 Agent 生图、改图，把原图取回面板。",
   "minimum_chrome_version": "116",
-  "permissions": ["tabs", "scripting", "storage", "alarms"],
+  "permissions": ["tabs", "tabGroups", "scripting", "storage", "alarms"],
   "host_permissions": [
     "https://chatgpt.com/*",
     "https://chat.openai.com/*",

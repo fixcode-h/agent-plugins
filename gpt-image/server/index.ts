@@ -4,12 +4,11 @@ import { installedBrowsers } from './bridge.ts'
 import { openBrowser } from './open.ts'
 import { TASK_FILES_DIR } from './store.ts'
 import { JOBS_EVENT, STATUS_EVENT, type GptImageStatus } from '../shared/gpt-image/types.ts'
-import { ConvBook, convUrl } from './gpt-image/convs.ts'
 import { bundledExtVersion, pairingToken, placeExtension } from './gpt-image/extension-files.ts'
-import { BridgeHost } from './gpt-image/host.ts'
+import { placeHostFiles, writeHostConfig } from './gpt-image/host-files.ts'
 import { registerProvider } from './gpt-image/provider.ts'
 import { gptImageApi } from './gpt-image/routes.ts'
-import { createService } from './gpt-image/service.ts'
+import { createRuntime, numOf, probeHost, requestHandover } from './gpt-image/runtime.ts'
 import { gptImageTools } from './gpt-image/tools.ts'
 
 /**
@@ -17,62 +16,70 @@ import { gptImageTools } from './gpt-image/tools.ts'
  * 原版是一个单独的 stdio MCP 进程 + 浏览器拉起的本机服务；搬进面板后本机服务跑在面板进程里（gpt-image/host.ts），
  * 浏览器扩展连它，工具由面板挂进对话（用户 2026-12-02「装了插件后，MCP 走面板暴露给 Agent」），
  * 同时登记成面板的网页生图提供方，UI 设计插件出图也走这里。
+ * 2026-12-06 起面板外的 Agent 也能接入（同一端口的 /mcp，按接入凭据认人，见 gpt-image/runtime.ts）；
+ * 面板没开时由独立主机（standalone/main.ts）顶上，面板后开时请它交接端口。
  */
 const activate: ActivateServer = (ctx) => {
   const cfg = () => ctx.config()
-  const num = (k: string, def: number) => {
-    const v = Number(cfg()[k])
-    return Number.isFinite(v) ? v : def
-  }
-  const port = num('port', 17871)
+  const port = numOf(cfg(), 'port', 17871)
   const token = pairingToken(ctx.dataDir)
   const extensionDir = placeExtension(ctx.dir, ctx.dataDir, { token, port })
   const bundled = bundledExtVersion(ctx.dir)
-  let lastOpen = 0
+  // 面板没开时给外部 Agent 用的独立主机：脚本和配置放到数据目录，接入方的 MCP 配置指向它（standalone/main.ts）
+  const hostConf = () => ({ port, token, dataDir: ctx.dataDir, bundledVersion: bundled, settings: { ...cfg() } })
+  const hostScript = placeHostFiles(ctx.dir, ctx.dataDir, hostConf())
+  let stopped = false
 
-  // 同时生成的对话数上限：本机服务排队和提供方的对话池共用
-  const maxParallel = () => Math.min(Math.max(Math.round(num('maxParallel', 5)), 1), 8)
-  const host = new BridgeHost({
+  const rt = createRuntime({
+    role: 'panel',
+    dataDir: ctx.dataDir,
     port,
     token,
-    maxParallel,
-    workerIdleMin: () => Math.max(0, num('workerIdleMin', 30)),
+    config: cfg,
     bundledVersion: () => bundled,
-    // 扩展没连上：浏览器多半没开，按设置打开 ChatGPT（两分钟内最多一次，免得一排任务开一排窗口）
-    onNeedBrowser: () => {
-      if (cfg().autoOpen === false || Date.now() - lastOpen < 120_000) return
-      lastOpen = Date.now()
-      openBrowser('https://chatgpt.com/')
-    },
+    panelOutDir: (taskId) => path.join(TASK_FILES_DIR, taskId, 'images'),
+    openBrowser,
+    log: (msg, data) => ctx.log.info(msg, data),
     onChange: (what) => {
       if (what === 'jobs') ctx.pages.push(JOBS_EVENT, host.jobs)
       else ctx.pages.push(STATUS_EVENT, status())
     },
-    log: (msg, data) => ctx.log.info(msg, data),
   })
-  void host.listen()
-  const convs = new ConvBook(ctx.dataDir)
-  const service = createService({
-    host,
-    convs,
-    bundledVersion: () => bundled,
-    transparentMode: () => (cfg().transparentMode === 'green' ? 'green' : 'native'),
-    config: cfg,
-  })
-  const unregister = registerProvider({ host, t: ctx.t, maxParallel, config: cfg })
+  const { host, maxParallel } = rt
 
-  /** 默认存哪：插件参数「保存目录」（相对路径按对话的工作目录算），空时是对话目录下的 images/ */
-  const outDirFor = (taskId: string, cwd: string) => {
-    const o = String(cfg().outDir ?? '').trim()
-    if (o) return path.isAbsolute(o) ? o : path.resolve(cwd || process.cwd(), o)
-    return path.join(TASK_FILES_DIR, taskId, 'images')
+  /**
+   * 占端口：面板没开时外部 Agent 拉起过独立主机、它还占着端口，就请它交接——它不再接新任务，手上的做完就退出，
+   * 这边每两秒试一次；等的这段时间面板对话的生图先排着（host.portWait），不报「本机服务没起来」
+   */
+  async function start() {
+    if (await rt.listen()) return
+    const who = await probeHost(port)
+    if (who?.role !== 'standalone') return
+    let release!: () => void
+    host.portWait = new Promise<void>((r) => (release = r))
+    let asked = 0
+    while (!stopped && !host.listening) {
+      if (Date.now() - asked > 30_000) {
+        asked = Date.now()
+        await requestHandover(port, token)
+        host.listenError = ctx.t('面板外的独立生图主机占着端口，正在等它做完手上的任务后交给面板')
+        ctx.pages.push(STATUS_EVENT, status())
+      }
+      await new Promise((r) => setTimeout(r, 2000))
+      if (!stopped && !(await probeHost(port))) await rt.listen()
+    }
+    host.portWait = undefined
+    release()
+    ctx.pages.push(STATUS_EVENT, status())
   }
+  void start()
+  const unregister = registerProvider({ host, t: ctx.t, maxParallel, config: cfg })
 
   function status(): GptImageStatus {
     return {
       listening: host.listening,
       port,
-      ...(host.listenError ? { error: host.listenError } : {}),
+      ...(host.listenError && !host.listening ? { error: host.listenError } : {}),
       connected: !!host.extension,
       extVersion: host.extension ? host.extInfo.version : undefined,
       bundledVersion: bundled,
@@ -87,70 +94,11 @@ const activate: ActivateServer = (ctx) => {
     }
   }
 
-  /** 给 Agent 的状态：在插件状态之外问扩展要页签（登录没有、忙不忙），加上这个对话开过的 ChatGPT 对话 */
-  async function agentStatus(owner: string) {
-    const s = status()
-    const mine = convs.list(owner)
-    const out: Record<string, unknown> = {
-      ok: s.listening && s.connected,
-      connected: s.connected,
-      ...(s.error ? { error: s.error } : {}),
-      extVersion: s.extVersion,
-      bundledVersion: s.bundledVersion,
-      maxParallel: s.maxParallel,
-      running: s.running,
-      queued: s.jobs.filter((j) => j.state === 'queued').length,
-      ...(s.quota
-        ? { quota: { minutesLeft: Math.ceil((s.quota.until - Date.now()) / 60_000), text: s.quota.text.slice(0, 200) } }
-        : {}),
-      outDir: outDirFor(owner, ''),
-      conversations: mine.list.map((c) => ({
-        id: c.id,
-        url: convUrl(c.id),
-        label: c.label,
-        jobs: c.jobs,
-        ...(c.id === mine.current ? { current: true } : {}),
-      })),
-    }
-    const notes: string[] = []
-    if (!s.listening)
-      notes.push('插件的本机服务没起来：请用户在 设置 → 插件 → GPT 生图 里看原因（多半是端口被占，换一个端口）')
-    else if (!s.connected)
-      notes.push(
-        '浏览器扩展没连上：请用户在 设置 → 插件 → GPT 生图 点「安装到浏览器」装好扩展，并保持 Chrome / Edge 开着',
-      )
-    else {
-      try {
-        const st = (await host.call('status', {}, 20_000)) as { tabs?: any[] }
-        out.tabs = (st.tabs ?? []).map((t) => ({
-          id: t.id,
-          conversation: /\/c\/([\w-]+)/.exec(String(t.url))?.[1],
-          ...(t.active ? { visible: true } : {}),
-          ...(t.worker ? { worker: true } : {}),
-          state: t.probe?.ok
-            ? !t.probe.composer
-              ? '没有输入框（可能没登录）'
-              : t.job
-                ? '任务进行中'
-                : t.probe.generating
-                  ? '正在回复'
-                  : '空闲'
-            : `探测失败：${t.probe?.error || (t.discarded ? '页签被浏览器休眠' : '未知')}`,
-        }))
-        if (!(st.tabs ?? []).length) notes.push('没有 ChatGPT 页签：生图时扩展会在后台自动开一个')
-      } catch (e) {
-        notes.push(`问扩展要页签失败：${(e as Error).message}`)
-      }
-      if (s.extVersion && s.bundledVersion && s.extVersion !== s.bundledVersion)
-        notes.push(`扩展 v${s.extVersion} 不是插件带的 v${s.bundledVersion}：手上的任务跑完后会自己重新加载`)
-    }
-    if (notes.length) out.notes = notes
-    return out
-  }
-
   const app = gptImageApi({
     host,
     status,
+    rt,
+    hostScript: () => hostScript,
     extensionDir: () => extensionDir,
     skillsRoot: () => path.join(ctx.dir, 'skills'),
     outDir: () => String(cfg().outDir ?? ''),
@@ -159,7 +107,7 @@ const activate: ActivateServer = (ctx) => {
   const summary = '用浏览器里已登录的 ChatGPT 网页生图、改图，图片存到本地'
   const hint =
     '要画图、出素材时用 gptimage_generate（先按技能 gpt-image 把需求拆成需求单），改已有的图用 gptimage_edit；图片默认存在对话目录的 images/ 下，返回后打开看图检查。'
-  const catalogTools = () => gptImageTools({ service, status: agentStatus, outDir: outDirFor }, { taskId: '', cwd: '' })
+  const catalogTools = () => gptImageTools(rt.deps, { taskId: '', cwd: '' })
 
   return {
     fetch: (req) => app.fetch(req),
@@ -172,11 +120,7 @@ const activate: ActivateServer = (ctx) => {
               {
                 name: 'gpt-image',
                 summary,
-                tools: () =>
-                  gptImageTools(
-                    { service, status: agentStatus, outDir: outDirFor },
-                    { taskId: run.taskId, cwd: run.cwd ?? '' },
-                  ),
+                tools: () => gptImageTools(rt.deps, { taskId: run.taskId, cwd: run.cwd ?? '' }),
               },
             ],
             hint,
@@ -197,11 +141,13 @@ const activate: ActivateServer = (ctx) => {
     // 端口改了要重开本机服务（扩展目录里的 pairing.json 也跟着重写）；其他参数（并发、空闲关闭）马上发给扩展
     onConfig: (next, prev) => {
       if (Number(next.port) !== Number(prev.port)) return true
+      writeHostConfig(ctx.dataDir, hostConf())
       host.sendConfig()
     },
     stop: () => {
+      stopped = true
       unregister()
-      host.close()
+      rt.close()
     },
   }
 }

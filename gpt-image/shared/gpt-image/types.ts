@@ -19,8 +19,10 @@ export type JobPhase = 'queued' | 'prepare' | 'send' | 'generate' | 'fetch' | 'd
 /** 一个生图任务（排队中或正在跑），对话里的卡片按 taskId 找自己的 */
 export interface ImageJob {
   id: string
-  /** 哪个面板对话发起的 */
+  /** 哪个面板对话发起的（面板外的接入方是 ext:<key>） */
   taskId: string
+  /** 面板外的接入方：显示名 */
+  client?: string
   /** 改图、生图的一句摘要 */
   summary: string
   edit: boolean
