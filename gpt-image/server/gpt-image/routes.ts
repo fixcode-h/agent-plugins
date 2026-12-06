@@ -7,21 +7,18 @@
  * - POST reload：让连着的扩展重新加载自己（扩展代码升级后）；
  * - GET skills：包里带的技能（名字、说明）；装到 Agent 由面板的共用弹窗做（面板 ADR 0100）；
  * - GET image?path=：卡片缩略图，只给这个插件存下的图片（旁边有生成记录）或对话目录里的图片；
- * - GET clients / POST clients / POST clients/:key/revoke：面板外的接入方（「接入其他 Agent」，见 clients.ts）——
- *   发凭据、把接入条目写进选中 CLI 的全局 MCP 配置（面板的共用能力 server/mcp-library/cli-entry），撤销时一起删掉。
+ * - 面板外的接入方（「接入其他 Agent」）改由面板统一管（external.ts 登记，面板 ADR 0098）；旧的 clients 接口只回「改去哪」。
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
 import { openExtensionsPage } from '../bridge.ts'
 import { revealItem } from '../open.ts'
-import { cliMcpTargets, installCliMcp, removeCliMcp } from '../mcp-library/cli-entry.ts'
 import { PLUGIN_ENTRY_ENV } from '../../shared/mcp-library/plugin-entry.ts'
 import { TASK_FILES_DIR } from '../store.ts'
 import type { GptImageStatus } from '../../shared/gpt-image/types.ts'
 import type { BridgeHost } from './host.ts'
 import type { Runtime } from './runtime.ts'
-import { ownerOf } from './clients.ts'
 
 const IMAGE_MIME: Record<string, string> = {
   '.png': 'image/png',
@@ -134,49 +131,12 @@ export function gptImageApi(d: RoutesDeps) {
   app.post('/skill/install', (c) =>
     c.json({ error: d.t('插件页改成用「安装到 Agent…」选一个 Agent 装，刷新插件页再试') }, 410),
   )
-  app.get('/clients', async (c) => {
-    const sessions = d.rt.endpoint.sessions()
-    const targets = await cliMcpTargets(ENTRY_NAME)
-    return c.json({
-      hostScript: d.hostScript(),
-      clients: d.rt.clients.all().map((x) => ({
-        ...x,
-        online: sessions.some((s) => s.client.id === x.key),
-        running: d.rt.box.mine(`ext:${x.key}`).filter((j) => j.state === 'running').length,
-        entry: clientEntry(d.hostScript(), x.key),
-      })),
-      // 每个能写全局 MCP 配置的 CLI：装了哪个接入方的凭据
-      clis: targets.map((t) => ({ id: t.id, name: t.name, file: t.file, key: t.server?.env?.[KEY_ENV] })),
-    })
-  })
-  app.post('/clients', async (c) => {
-    const { name, clis } = (await c.req.json().catch(() => ({}))) as { name?: string; clis?: string[] }
-    if (!d.hostScript()) return c.json({ error: d.t('插件包里没有独立主机脚本，重新安装插件试试') }, 500)
-    const want = Array.isArray(clis) ? clis.map(String) : []
-    const rec = d.rt.clients.issue(String(name ?? ''), want)
-    try {
-      // 一个 CLI 只装一份：原来装着别的接入方的，从那个接入方的记录里去掉这个 CLI
-      for (const other of d.rt.clients.all())
-        if (other.key !== rec.key && other.clis.some((x) => want.includes(x)))
-          d.rt.clients.update(other.key, { clis: other.clis.filter((x) => !want.includes(x)) })
-      const done = await installCliMcp(want, clientEntry(d.hostScript(), rec.key))
-      return c.json({ client: d.rt.clients.update(rec.key, { clis: done }) })
-    } catch (e) {
-      return c.json({ error: (e as Error).message, client: rec }, 400)
-    }
-  })
-  // 插件页的接口只有 GET / POST（sdk/web.ts），撤销也走 POST
-  app.post('/clients/:key/revoke', async (c) => {
-    const key = c.req.param('key')
-    const rec = d.rt.clients.revoke(key)
-    if (!rec) return c.json({ error: d.t('没有这个接入方') }, 404)
-    d.rt.endpoint.drop(key)
-    // 凭据没了结果也送不回去：它正在跑的任务一起取消，名额马上放出来
-    for (const j of d.rt.box.mine(ownerOf(key))) if (j.state === 'running') d.rt.box.cancel(j.owner, j.id)
-    // 只删带着这个凭据的条目：用户后来手动改成别的的不动
-    await removeCliMcp(rec.clis, ENTRY_NAME, (sv) => sv.env?.[KEY_ENV] === key).catch(() => {})
-    return c.json({ ok: true })
-  })
+  // 接入其他 Agent 改到面板统一管（设置 →「MCP」→ GPT 生图，面板 ADR 0098）；旧页面还在调时说清楚改去哪
+  const moved = (c: Context) =>
+    c.json({ error: d.t('「接入其他 Agent」改到 设置 → MCP → GPT 生图 里了，刷新插件页再试') }, 410)
+  app.get('/clients', moved)
+  app.post('/clients', moved)
+  app.post('/clients/:key/revoke', moved)
   app.get('/image', (c) => {
     const p = c.req.query('path') ?? ''
     if (!p || !path.isAbsolute(p) || !servableImage(p, [d.outDir()])) return c.json({ error: 'not found' }, 404)

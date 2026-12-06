@@ -9,7 +9,7 @@ import { IconButton } from '@/components/ui/icon-button'
 import { StatusPill, type StatusTone } from '@/components/ui/status-pill'
 import { h } from '../../../host.ts'
 import { JobRow } from './JobRow.tsx'
-import { AgentsCard } from './AgentsCard.tsx'
+import { ExternalMcpSection } from '@/components/settings/mcp/external/ExternalMcpSection'
 import { SkillCard } from './SkillCard.tsx'
 import { useGptImageStatus } from './use-status.ts'
 
@@ -153,7 +153,8 @@ export function GptImageStatusPanel() {
         </p>
       )}
       <Jobs jobs={jobs} max={s.maxParallel} />
-      <AgentsCard />
+      {/* 接入其他 Agent：面板的共用一节，设置 →「MCP」→ GPT 生图 里也是它（面板 ADR 0098） */}
+      <ExternalMcpSection source="plugin:gpt-image" />
       <SkillCard />
     </div>
   )

@@ -8,6 +8,7 @@ import { bundledExtVersion, pairingToken, placeExtension } from './gpt-image/ext
 import { placeHostFiles, writeHostConfig } from './gpt-image/host-files.ts'
 import { registerProvider } from './gpt-image/provider.ts'
 import { gptImageApi } from './gpt-image/routes.ts'
+import { registerGptImageExternal } from './gpt-image/external.ts'
 import { createRuntime, numOf, probeHost, requestHandover } from './gpt-image/runtime.ts'
 import { gptImageTools } from './gpt-image/tools.ts'
 
@@ -46,6 +47,7 @@ const activate: ActivateServer = (ctx) => {
     },
   })
   const { host, maxParallel } = rt
+  const unregisterExternal = registerGptImageExternal(rt, () => hostScript)
 
   /**
    * 占端口：面板没开时外部 Agent 拉起过独立主机、它还占着端口，就请它交接——它不再接新任务，手上的做完就退出，
@@ -145,6 +147,7 @@ const activate: ActivateServer = (ctx) => {
       host.sendConfig()
     },
     stop: () => {
+      unregisterExternal()
       stopped = true
       unregister()
       rt.close()
