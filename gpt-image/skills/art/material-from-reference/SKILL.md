@@ -1,6 +1,10 @@
 ---
 name: material-from-reference
 description: 照参考图做材质：从一张参考图（材质球、渲染图、截图、照片）还原出可平铺的贴图组，并在 Blender 或 UE 里搭成材质，把效果对到和参考图一样。两个软件都适用，用哪个由用户指定，没说就用 Blender。用户给了参考图说「照这个做材质」「还原这个材质」「做一套风格化材质」「材质对不上 / 颜色怪 / 没有层次 / 看得出重复」时使用；也用于决定某个效果该用贴图、材质节点、几何还是灯光来做，以及出基础色 / 高度 / 法线 / ORM / 遮罩贴图。
+compatibility: 出图和预览靠插件经面板提供的工具，离开面板基本用不了
+metadata:
+  agent-panel: panel-only
+  agent-panel-tools: blender_material,gptimage_generate,ue_build_materials,ue_preview
 ---
 
 # 照参考图做材质

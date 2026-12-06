@@ -2,6 +2,10 @@
 name: ue-runtime-debug
 description: 用面板 UE 插件的 ue_* 工具连接正在运行的 Unreal Engine（编辑器、PIE、游戏、专用服务器）排查 Bug 和调数值：定位 Actor 和运行时对象、读改属性、跑 GM 和控制台命令、读 DataTable 和资源、看日志和截图。需要看 UE 运行时的真实状态、而不是只读代码猜时使用。
 user-invocable: true
+compatibility: 核心步骤用 UE 插件经面板提供的 ue_* 工具，离开面板基本用不了
+metadata:
+  agent-panel: panel-only
+  agent-panel-tools: ue_asset,ue_call,ue_console,ue_editor,ue_find,ue_gametest,ue_get,ue_gm,ue_log,ue_lua,ue_save,ue_screenshot,ue_set,ue_status,ue_undo,ue_vs_breakpoints,ue_vs_debug,ue_vs_inspect
 ---
 
 # UE 运行时调试

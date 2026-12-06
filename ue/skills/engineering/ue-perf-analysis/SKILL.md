@@ -2,6 +2,10 @@
 name: ue-perf-analysis
 description: 用面板 UE 插件的 ue_perf 和 ue_capture 工具排查 Unreal Engine 的性能和内存问题：录 trace（一步 record）后先 diagnose 拿到排好序的问题和可并行深挖的方向，再按线程、卡顿、Lua、内存、加载下钻（UnLua 项目可以把 Lua 函数一起录进去）；也能抓 CSV Profiler 帧数据和 memreport 内存报告，对比两份抓取查回归和内存泄漏。用户说卡、掉帧、帧率低、内存高、内存泄漏，或者给了一份 .csv / .memreport 要分析时使用。
 user-invocable: true
+compatibility: 核心步骤用 UE 插件经面板提供的 ue_* 工具，离开面板基本用不了
+metadata:
+  agent-panel: panel-only
+  agent-panel-tools: ue_capture,ue_console,ue_find,ue_get,ue_lua,ue_perf,ue_status
 ---
 
 # UE 性能和内存分析

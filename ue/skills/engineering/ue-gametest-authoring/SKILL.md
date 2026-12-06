@@ -2,6 +2,10 @@
 name: ue-gametest-authoring
 description: 给 UE 功能写、校验、跑和维护 GameTest 回放测试（v5 脚本：对象引用 + 部件、对象判断、块、表达式、守护、执行 GM、对象调用、节点内 Lua 和函数库）。新写脚本、改已有脚本、复现用户说的操作、把录制整理成带循环和分支的流程、补回归测试时使用；不用等用户录制，从项目代码直接写。只是验证改动、已经有覆盖这块的回归脚本时先用 ue-gametest-verify 跑现成的。
 user-invocable: true
+compatibility: 核心步骤用 UE 插件经面板提供的 ue_* 工具，离开面板基本用不了
+metadata:
+  agent-panel: panel-only
+  agent-panel-tools: ue_call,ue_console,ue_gametest,ue_gm,ue_lua
 ---
 
 # 写 GameTest 测试

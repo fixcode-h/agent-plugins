@@ -2,6 +2,10 @@
 name: ue-asset-authoring
 description: 用面板 UE 插件的 ue_asset、ue_blueprint 读写 Unreal Engine 的资源和蓝图：看资源内容和引用关系，新建、复制、改名、删除资源，读蓝图的变量、组件和图表，按操作列表改蓝图并编译。要读懂或修改 UE 蓝图、DataTable、DataAsset 这类资源（而不是只读 C++ 代码）时使用。
 user-invocable: true
+compatibility: 核心步骤用 UE 插件经面板提供的 ue_* 工具，离开面板基本用不了
+metadata:
+  agent-panel: panel-only
+  agent-panel-tools: ue_asset,ue_blueprint,ue_call,ue_compile,ue_editor,ue_find,ue_get,ue_python,ue_save,ue_set,ue_undo
 ---
 
 # UE 资源与蓝图读写

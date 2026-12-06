@@ -1,6 +1,10 @@
 ---
 name: gpt-image
 description: 用用户浏览器里已登录的 ChatGPT 网页（GPT 生图）生成图片、在原图上修改、去背景，并拿回本地使用（配合 Agent 面板 GPT 生图插件的 gptimage_generate、gptimage_edit、gptimage_status 工具）。需要图片素材时使用：概念图、角色 / 道具设定图、图标、UI 元素、贴图 / 材质参考、宣传图、透明背景贴花，或用户说「用 GPT / ChatGPT 生图」「画一张」「出一张图」「生成图片素材」「把这张图改一下」「去掉背景」。也用于一次出多张、批量出一组图，以及生图出错（扩展没连上、超时、额度受限）时排查。
+compatibility: 出图靠 GPT 生图插件的 gptimage_* 工具：在面板里，或按插件页「接入其他 Agent」接上后才能用
+metadata:
+  agent-panel: panel-only
+  agent-panel-tools: gptimage_edit,gptimage_generate,gptimage_status
 ---
 
 # 用 ChatGPT 网页生图
