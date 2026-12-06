@@ -19,6 +19,8 @@ let retryDelay = 2000
 let retryTimer = null
 let lastError = ''
 let serverVersion = null
+// 连着的是面板里的插件（panel）还是面板没开时的独立主机（standalone）
+let serverRole = null
 // 正在运行的生图任务：id -> 最近一条进度（弹窗显示用）
 const jobs = new Map()
 // 服务端要求取消的任务
@@ -234,7 +236,7 @@ function makeProgress(id, op, t0, startPhase = 'prepare') {
       d.stage = lastStage
       d.percentStale = data.percent == null && lastPct != null
     }
-    if (jobs.has(id)) jobs.set(id, { id, op, message, ...d, at: Date.now() })
+    if (jobs.has(id)) jobs.set(id, { id, op, message, ...d, at: Date.now(), client: jobs.get(id).client })
     send({ type: 'progress', id, message, data: d })
   }
 }
@@ -242,6 +244,7 @@ function makeProgress(id, op, t0, startPhase = 'prepare') {
 async function onServerMessage(msg) {
   if (msg.type === 'welcome') {
     serverVersion = msg.version || null
+    serverRole = msg.role || 'panel'
     maybeSelfReload(serverVersion)
     return
   }
@@ -307,7 +310,16 @@ async function onServerMessage(msg) {
         }
       }
     } else if (op === 'generate') {
-      jobs.set(id, { id, op, message: '开始', phase: 'prepare', at: Date.now() })
+      // client：哪个 Agent 发起的（面板外的接入方才有），弹窗和工作页签组的标题按它显示
+      jobs.set(id, {
+        id,
+        op,
+        message: '开始',
+        phase: 'prepare',
+        at: Date.now(),
+        client: (payload && payload.client) || '',
+      })
+      updateWorkerGroup()
       updateBadge()
       try {
         data =
@@ -318,6 +330,7 @@ async function onServerMessage(msg) {
         jobs.delete(id)
         cancelled.delete(id)
         updateBadge()
+        updateWorkerGroup()
       }
     } else throw new Error('未知操作 ' + op)
     sendResult({ type: 'result', id, ok: true, data })
@@ -544,6 +557,33 @@ function convKey(url) {
 }
 const convIdOfUrl = (url) => (convKey(url) || '').replace(/^\/c\//, '') || null
 
+// 这个页签上的任务是哪些 Agent 发起的（面板外的接入方；面板自己的任务没有名字）
+function clientsOnTab(tabId) {
+  const names = new Set()
+  for (const [j, t] of jobTabs) if (t === tabId && jobs.get(j) && jobs.get(j).client) names.add(jobs.get(j).client)
+  return [...names]
+}
+
+// 扩展自己开的工作页签收进一个标签组「GPT 生图」，标题带上正在用它的 Agent（用户 2026-12-06：几个 Agent 同时出图时一眼看出是谁的）。
+// 用户自己的 ChatGPT 页签不动；没有 tabGroups（旧浏览器）就不分组
+let groupTimer = null
+function updateWorkerGroup() {
+  clearTimeout(groupTimer)
+  groupTimer = setTimeout(() => void regroup().catch(() => {}), 300)
+}
+async function regroup() {
+  if (!chrome.tabGroups || !chrome.tabs.group) return
+  await workersReady
+  const ids = []
+  for (const id of workerTabs.keys()) if (await chrome.tabs.get(id).catch(() => null)) ids.push(id)
+  if (!ids.length) return
+  const names = new Set()
+  for (const id of ids) for (const n of clientsOnTab(id)) names.add(n)
+  const groupId = await chrome.tabs.group({ tabIds: ids })
+  const title = 'GPT 生图' + (names.size ? ' · ' + [...names].join('、') : '')
+  await chrome.tabGroups.update(groupId, { title, color: 'green', collapsed: false })
+}
+
 // 选页签串行做：几张图同时开工（UI 设计一次出几张）时，前一个还在新开 / 加载页签、没登记到 jobTabs，
 // 后面的查不到页签就各开一个，结果一次开出好几个 ChatGPT 页签（用户 2026-12-03 反馈）。
 // 排队选、选完马上把任务登记到页签上，后面的任务就会挤进同一个页签。
@@ -650,6 +690,7 @@ async function opStatus() {
       worker: workerTabs.has(t.id),
       job: tabOwner(t.id),
       jobs: [...jobTabs].filter(([, x]) => x === t.id).map(([j]) => j),
+      clients: clientsOnTab(t.id),
       probe,
     })
   }
@@ -1308,6 +1349,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         busy: jobs.size,
         version: VERSION,
         serverVersion,
+        serverRole,
         jobs: [...jobs.values()],
         tabs: tabs.map((t) => ({
           id: t.id,
@@ -1317,6 +1359,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           worker: workerTabs.has(t.id),
           busy: jobsOnTab(t.id),
           using: tabOwner(t.id),
+          clients: clientsOnTab(t.id),
         })),
       })
     })()

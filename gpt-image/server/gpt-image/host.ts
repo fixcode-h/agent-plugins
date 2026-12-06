@@ -46,6 +46,10 @@ export interface HostOptions {
   /** 插件带的扩展版本：连上时告诉扩展，扩展发现自己旧了就重新加载（插件升级时已把新文件覆盖到扩展目录） */
   bundledVersion: () => string
   log: (msg: string, data?: Record<string, unknown>) => void
+  /** 谁在当主机：面板里的插件，或面板没开时的独立主机（GET / 回给探测的一方，见 standalone/） */
+  role?: 'panel' | 'standalone'
+  /** 同一端口上的其他 HTTP 请求（面板外的 MCP 入口 /mcp、交接 /handover）：处理了返回 true */
+  http?: (req: http.IncomingMessage, res: http.ServerResponse) => boolean
 }
 
 interface Pending {
@@ -64,6 +68,12 @@ export interface RunOpts {
   signal?: AbortSignal
   /** 额度熔断期间也试（用户确认额度恢复了） */
   ignoreQuota?: boolean
+  /** 谁发起的（显示名）：交给扩展，页签标题和弹窗里按它显示 */
+  clientName?: string
+  /** 主机重启后续接：扩展手上还在跑的这个任务不再重发，直接等它的结果 */
+  adoptId?: string
+  /** 交给扩展的任务 id 定下来时（记进任务箱，主机重启后据此续接） */
+  onHostJob?: (id: string) => void
 }
 
 /** 阶段 → 总进度（0–100）：排队 0、准备 2、发送 5、生成 5–95（按 ChatGPT 页面上的百分比）、取图 96、完成 100 */
@@ -150,6 +160,17 @@ export class BridgeHost {
   private extWaiters: ((c: WsConn) => void)[] = []
   jobs: ImageJob[] = []
   quota?: { until: number; text: string }
+  /** 扩展 hello 里报还在跑、但这边没人在等的任务（主机重启前交出去的）：等续接的人来认领 */
+  private adoptable = new Map<string, number>()
+  /** 没人在等的任务结果（续接的人还没来）：先存着，10 分钟内来认领 */
+  private orphans = new Map<string, { at: number; msg: any }>()
+  private helloAt = 0
+  private helloWaiters: (() => void)[] = []
+  /** 正在把端口交给别的主机：不接新任务，手上的做完就关（独立主机让给面板时） */
+  draining = false
+  private idleWaiters: (() => void)[] = []
+  /** 端口被独立主机占着、正在等它交接（面板后开时）：新任务先等这个，不直接报「本机服务没起来」 */
+  portWait?: Promise<unknown>
 
   constructor(private o: HostOptions) {}
 
@@ -160,15 +181,21 @@ export class BridgeHost {
   listen() {
     return new Promise<void>((resolve) => {
       const srv = http.createServer((req, res) => {
+        if (this.o.http?.(req, res)) return
         // 只给扩展探一下端口上是不是这个服务（对着没人听的端口建 WebSocket，Chrome 会记成扩展错误）
         const origin = req.headers.origin
         if (origin && !/^(chrome|moz)-extension:\/\//.test(origin)) {
           res.writeHead(403).end()
           return
         }
-        res
-          .writeHead(200, { 'content-type': 'application/json' })
-          .end(JSON.stringify({ name: 'agent-panel-gpt-image' }))
+        res.writeHead(200, { 'content-type': 'application/json' }).end(
+          JSON.stringify({
+            name: 'agent-panel-gpt-image',
+            role: this.o.role ?? 'panel',
+            mcp: true,
+            pid: process.pid,
+          }),
+        )
       })
       srv.on('upgrade', (req, socket) => this.onUpgrade(req, socket as Socket))
       srv.once('error', (e: NodeJS.ErrnoException) => {
@@ -220,6 +247,7 @@ export class BridgeHost {
     const conn = new WsConn(socket)
     this.extension?.close()
     this.extension = conn
+    this.helloAt = 0
     conn.on('message', (m: string) => this.onExtMessage(m))
     conn.on('close', () => {
       if (this.extension !== conn) return
@@ -265,9 +293,15 @@ export class BridgeHost {
     if (msg.type === 'hello') {
       this.extInfo = { version: String(msg.version ?? ''), userAgent: String(msg.userAgent ?? '') }
       this.o.log('浏览器扩展已连上', { version: this.extInfo.version })
-      this.extension?.send({ type: 'welcome', version: this.o.bundledVersion() })
+      this.extension?.send({ type: 'welcome', version: this.o.bundledVersion(), role: this.o.role ?? 'panel' })
       this.sendConfig()
       const keep = new Set<string>(msg.resume || [])
+      // 这边没人在等的（主机重启前交出去的）：记下来等续接的人认领
+      for (const id of keep) if (!this.pending.has(id)) this.adoptable.set(id, Date.now())
+      this.helloAt = Date.now()
+      const hw = this.helloWaiters
+      this.helloWaiters = []
+      hw.forEach((w) => w())
       for (const [id, p] of this.pending) {
         if (!p.orphanTimer) continue
         clearTimeout(p.orphanTimer)
@@ -280,7 +314,14 @@ export class BridgeHost {
       return
     }
     const p = this.pending.get(msg.id)
-    if (!p) return
+    if (!p) {
+      // 主机重启前交出去的任务出结果了、续接的人还没来：先存着
+      if (msg.type === 'result' && msg.id) {
+        this.orphans.set(String(msg.id), { at: Date.now(), msg })
+        for (const [k, v] of this.orphans) if (Date.now() - v.at > 600_000) this.orphans.delete(k)
+      }
+      return
+    }
     if (msg.type === 'progress') p.onProgress(String(msg.message ?? ''), msg.data || {})
     else if (msg.type === 'result') {
       this.pending.delete(msg.id)
@@ -294,6 +335,7 @@ export class BridgeHost {
     return new Promise<any>((resolve, reject) => {
       let idle: ReturnType<typeof setTimeout> | undefined
       const clear = () => {
+        queueMicrotask(() => this.checkIdle())
         clearTimeout(hard)
         clearTimeout(idle)
         clearTimeout(entry.orphanTimer)
@@ -389,6 +431,54 @@ export class BridgeHost {
     })
   }
 
+  /** 等扩展连上并报完 hello（续接要先知道扩展手上还有哪些任务） */
+  private async waitHello(ms: number, signal?: AbortSignal) {
+    await abortable(this.waitExtension(ms, true), signal)
+    if (this.helloAt) return
+    await abortable(
+      new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new BridgeError('浏览器扩展连上了但没有报到，任务没能续接')), 10_000)
+        this.helloWaiters.push(() => (clearTimeout(timer), resolve()))
+      }),
+      signal,
+    )
+  }
+
+  /** 认领主机重启前交出去的任务：扩展还在跑就接着等，已经出结果的直接拿走；都不是说明任务丢了 */
+  private async adopt(id: string, timeoutMs: number, report: Pending['onProgress'], signal?: AbortSignal) {
+    await this.waitHello(45_000, signal)
+    const done = this.orphans.get(id)
+    if (done) {
+      this.orphans.delete(id)
+      if (done.msg.ok) return done.msg.data
+      throw new BridgeError(String(done.msg.error || '未知错误'), done.msg.code)
+    }
+    if (!this.adoptable.has(id))
+      throw new BridgeError('主机重启时这个任务中断了，浏览器扩展里也没有它：重新调用生图', 'interrupted')
+    this.adoptable.delete(id)
+    report('主机重启后续接任务，继续等图', { phase: 'generate' })
+    const onAbort = () => this.extension?.send({ type: 'cancel', id })
+    signal?.addEventListener('abort', onAbort, { once: true })
+    try {
+      return await this.track(id, timeoutMs + 600_000, report, IDLE_MS)
+    } finally {
+      signal?.removeEventListener('abort', onAbort)
+    }
+  }
+
+  /** 手上的任务都做完（交接端口前等它） */
+  idle(): Promise<void> {
+    if (!this.running && !this.pending.size && !this.slotWaiters.length) return Promise.resolve()
+    return new Promise((r) => this.idleWaiters.push(r))
+  }
+
+  private checkIdle() {
+    if (this.running || this.pending.size || this.slotWaiters.length) return
+    const w = this.idleWaiters
+    this.idleWaiters = []
+    w.forEach((f) => f())
+  }
+
   /** 不排队的小操作（status）：等扩展连上、交给它、等结果 */
   async call(op: string, payload: Record<string, unknown>, timeoutMs = 30_000) {
     const ext = await this.waitExtension(5000, false)
@@ -402,8 +492,9 @@ export class BridgeHost {
   async generate(payload: Record<string, any>, o: RunOpts): Promise<any> {
     const lane = laneOf(payload)
     const job: ImageJob = {
-      id: randomUUID(),
+      id: o.adoptId || randomUUID(),
       taskId: o.taskId,
+      ...(o.clientName ? { client: o.clientName } : {}),
       summary: o.summary,
       edit: !!o.edit,
       state: 'queued',
@@ -423,10 +514,15 @@ export class BridgeHost {
     }
     this.jobs.push(job)
     this.o.onChange('jobs')
+    o.onHostJob?.(job.id)
     let leaveLane = () => {}
     let slot = false
     const signal = o.signal
     try {
+      if (!this.listening && this.portWait) {
+        report('等面板外的独立生图主机做完手上的任务、把端口交给面板', { phase: 'queued' })
+        await abortable(this.portWait, signal)
+      }
       if (lane && this.lanes.has(lane))
         report('排队中：这个对话里还有任务在生成（一个对话同时只能生成一张）', { phase: 'queued' })
       const ln = this.enterLane(lane)
@@ -446,11 +542,21 @@ export class BridgeHost {
       }
       job.state = 'running'
       job.startedAt = Date.now()
+      if (o.adoptId) {
+        const data = await this.adopt(o.adoptId, o.timeoutMs, report, signal)
+        this.quota = undefined
+        return data
+      }
       report('等待浏览器扩展', { phase: 'prepare' })
       const ext = await abortable(this.waitExtension(45_000, true), signal)
       // 扩展内部有自己的超时；这里按「多久没进度」判失联，另设一个宽松的总上限
       const p = this.track(job.id, o.timeoutMs + 600_000, report, IDLE_MS)
-      ext.send({ type: 'job', id: job.id, op: 'generate', payload: { ...payload, timeoutMs: o.timeoutMs } })
+      ext.send({
+        type: 'job',
+        id: job.id,
+        op: 'generate',
+        payload: { ...payload, timeoutMs: o.timeoutMs, ...(o.clientName ? { client: o.clientName } : {}) },
+      })
       // 已经交给扩展后取消：通知扩展停下（它会点 ChatGPT 的「停止」并释放页签），结果以扩展回报为准
       const onAbort = () => {
         report('正在取消')
@@ -478,6 +584,7 @@ export class BridgeHost {
       leaveLane()
       this.jobs = this.jobs.filter((j) => j !== job)
       this.o.onChange('jobs')
+      this.checkIdle()
     }
   }
 }

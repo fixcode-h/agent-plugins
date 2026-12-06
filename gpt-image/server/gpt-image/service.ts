@@ -31,6 +31,12 @@ export interface CallEnv {
   outDir: string
   onProgress?: (text: string, job: ImageJob) => void
   signal?: AbortSignal
+  /** 面板外的接入方：显示名（交给扩展显示在页签上） */
+  clientName?: string
+  /** 主机重启后续接：扩展手上的这个任务不重发（jobs.ts） */
+  adoptHostJob?: string
+  /** 交给扩展的任务 id 定下来时（jobs.ts 记下来，重启后续接用） */
+  onHostJob?: (id: string) => void
 }
 
 export interface ServiceDeps {
@@ -154,6 +160,9 @@ export function createService(d: ServiceDeps) {
         ignoreQuota: !!a.ignore_quota,
         onProgress: report(env),
         signal: env.signal,
+        clientName: env.clientName,
+        adoptId: env.adoptHostJob,
+        onHostJob: env.onHostJob,
       },
     )
     if (!r?.images?.length) throw new BridgeError('没有取到图片：ChatGPT 可能只回了文字，看页签里的回复')
@@ -222,6 +231,7 @@ export function createService(d: ServiceDeps) {
     const runItem = async (i: number, args: GenerateArgs) => {
       const sub: CallEnv = {
         ...env,
+        adoptHostJob: undefined,
         onProgress: (m, job) => env.onProgress?.(`[${i + 1}/${n}] ${m}`, { ...job, item: i + 1, items: n }),
       }
       try {
@@ -346,6 +356,9 @@ export function createService(d: ServiceDeps) {
         ignoreQuota: !!a.ignore_quota,
         onProgress: report(env),
         signal: env.signal,
+        clientName: env.clientName,
+        adoptId: env.adoptHostJob,
+        onHostJob: env.onHostJob,
       },
     )
     if (!r?.images?.length) throw new BridgeError('没有取到修改后的图片：ChatGPT 可能只回了文字，看页签里的回复')

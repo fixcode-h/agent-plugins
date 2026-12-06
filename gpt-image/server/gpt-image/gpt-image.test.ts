@@ -65,7 +65,7 @@ test('对话归属：只能用自己开过的 ChatGPT 对话，记录能存盘�
   assert.throws(() => book.resolve('t1', {}, true), /还没有用 GPT 生过图/)
   book.remember('t1', { conversationUrl: 'https://chatgpt.com/c/conv-aaaa1111' }, '药水')
   assert.deepEqual(book.resolve('t1', {}), { conversationUrl: 'https://chatgpt.com/c/conv-aaaa1111' })
-  assert.throws(() => book.resolve('t2', { conversation: 'conv-aaaa1111' }), /不是这个面板对话开的/)
+  assert.throws(() => book.resolve('t2', { conversation: 'conv-aaaa1111' }), /不是你（这个对话 \/ 这个接入方）开的/)
   assert.equal(new ConvBook(dir).list('t1').current, 'conv-aaaa1111')
 })
 

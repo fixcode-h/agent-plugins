@@ -169,6 +169,13 @@
         background: var(--chip);
         color: var(--muted);
       }
+      /* 发起任务的 Agent（面板外的接入方） */
+      .who {
+        flex: none;
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--text);
+      }
       .job-msg {
         flex: 1;
         min-width: 0;
@@ -231,6 +238,10 @@
       .tag.busy {
         background: var(--accent-soft);
         color: var(--accent);
+      }
+      .tag.who {
+        color: var(--text);
+        font-weight: 600;
       }
       .tag.active {
         background: transparent;

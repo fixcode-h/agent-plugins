@@ -2,8 +2,9 @@
  * 对话归属（照搬原版「每个 Agent 只在自己开的对话里发消息」）：原版按 MCP 进程认 Agent，搬进面板后按面板对话（taskId）认。
  * 每个面板对话第一次生图时在 ChatGPT 开新对话，之后默认沿用；只能指定自己开过的对话，不会往用户自己的或别的对话里发。
  * 记录存在插件数据目录的 conversations.json：面板重启、对话续接后还认得；超过 30 天没用的丢掉。
+ * 面板没开时独立主机也读写这份（面板外的接入方 owner 是 ext:<key>），所以用前看一眼文件被另一边改过没有。
  */
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { BridgeError, convIdOf } from './host.ts'
 
@@ -27,8 +28,23 @@ export class ConvBook {
   private owners: Record<string, OwnerState> = {}
   private file: string
 
+  private mtime = -1
+
   constructor(dataDir: string) {
     this.file = path.join(dataDir, 'conversations.json')
+    this.reload()
+  }
+
+  private reload() {
+    let m = 0
+    try {
+      m = statSync(this.file).mtimeMs
+    } catch {
+      m = 0
+    }
+    if (m === this.mtime) return
+    this.mtime = m
+    this.owners = {}
     try {
       const j = JSON.parse(readFileSync(this.file, 'utf8')) as Record<string, OwnerState>
       const now = Date.now()
@@ -46,12 +62,14 @@ export class ConvBook {
     try {
       mkdirSync(path.dirname(this.file), { recursive: true })
       writeFileSync(this.file, JSON.stringify(this.owners))
+      this.mtime = statSync(this.file).mtimeMs
     } catch {
       // 记不下只影响续接后沿用对话
     }
   }
 
   list(owner: string) {
+    this.reload()
     const s = this.owners[owner]
     return { current: s?.current, list: s?.list ?? [] }
   }
@@ -72,7 +90,7 @@ export class ConvBook {
       if (!id) throw new BridgeError(`conversation 要写对话 id 或链接（https://chatgpt.com/c/<id>）：${s}`, 'bad-arg')
       if (!this.list(owner).list.some((c) => c.id === id))
         throw new BridgeError(
-          `对话 ${id} 不是这个面板对话开的，不能往里发消息。这个对话开过的：${this.describeMine(owner) || '还没有'}。要另开对话传 new_chat: true`,
+          `对话 ${id} 不是你（这个对话 / 这个接入方）开的，不能往里发消息。你开过的：${this.describeMine(owner) || '还没有'}。要另开对话传 new_chat: true`,
           'bad-arg',
         )
       return { conversationUrl: convUrl(id) }
@@ -99,6 +117,7 @@ export class ConvBook {
   remember(owner: string, r: { conversationId?: string; conversationUrl?: string }, label: string) {
     const id = r.conversationId || convIdOf(r.conversationUrl)
     if (!id) return undefined
+    this.reload()
     const s = (this.owners[owner] ??= { list: [] })
     let c = s.list.find((x) => x.id === id)
     if (!c) {

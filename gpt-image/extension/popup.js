@@ -46,10 +46,12 @@ async function refresh() {
 
   // 连接状态
   $('dot').className = 'dot' + (s.connected ? ' on' : '')
+  // 面板没开时连的是独立生图主机（面板外的 Agent 拉起的），面板一开就交给面板
+  const target = s.serverRole === 'standalone' ? '独立生图主机（面板没开）' : 'Agent 面板'
   $('state').textContent = s.connected
     ? s.busy
-      ? `已连接面板，${s.busy} 个任务在生成`
-      : '已连接 Agent 面板'
+      ? `已连接${target}，${s.busy} 个任务在生成`
+      : `已连接${target}`
     : '没连上 Agent 面板'
   $('err').textContent = s.connected ? '' : s.lastError || ''
 
@@ -76,6 +78,8 @@ async function refresh() {
     const box = el('div', 'job')
     const head = el('div', 'job-head')
     head.append(el('span', 'pill' + (j.phase === 'queued' ? ' queued' : ''), PHASE[j.phase] || j.phase || '…'))
+    // 面板外的接入方：显示是哪个 Agent 发起的
+    if (j.client) head.append(el('span', 'who', j.client))
     const msg = el('span', 'job-msg', j.message || '')
     msg.title = (j.message || '') + (j.tabId ? `（页签 ${j.tabId}）` : '')
     const pl = el('span', 'pct', pctLabel(j, pct))
@@ -103,6 +107,7 @@ async function refresh() {
     li.appendChild(title)
     if (t.using) li.appendChild(el('span', 'tag busy', '操作中'))
     else if (t.busy) li.appendChild(el('span', 'tag busy', '有任务'))
+    for (const c of t.clients || []) li.appendChild(el('span', 'tag who', c))
     if (t.worker) li.appendChild(el('span', 'tag', '工作'))
     if (t.active) li.appendChild(el('span', 'tag active', '可见'))
     $('tabs').appendChild(li)

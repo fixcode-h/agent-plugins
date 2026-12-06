@@ -12,7 +12,7 @@ const PHASE: Record<string, () => string> = {
   done: () => t('完成'),
 }
 
-/** 一个生图任务：阶段、最近一条进度、总进度条（插件页的任务列表和对话卡片共用） */
+/** 一个生图任务：阶段、谁发起的（面板外的接入方显示名字）、最近一条进度、总进度条（插件页的任务列表和对话卡片共用） */
 export function JobRow({ job }: { job: ImageJob }) {
   const queued = job.state === 'queued'
   // 还没读到过 ChatGPT 页面上的百分比时进度条只闪动，不显示算出来的 6% 误导人
@@ -24,6 +24,11 @@ export function JobRow({ job }: { job: ImageJob }) {
           {PHASE[job.phase ?? 'queued']?.() ?? job.phase}
           {job.items ? ` ${job.item}/${job.items}` : ''}
         </StatusPill>
+        {job.client && (
+          <span className="gi:shrink-0 gi:text-footnote gi:text-fg" data-gi-job-client={job.client}>
+            {job.client}
+          </span>
+        )}
         <span className="gi:min-w-0 gi:flex-1 gi:truncate gi:text-footnote gi:text-muted" title={job.message}>
           {job.message || job.summary}
         </span>
