@@ -2,6 +2,10 @@
 name: ue-cpp-engine-api
 description: 写或改调用 Unreal Engine 引擎 API 的 C++（新调用一个引擎类的函数、加 include、改 Build.cs 依赖、override 引擎虚函数、要同时兼容几个引擎版本）之前，以及编译报「不是成员 / 找不到标识符 / 参数个数不对 / 链接找不到符号」（C2039、C3861、C2065、C2660、C2664、LNK2019、LNK2001）时使用：先按项目用的引擎版本查真实的签名、头文件和模块，再写，不凭记忆写接口名。格式规范看 cpp-code-style。
 user-invocable: true
+compatibility: 为 Agent 面板写；离开面板时 find 不可用，改用引擎源码里的文本搜索，其余照常
+metadata:
+  agent-panel: enhanced
+  agent-panel-tools: find
 ---
 
 # UE C++：引擎 API 先查后写

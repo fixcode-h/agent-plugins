@@ -2,6 +2,10 @@
 name: blender-modeling
 description: Blender 建模与交付教程（v3.1.0-alpha.1，GUI 优先，后台作业备用）——先按决策树选形（分面硬表面 / 光滑硬表面 / 有机 / 重复阵列 / 布尔），再走流水线（冻结规格 → 场景准备 → 白模 → 粗形精修 → 修改器栈 → 清理 → 装配/验收 → 交付）。覆盖参考图量测（img_digest/probe/measure/calib）、无头多视轮廓拟合（shapesolve）、装配扫描/清单/合并/修复/门/导出（asm_*）、白模与 Seedance 参考包（blockout_*，含 4 视图与转台 MP4）、同机位 QC（visualreport_report）、缺陷注入评估（eval_run）、GUI 会话内 Python 与取帧（blender_py / blender_see）、后台作业（blender_run，render/headless）与强制门（gate_/deliver_export require_gate）。另含型号目录约定与模型动画阶段编排、无头脚本兜底（体检 / 多视角截图 / UE 标准 FBX 导出与重导入自检）。用于做 3D 物体、按参考图还原、量比例、装配体检、修穿模/浮空、批量白模、模型动画、交付导出（含 UE）与验收。
 license: MIT（融合自 RobLe3/cc-blender-skill 与 arjun988/blender-skills，见 NOTICE.md）
+compatibility: 核心步骤用 Blender 插件经面板提供的 blender_* 工具，离开面板基本用不了
+metadata:
+  agent-panel: panel-only
+  agent-panel-tools: blender_cli,blender_inspect,blender_op,blender_py,blender_run,blender_see,blender_session
 ---
 
 # Blender 建模流程

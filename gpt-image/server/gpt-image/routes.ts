@@ -5,7 +5,7 @@
  *   用户打开「开发者模式」点「加载已解压的扩展程序」选它即可（复用面板装自带扩展的同一套：openExtensionsPage、revealItem）；
  * - POST reveal：在文件管理器里显示扩展目录；
  * - POST reload：让连着的扩展重新加载自己（扩展代码升级后）；
- * - GET skills?cli= / POST skill/install {cli, name}：包里带的技能装进 CLI 的用户级技能目录（面板的共用能力 server/skills/cli-install）；
+ * - GET skills：包里带的技能（名字、说明）；装到 Agent 由面板的共用弹窗做（面板 ADR 0100）；
  * - GET image?path=：卡片缩略图，只给这个插件存下的图片（旁边有生成记录）或对话目录里的图片；
  * - GET clients / POST clients / POST clients/:key/revoke：面板外的接入方（「接入其他 Agent」，见 clients.ts）——
  *   发凭据、把接入条目写进选中 CLI 的全局 MCP 配置（面板的共用能力 server/mcp-library/cli-entry），撤销时一起删掉。
@@ -15,7 +15,6 @@ import path from 'node:path'
 import { Hono } from 'hono'
 import { openExtensionsPage } from '../bridge.ts'
 import { revealItem } from '../open.ts'
-import { cliSkillRoot, cliSkillState, installSkillToCli } from '../skills/cli-install.ts'
 import { cliMcpTargets, installCliMcp, removeCliMcp } from '../mcp-library/cli-entry.ts'
 import { PLUGIN_ENTRY_ENV } from '../../shared/mcp-library/plugin-entry.ts'
 import { TASK_FILES_DIR } from '../store.ts'
@@ -128,30 +127,13 @@ export function gptImageApi(d: RoutesDeps) {
       return c.json({ error: d.t('浏览器扩展没连上，到浏览器的扩展管理页手动点「重新加载」') }, 409)
     return c.json({ ok: true })
   })
-  // 把插件带的技能装进 Claude Code 的用户级技能目录（~/.claude/skills）：面板外直接用 Claude Code 时也认得这套写法。
-  // 面板自己的对话不需要（插件技能按需推送），所以只是插件页上的一个按钮，不自动装
+  // 插件带的技能：插件页列出来，每个可以用面板的「安装到 Agent」弹窗装到某个 Agent（面板 ADR 0100）。
   // 包里带几个技能就列几个（gpt-image、material-from-reference……），加技能不用改这里和页面
-  app.get('/skills', async (c) => {
-    const cli = c.req.query('cli') || 'claude'
-    try {
-      const skills = await Promise.all(
-        bundledSkills(d.skillsRoot()).map(async (s) => ({ ...s, state: await cliSkillState(cli, s.name, s.dir) })),
-      )
-      return c.json({ root: cliSkillRoot(cli), skills: skills.map(({ dir: _d, ...x }) => x) })
-    } catch (e) {
-      return c.json({ error: (e as Error).message }, 400)
-    }
-  })
-  app.post('/skill/install', async (c) => {
-    const { cli, name } = (await c.req.json().catch(() => ({}))) as { cli?: string; name?: string }
-    const skill = bundledSkills(d.skillsRoot()).find((s) => s.name === name)
-    if (!skill) return c.json({ error: d.t('插件包里没有这个技能') }, 404)
-    try {
-      return c.json({ dir: await installSkillToCli(cli || 'claude', skill.name, skill.dir) })
-    } catch (e) {
-      return c.json({ error: (e as Error).message }, 400)
-    }
-  })
+  app.get('/skills', (c) => c.json({ skills: bundledSkills(d.skillsRoot()).map(({ dir: _d, ...x }) => x) }))
+  // 以前插件页自己装进 Claude Code；旧页面还在调时说清楚改去哪
+  app.post('/skill/install', (c) =>
+    c.json({ error: d.t('插件页改成用「安装到 Agent…」选一个 Agent 装，刷新插件页再试') }, 410),
+  )
   app.get('/clients', async (c) => {
     const sessions = d.rt.endpoint.sessions()
     const targets = await cliMcpTargets(ENTRY_NAME)

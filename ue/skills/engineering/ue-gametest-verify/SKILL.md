@@ -2,6 +2,10 @@
 name: ue-gametest-verify
 description: 用 GameTest 回归脚本验证 UE 的玩法、界面、C++ 或 Lua 改动：找覆盖这块代码的脚本、经授权卡问用户后照原样跑，按 report 的结论判断通过没有，不用 ue_lua 手搓调接口。脚本不默认跑：用户要「验证改动 / 确认功能没坏 / 跑一下测试」，或面板提醒问用户时用；要新写或大改脚本时再看 ue-gametest-authoring。
 user-invocable: true
+compatibility: 核心步骤用 UE 插件经面板提供的 ue_* 工具，离开面板基本用不了
+metadata:
+  agent-panel: panel-only
+  agent-panel-tools: create_conversation,submit_merge,ue_console,ue_gametest,ue_get,ue_gm,ue_lua
 ---
 
 # 用 GameTest 脚本验证改动
