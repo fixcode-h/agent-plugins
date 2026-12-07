@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useUe } from '../../ctx.tsx'
 import { h, t } from '../../host.ts'
 import { DirtyHeadButton, DirtySection } from '../../asset-dirty/DirtySection.tsx'
+import { VcsSection } from '../../asset-vcs/VcsSection.tsx'
 import { reloadDirty } from '../../asset-dirty/store.ts'
 import { useNavHistory } from '../../inspect/history.ts'
 import { Inspector } from '../../inspect/Inspector.tsx'
@@ -83,7 +84,11 @@ export function Assets() {
         tick={tick}
         top={
           // 编辑器里改了没保存的资源（效果图 designs/UE资源页当前修改-效果图）：点一项看它的改动
-          <DirtySection selected={folder ? '' : path} onOpen={(p) => openAsset(p, 'folders')} onReveal={setReveal} />
+          <>
+            <DirtySection selected={folder ? '' : path} onOpen={(p) => openAsset(p, 'folders')} onReveal={setReveal} />
+            {/* 版本管理里没提交的改动（效果图 designs/UE资源页版本管理改动-效果图）：P4 按变更列表、Git 按暂存分组 */}
+            <VcsSection selected={folder ? '' : path} onOpen={(p) => openAsset(p, 'folders')} onReveal={setReveal} />
+          </>
         }
       />
     </>

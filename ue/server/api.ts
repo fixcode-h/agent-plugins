@@ -54,6 +54,7 @@ import { changeSet } from './asset-diff/changeset.ts'
 import { restoreAsset } from './asset-diff/restore.ts'
 import { propHistory } from './asset-diff/history.ts'
 import { explainDiff } from './asset-diff/explain.ts'
+import { vcsPending } from './vcs-pending.ts'
 import type { PropRef } from '../shared/asset-diff/prop-history.ts'
 
 /**
@@ -209,6 +210,9 @@ export async function handle(req: Request): Promise<Response> {
             max: Number(b.max) || 20,
           }),
         )
+      // 资源页左栏「版本管理」：没提交的资源改动（P4 变更列表 / Git 暂存分组）
+      case 'GET vcs-pending':
+        return json(await vcsPending(project))
       case 'POST asset-diff/explain':
         return json(await explainDiff(project, b))
       case 'POST op':

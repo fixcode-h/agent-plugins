@@ -2,6 +2,7 @@ import { useEffect, useSyncExternalStore } from 'react'
 import type { AssetDiff } from '../../shared/asset-diff/types.ts'
 import { op } from '../api.ts'
 import { useUe } from '../ctx.tsx'
+import { useVcsEntry } from '../asset-vcs/store.ts'
 
 /** 编辑器里改了没保存的一个包（UELink asset.dirty） */
 export interface Dirty {
@@ -24,6 +25,8 @@ interface State {
   loaded: boolean
   /** 开着「改动」页的资源包路径 */
   changes: string
+  /** 「改动」页先看哪一种：编辑器里没保存的（磁盘上 → 编辑器里），还是版本管理里的（库里 → 磁盘上） */
+  changesSrc: ChangesSrc
   /** 左栏多选模式下勾上的包 */
   picked: string[]
   /** 算过的差异：包路径 → 差异 */
@@ -32,7 +35,18 @@ interface State {
   open: boolean
 }
 
-let st: State = { pid: '', items: [], loaded: false, changes: '', picked: [], sums: {}, open: true }
+export type ChangesSrc = 'editor' | 'vcs'
+
+let st: State = {
+  pid: '',
+  items: [],
+  loaded: false,
+  changes: '',
+  changesSrc: 'editor',
+  picked: [],
+  sums: {},
+  open: true,
+}
 const subs = new Set<() => void>()
 const set = (p: Partial<State>) => {
   st = { ...st, ...p }
@@ -61,7 +75,8 @@ export function useDirtyList() {
   useEffect(() => {
     if (fetched === key) return
     fetched = key
-    if (st.pid !== project.id) set({ pid: project.id, items: [], loaded: false, changes: '', picked: [], sums: {} })
+    if (st.pid !== project.id)
+      set({ pid: project.id, items: [], loaded: false, changes: '', changesSrc: 'editor', picked: [], sums: {} })
     if (!hasEditor) {
       set({ items: [], loaded: true, picked: [] })
       return
@@ -97,15 +112,23 @@ export function useIsDirty(path: string) {
   return useSyncExternalStore(subscribe, () => st.items.some((d) => d.package === pkg))
 }
 
-/** 打开 / 关掉某个资源的「改动」页 */
-export function showChanges(path: string) {
-  set({ changes: path ? pkgOf(path) : '' })
+/** 打开 / 关掉某个资源的「改动」页；src 是先看哪一种（左栏「版本管理」点进来的先看库里 → 磁盘上） */
+export function showChanges(path: string, src: ChangesSrc = 'editor') {
+  set({ changes: path ? pkgOf(path) : '', changesSrc: src })
 }
 
-/** 这个资源正开着「改动」页 */
+export const useChangesSrc = () => useSyncExternalStore(subscribe, () => st.changesSrc)
+
+/** 这个资源正开着「改动」页：编辑器里有没保存的改动，或者在版本管理的改动里 */
 export function useChangesOn(path: string) {
   const pkg = pkgOf(path)
-  return useSyncExternalStore(subscribe, () => !!pkg && st.changes === pkg && st.items.some((d) => d.package === pkg))
+  const inVcs = !!useVcsEntry(pkg)
+  const on = useSyncExternalStore(
+    subscribe,
+    () => !!pkg && st.changes === pkg && st.items.some((d) => d.package === pkg),
+  )
+  const picked = useSyncExternalStore(subscribe, () => !!pkg && st.changes === pkg)
+  return on || (picked && inVcs)
 }
 
 export function setDiffSummary(pkg: string, diff: AssetDiff | undefined) {
