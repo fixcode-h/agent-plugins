@@ -775,3 +775,35 @@ declare module '@panel/web/src/components/ui/tab-bar' {
     children: ReactNode
   }): ReactElement
 }
+
+/** 版本管理里没提交的改动（P4 按变更列表、Git 按已暂存 / 未暂存 / 未跟踪），资源页左栏「版本管理」用；形状同面板 shared/vcs/pending.ts */
+declare module '@panel/server/vcs/pending' {
+  export interface PendingFile {
+    path: string
+    action: string
+    add?: number
+    del?: number
+    behind?: boolean
+    have?: number
+    head?: number
+    others?: string[]
+    binary?: boolean
+    depot?: string
+  }
+  export interface PendingGroup {
+    id: string
+    kind: 'default' | 'changelist' | 'staged' | 'unstaged' | 'untracked'
+    desc?: string
+    shelved?: boolean
+    files: PendingFile[]
+  }
+  export interface PendingChanges {
+    vcs: 'git' | 'p4' | 'svn' | 'none'
+    root: string
+    label?: string
+    groups: PendingGroup[]
+    truncated?: number
+    note?: string
+  }
+  export function pendingChanges(dir: string): Promise<PendingChanges>
+}

@@ -1,9 +1,10 @@
 import { Check, CheckCheck, ListChecks, Lock, Save, Square, Undo2, X } from 'lucide-react'
-import { useState, type MouseEvent, type ReactNode } from 'react'
+import { useState, type MouseEvent } from 'react'
 import { diffEmpty } from '../../shared/asset-diff/diff.ts'
 import type { AssetDiff } from '../../shared/asset-diff/types.ts'
 import { assetIcon } from '../asset-icons.ts'
 import { Caret } from '@panel/web/src/components/ui/tree/caret'
+import { Chip, Mini } from './row-parts.tsx'
 import { h, t } from '../host.ts'
 import { guessClass } from '../inspect/layouts/pick.ts'
 import type { Dirty } from './store.ts'
@@ -189,59 +190,6 @@ export function DirtyList({
         </div>
       )}
     </div>
-  )
-}
-
-/** 标题行和悬停行上的小按钮 */
-function Mini({
-  icon,
-  children,
-  title,
-  border,
-  disabled,
-  onClick,
-}: {
-  icon?: ReactNode
-  children?: ReactNode
-  title?: string
-  border?: boolean
-  disabled?: boolean
-  onClick: (e: MouseEvent) => void
-}) {
-  const { cn } = h()
-  return (
-    <button
-      type="button"
-      title={title}
-      disabled={disabled}
-      onClick={onClick}
-      className={cn(
-        'ue:inline-flex ue:h-6 ue:shrink-0 ue:cursor-pointer ue:items-center ue:gap-1 ue:rounded-md ue:px-1.5 ue:text-caption ue:whitespace-nowrap ue:text-muted ue:hover:bg-hover ue:hover:text-fg ue:disabled:cursor-default ue:disabled:opacity-40 ue:[&>svg]:h-3.5 ue:[&>svg]:w-3.5',
-        border && 'ue:border ue:border-line',
-      )}
-    >
-      {icon}
-      {children}
-    </button>
-  )
-}
-
-function Chip({ tone, title, children }: { tone?: 'add' | 'mod'; title?: string; children: ReactNode }) {
-  const { cn } = h()
-  return (
-    <span
-      title={title}
-      className={cn(
-        'ue:inline-flex ue:h-[18px] ue:items-center ue:gap-0.5 ue:rounded-(--c-badge-radius) ue:px-1.5 ue:text-caption ue:whitespace-nowrap',
-        tone === 'add'
-          ? 'ue:bg-[color-mix(in_oklab,var(--c-grid-added)_14%,transparent)] ue:text-[var(--c-grid-added)]'
-          : tone === 'mod'
-            ? 'ue:bg-[color-mix(in_oklab,var(--c-grid-edited)_16%,transparent)] ue:text-fg'
-            : 'ue:bg-sel ue:text-muted',
-      )}
-    >
-      {children}
-    </span>
   )
 }
 
