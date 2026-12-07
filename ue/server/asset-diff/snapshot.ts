@@ -107,29 +107,11 @@ async function bridgeSnapshot(project: UeProject, card: Card, pkg: string, file?
 
 const hashOf = (pkg: string, data: Buffer) => createHash('sha1').update(pkg).update('\0').update(data).digest('hex')
 
-/** UE 包文件开头的标记（PACKAGE_FILE_TAG），小端存 */
-const PACKAGE_TAG = 0x9e2a83c1
-
-/**
- * 交给 UE 加载前先看字节是不是 UE 包：版本库给回来的可能是空文件、被清掉（purged）的说明文字、没取下来的 LFS 指针，
- * 这种东西交给编辑器 LoadPackage 有崩编辑器的风险（用户 2026-12-07 看签出资源的改动时编辑器崩了），在这边就挡下
- */
-export function checkPackageBytes(data: Buffer) {
-  if (data.length < 32 || data.readUInt32LE(0) !== PACKAGE_TAG)
-    throw new DiffReadError(
-      'other',
-      t('这一版的文件不是 UE 资源（{size}），可能是版本库里被清掉的旧版本或者没取下来的大文件，没法比', {
-        size: sizeText(data.length),
-      }),
-    )
-}
-
 /** 关卡（.umap）：在编辑器里加载关卡副本会建世界、挂外部 Actor，容易崩编辑器，一律用读取器直接读文件 */
 const isMap = (file: string) => file.toLowerCase().endsWith('.umap')
 
 /** 一版字节交给桥接读成快照（调用方已经查过缓存） */
 async function readBytes(project: UeProject, card: Card, pkg: string, data: Buffer, hash: string): Promise<AssetSnap> {
-  checkPackageBytes(data)
   // 放在项目的 Saved 下：后台编辑器和编辑器都能读到，用完整个目录删掉；文件名就是资源名（桥接按它找资源对象），
   // 扩展名跟着资源走：关卡写成 .uasset 会让 UE 按普通资源去加载
   const ext = path.extname(await assetFile(project.root, pkg)) || '.uasset'

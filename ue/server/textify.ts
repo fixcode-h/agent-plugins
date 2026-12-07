@@ -3,7 +3,6 @@ import { mkdir, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { Textifier } from '../../sdk/server.ts'
 import { diskToPackage } from './asset-query.ts'
-import { checkPackageBytes } from './asset-diff/snapshot.ts'
 import { BridgeError } from './instances.ts'
 import { runOp } from './ops.ts'
 import { projectForRun } from './registry.ts'
@@ -37,8 +36,6 @@ export const ueTextifier: Textifier = {
     const key = `${pkg}|${createHash('sha1').update(data).digest('hex')}`
     const hit = cache.get(key)
     if (hit !== undefined) return hit
-    // 不是 UE 包的字节不交给编辑器加载（见 checkPackageBytes）
-    checkPackageBytes(Buffer.from(data))
 
     // 放在项目的 Saved 下：后台编辑器和编辑器都能读到，用完整个目录删掉
     const dir = path.join(project.root, 'Saved', 'AgentPanel', 'textify', randomBytes(6).toString('hex'))
