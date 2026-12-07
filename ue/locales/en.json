@@ -5957,5 +5957,6 @@
   "复制变更列表号": "Copy changelist number",
   "复制文件清单": "Copy file list",
   "收起其他分组": "Collapse other groups",
-  "资源 · 版本管理": "Assets · Source control"
+  "资源 · 版本管理": "Assets · Source control",
+  "关卡只能比文件里的版本：「编辑器里的」那份读不了，先保存关卡再比「磁盘上的」": "Levels can only be compared from files: the in-editor copy can't be read. Save the level, then compare \"On disk\""
 }

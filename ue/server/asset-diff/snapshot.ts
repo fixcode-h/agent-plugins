@@ -107,13 +107,18 @@ async function bridgeSnapshot(project: UeProject, card: Card, pkg: string, file?
 
 const hashOf = (pkg: string, data: Buffer) => createHash('sha1').update(pkg).update('\0').update(data).digest('hex')
 
+/** 关卡（.umap）：在编辑器里加载关卡副本会建世界、挂外部 Actor，容易崩编辑器，一律用读取器直接读文件 */
+const isMap = (file: string) => file.toLowerCase().endsWith('.umap')
+
 /** 一版字节交给桥接读成快照（调用方已经查过缓存） */
 async function readBytes(project: UeProject, card: Card, pkg: string, data: Buffer, hash: string): Promise<AssetSnap> {
-  // 放在项目的 Saved 下：后台编辑器和编辑器都能读到，用完整个目录删掉；文件名就是资源名（桥接按它找资源对象）
+  // 放在项目的 Saved 下：后台编辑器和编辑器都能读到，用完整个目录删掉；文件名就是资源名（桥接按它找资源对象），
+  // 扩展名跟着资源走：关卡写成 .uasset 会让 UE 按普通资源去加载
+  const ext = path.extname(await assetFile(project.root, pkg)) || '.uasset'
   const dir = path.join(project.root, 'Saved', 'AgentPanel', 'textify', randomBytes(6).toString('hex'))
   await mkdir(dir, { recursive: true })
   try {
-    const file = path.join(dir, `${pkg.split('/').pop()}.uasset`)
+    const file = path.join(dir, `${pkg.split('/').pop()}${ext}`)
     await writeFile(file, data)
     const text = await bridgeSnapshot(project, card, pkg, file)
     const snap = JSON.parse(text) as AssetSnap
@@ -143,7 +148,8 @@ type ReadMode = 'ue' | 'file'
 /** 读取器的快照格式变了就改这个，旧缓存自然不再命中 */
 const FILE_READER_VER = 'f2'
 
-async function readMode(project: UeProject, startBackground?: boolean): Promise<ReadMode> {
+async function readMode(project: UeProject, pkg: string, startBackground?: boolean): Promise<ReadMode> {
+  if (isMap(await assetFile(project.root, pkg))) return 'file'
   if (startBackground) return 'ue'
   return (await liveCards(project.root)).some((x) => x.kind === 'editor') ? 'ue' : 'file'
 }
@@ -181,6 +187,8 @@ async function sideSnapshot(
   }
   if ('live' in src) {
     tr.set(steps.fetch, { state: 'skip', detail: t('编辑器里的那份不用取文件') })
+    if (ref.mode === 'file' && isMap(await assetFile(project.root, pkg)))
+      throw new DiffReadError('other', t('关卡只能比文件里的版本：「编辑器里的」那份读不了，先保存关卡再比「磁盘上的」'))
     if (ref.mode === 'file')
       throw new DiffReadError('no-ue', t('编辑器没开：「编辑器里的」那份要编辑器开着才能读，改看「磁盘上的」'))
     const card = await reader()
@@ -235,7 +243,7 @@ export async function assetDiffFor(
 ): Promise<AssetDiff> {
   const a = sideName(from)
   const b = sideName(to)
-  const mode = await readMode(project, opts.startBackground)
+  const mode = await readMode(project, pkg, opts.startBackground)
   const readLabel = (v: string) => (mode === 'file' ? t('读 {v} 的结构', { v }) : t('UE 读 {v} 的结构', { v }))
   const tr = new DiffTracker(opts.req ?? '', opts.conn, [
     { id: 'fetch-a', label: t('取 {v} 的文件', { v: a }) },
@@ -266,7 +274,7 @@ export async function snapshotOf(project: UeProject, pkg: string, src: SnapSourc
     { id: 'read-a', label: '' },
   ])
   try {
-    const ref: ReaderRef = { mode: await readMode(project) }
+    const ref: ReaderRef = { mode: await readMode(project, pkg) }
     return await sideSnapshot(project, pkg, src, tr, { fetch: 'fetch-a', read: 'read-a' }, ref)
   } finally {
     tr.end()
