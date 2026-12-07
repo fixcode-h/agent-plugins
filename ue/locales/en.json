@@ -5957,5 +5957,7 @@
   "复制变更列表号": "Copy changelist number",
   "复制文件清单": "Copy file list",
   "收起其他分组": "Collapse other groups",
-  "资源 · 版本管理": "Assets · Source control"
+  "资源 · 版本管理": "Assets · Source control",
+  "这一版的文件不是 UE 资源（{size}），可能是版本库里被清掉的旧版本或者没取下来的大文件，没法比": "This revision is not a UE asset file ({size}). It may be a purged old revision or a large file that was never fetched, so it can't be compared",
+  "关卡只能比文件里的版本：「编辑器里的」那份读不了，先保存关卡再比「磁盘上的」": "Levels can only be compared from files: the in-editor copy can't be read. Save the level, then compare \"On disk\""
 }
