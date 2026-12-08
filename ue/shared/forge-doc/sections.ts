@@ -15,7 +15,6 @@ const HEAD_FIXED = ['$schema', '//', 'kind', 'schemaVersion', 'revision', 'asset
 /** 内置段表（头之后的顺序，和 UEKit ForgeKindSchema::GetBodySections 一致）；schema 里有 x-forge.sections 时用它的 */
 const BUILTIN: Record<string, string[]> = {
   'umg-widget': ['styles', 'root', 'animations'],
-  'state-tree': ['styles', 'root', 'parameters', 'evaluators', 'globalTasks', 'bindings'],
 }
 const DEFAULT_IDS = ['styles', 'root']
 

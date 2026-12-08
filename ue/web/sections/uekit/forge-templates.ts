@@ -5,9 +5,6 @@ import { t } from '../../host.ts'
  * 形状照 UEKit AssetForge 的配置 schema（plugins/AssetForge/Source/AssetForge/Registry/ForgeKindSchema.cpp、
  * 各 kind 头文件开头的「配置形状」注释）：只写结构和必填的，属性值留给人或 Agent 填——
  * 枚举、FText 这类值的写法要看属性编解码，猜错了导入会报诊断，所以模板里不放没把握的属性值。
- *
- * 不出模板的 kind：动画序列、骨骼、骨骼网格体、物理资产（纳管型，资产必须先由 FBX 导入，配置只做微调，走资源页「导出到 JSON」），
- * 状态树（字段多，建议先导出一份现有的照着改，或让 AI 写）。
  */
 export interface TplField {
   key: string
@@ -160,49 +157,6 @@ export const FORGE_TEMPLATES: ForgeTemplate[] = [
       doc('object-blueprint', asset, { class: 'ClassDefaults', name, props: {} }, { parent: v.parent.trim() }),
   },
   {
-    id: 'anim-locomotion',
-    kind: 'anim-blueprint',
-    label: () => t('动画蓝图：移动状态机'),
-    desc: () => t('一个 Locomotion 状态机，Idle 和 Move 两个状态互相转移'),
-    prefix: 'ABP_',
-    fields: [
-      {
-        key: 'skeleton',
-        label: () => t('骨架'),
-        placeholder: '/Game/Characters/Hero/SK_Hero_Skeleton',
-        required: true,
-        hint: () => t('没有骨架动画蓝图编译不过'),
-      },
-      { key: 'idle', label: () => t('Idle 动画'), placeholder: '/Game/Characters/Hero/Anims/A_Idle' },
-      { key: 'move', label: () => t('Move 动画'), placeholder: '/Game/Characters/Hero/Anims/A_Run' },
-    ],
-    build: (asset, _name, v) =>
-      doc(
-        'anim-blueprint',
-        asset,
-        {
-          class: 'AnimGraph',
-          name: 'AnimGraph',
-          children: [
-            {
-              class: 'StateMachine',
-              name: 'Locomotion',
-              entry: 'Idle',
-              transitions: [
-                { from: 'Idle', to: 'Move' },
-                { from: 'Move', to: 'Idle' },
-              ],
-              children: [
-                { class: 'State', name: 'Idle', props: { ...opt('sequence', v.idle), loop: true } },
-                { class: 'State', name: 'Move', props: { ...opt('sequence', v.move), loop: true } },
-              ],
-            },
-          ],
-        },
-        { skeleton: v.skeleton.trim() },
-      ),
-  },
-  {
     id: 'bt-selector',
     kind: 'behavior-tree',
     label: () => t('行为树：Selector + 等待'),
@@ -257,116 +211,6 @@ export const FORGE_TEMPLATES: ForgeTemplate[] = [
         children: [{ class: 'Row', name: 'Row_1', props: {} }],
       }),
   },
-  {
-    id: 'material-color',
-    kind: 'material',
-    label: () => t('材质：颜色参数'),
-    desc: () => t('一个 Color 向量参数接到基础色，导入后自动排版节点'),
-    prefix: 'M_',
-    build: (asset, name) =>
-      doc('material', asset, {
-        class: 'Material',
-        name,
-        props: {},
-        inputs: { BaseColor: 'Color' },
-        nodes: [
-          {
-            name: 'Color',
-            class: 'VectorParameter',
-            props: { ParameterName: 'Color', DefaultValue: { R: 1, G: 1, B: 1, A: 1 } },
-          },
-        ],
-      }),
-  },
-  {
-    id: 'material-texture',
-    kind: 'material',
-    label: () => t('材质：贴图采样'),
-    desc: () => t('一张贴图接到基础色'),
-    prefix: 'M_',
-    fields: [{ key: 'texture', label: () => t('贴图'), placeholder: '/Game/Textures/T_Wall.T_Wall' }],
-    build: (asset, name, v) =>
-      doc('material', asset, {
-        class: 'Material',
-        name,
-        props: {},
-        inputs: { BaseColor: 'Tex' },
-        nodes: [{ name: 'Tex', class: 'TextureSample', props: { ...opt('Texture', v.texture) } }],
-      }),
-  },
-  {
-    id: 'texture',
-    kind: 'texture',
-    label: () => t('纹理'),
-    desc: () => t('从源图导入一张 2D 纹理，导入设置写在 props'),
-    prefix: 'T_',
-    fields: [
-      {
-        key: 'source',
-        label: () => t('源图'),
-        placeholder: 'SourceArt/UI/T_Icon.png',
-        required: true,
-        hint: () => t('相对项目根的路径，也可以是绝对路径'),
-      },
-    ],
-    build: (asset, name, v) => doc('texture', asset, { class: 'Texture2D', name, source: v.source.trim(), props: {} }),
-  },
-  {
-    id: 'font',
-    kind: 'font',
-    label: () => t('字体'),
-    desc: () => t('一个运行时字体，第一个字体面是 Regular'),
-    prefix: 'F_',
-    fields: [
-      {
-        key: 'source',
-        label: () => t('Regular 的 ttf'),
-        placeholder: 'SourceArt/Fonts/MyFont-Regular.ttf',
-        required: true,
-        hint: () => t('相对项目根，必须真实存在'),
-      },
-    ],
-    build: (asset, name, v) =>
-      doc('font', asset, {
-        class: 'Font',
-        name,
-        props: { FontCacheType: 'Runtime' },
-        children: [
-          { class: 'FontFace', name: `${name}_Regular`, typeface: 'Regular', source: v.source.trim(), props: {} },
-        ],
-      }),
-  },
-  {
-    id: 'niagara',
-    kind: 'niagara',
-    label: () => t('Niagara 系统'),
-    desc: () => t('用一个模板发射器复制出发射器，系统层用户参数写在 props'),
-    prefix: 'NS_',
-    fields: [
-      {
-        key: 'emitter',
-        label: () => t('模板发射器'),
-        placeholder: '/Game/VFX/Emitters/NE_Sparks',
-        required: true,
-        hint: () => t('发射器的形状只能来自模板'),
-      },
-    ],
-    build: (asset, name, v) =>
-      doc('niagara', asset, {
-        class: 'NiagaraSystem',
-        name,
-        props: {},
-        children: [{ class: v.emitter.trim(), name: 'Emitter', props: {} }],
-      }),
-  },
-  {
-    id: 'map',
-    kind: 'map',
-    label: () => t('地图（世界设置）'),
-    desc: () => t('只管世界设置；地图不存在时导入会建一张只含世界设置的空地图'),
-    prefix: 'L_',
-    build: (asset) => doc('map', asset, { class: '/Script/Engine.WorldSettings', name: 'WorldSettings', props: {} }),
-  },
 ]
 
 /** 各 kind 的配置子目录（forge.kinds 拿不到时的兜底，和 UEKit ForgeKindRegistry 一致） */
@@ -376,18 +220,7 @@ export const DEFAULT_DIRS: Record<string, string> = {
   'data-table': 'table',
   'actor-blueprint': 'actor',
   'behavior-tree': 'bt',
-  'state-tree': 'state-tree',
-  'anim-blueprint': 'anim',
-  'anim-sequence': 'anim-seq',
-  'physics-asset': 'physics-asset',
-  skeleton: 'skeleton',
-  'skeletal-mesh': 'skeletal-mesh',
-  material: 'material',
-  map: 'map',
   'object-blueprint': 'object',
-  niagara: 'niagara',
-  texture: 'texture',
-  font: 'font',
 }
 
 /** 资产包路径（/Game/UI/WBP_X，也接受对象路径 /Game/UI/WBP_X.WBP_X）→ 规范的包路径和资产名；不像资产路径时返回 undefined */

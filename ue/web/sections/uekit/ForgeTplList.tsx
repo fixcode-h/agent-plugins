@@ -69,11 +69,6 @@ export function ForgeTplList({
           <ul className="ue:flex ue:flex-col ue:gap-0.5">{list.map(row)}</ul>
         </li>
       ))}
-      <li className="ue:px-2 ue:pt-2 ue:pb-1 ue:text-caption ue:leading-relaxed ue:text-subtle">
-        {t(
-          '动画序列、骨骼、骨骼网格体、物理资产要先有资产，在资源页「导出到 JSON」；状态树建议导出一份照着改，或让 AI 写。',
-        )}
-      </li>
     </ul>
   )
 }
