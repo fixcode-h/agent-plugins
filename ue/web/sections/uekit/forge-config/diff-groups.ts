@@ -11,7 +11,6 @@ const HEAD_FIELDS = new Set([
   'revision',
   'asset',
   'parent',
-  'skeleton',
   'blackboard',
   '$schema',
 ])

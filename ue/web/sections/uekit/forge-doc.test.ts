@@ -18,7 +18,7 @@ test('解析出错时给出大概的行号', () => {
 
 test('换资产：asset 换掉、和旧资产同名的根节点名跟着换、去掉模板说明、修订号归零', () => {
   const doc = retarget(
-    '{"template":{"label":"x"},"kind":"material","revision":5,"asset":"/Game/M/M_A","root":{"class":"Material","name":"M_A"}}',
+    '{"template":{"label":"x"},"kind":"data-asset","revision":5,"asset":"/Game/M/M_A","root":{"class":"/Script/MyGame.MyData","name":"M_A"}}',
     '/Game/M/M_B',
     'M_B',
   ) as Record<string, unknown>

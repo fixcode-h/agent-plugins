@@ -136,12 +136,7 @@ test('schema 里登记的段优先', () => {
   assert.deepEqual(sectionIds({ sections: ['head', 'root', { name: 'variables' }] }), ['root', 'variables'])
   assert.deepEqual(sectionIds({ 'x-forge': { sections: [{ id: 'rows' }] } }), ['rows'])
   assert.deepEqual(sectionIds({}), ['styles', 'root'])
-  assert.deepEqual(sectionIds(undefined, 'state-tree').slice(2), [
-    'parameters',
-    'evaluators',
-    'globalTasks',
-    'bindings',
-  ])
+  assert.deepEqual(sectionIds(undefined, 'umg-widget'), ['styles', 'root', 'animations'])
   assert.deepEqual(
     sectionIds({
       'x-forge': { sections: [{ name: 'header' }, { name: 'styles' }, { name: 'root' }, { name: 'animations' }] },
