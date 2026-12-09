@@ -942,7 +942,11 @@ async function sendInTab(tabId, payload, progress, jobId) {
   let conversationId = targetCid || convIdOfUrl((await chrome.tabs.get(tabId)).url)
   for (const tw = Date.now(); Date.now() - tw < 30000; ) {
     await sleep(1000)
-    const st = await tabMsg(tabId, { cmd: 'poll', anchor, known: snap.knownKeys }, 10000).catch(() => null)
+    const st = await tabMsg(
+      tabId,
+      { cmd: 'poll', anchor, known: snap.knownKeys, knownFiles: snap.knownFiles },
+      10000,
+    ).catch(() => null)
     conversationId = convIdOfUrl((await chrome.tabs.get(tabId)).url) || conversationId
     if (
       st &&
@@ -963,9 +967,12 @@ async function sendInTab(tabId, payload, progress, jobId) {
     conversationId,
     anchor,
     knownKeys: snap.knownKeys,
+    knownFiles: snap.knownFiles || [],
     snapUserTurns: snap.userTurns,
     snapText: snap.lastAssistantText,
     expectCount: payload.expectCount || 1,
+    // 要了 Blender 模型：图出完后再等回复里的 .blend 文件
+    expectFiles: !!payload.expectFiles,
     t0,
     tSubmit: Date.now(),
     deadline: t0 + timeoutMs,
@@ -1016,8 +1023,10 @@ async function waitAndFetch(ctx, progress) {
         checkCancel(ctx.id)
         if (Date.now() > ctx.deadline) {
           // 已经出了图（只是没等到「定稿」信号或数量不够）就交付已有的图，不整个算失败
-          if (s.st && s.st.images && s.st.images.length) {
-            progress(`等待超时，交付已出现的 ${s.st.images.length} 张图`)
+          if (s.st && ((s.st.images && s.st.images.length) || (s.st.files && s.st.files.length))) {
+            progress(
+              `等待超时，交付已出现的 ${s.st.images.length} 张图${s.st.files && s.st.files.length ? ` 和 ${s.st.files.length} 个文件` : ''}`,
+            )
             finalImages = s.st.images
             timedOut = true
             break
@@ -1028,9 +1037,11 @@ async function waitAndFetch(ctx, progress) {
           )
         }
         await sleep(1500)
-        const st = await tabMsg(tabId, { cmd: 'poll', anchor: ctx.anchor, known: ctx.knownKeys }, 10000).catch(
-          () => null,
-        )
+        const st = await tabMsg(
+          tabId,
+          { cmd: 'poll', anchor: ctx.anchor, known: ctx.knownKeys, knownFiles: ctx.knownFiles },
+          10000,
+        ).catch(() => null)
         if (!st) {
           await ensureContent(tabId).catch(() => {})
           continue
@@ -1081,6 +1092,7 @@ function judge(ctx, s, st, progress) {
   }
 
   let done = null
+  const files = st.files || []
   if (st.images.length) {
     // 稳定性按图的 alt + 原图尺寸判断（切换对话后页面会给图换新的 blob 地址，不能用地址）
     const sig = st.images.map((i) => `${i.alt}|${i.nw}x${i.nh}`).join(',')
@@ -1094,6 +1106,18 @@ function judge(ctx, s, st, progress) {
         (!st.progress && s.stableCount >= 15))
     )
       done = st.images
+    // 要了模型但文件还没出现：回复可能还在写（ChatGPT 先出图、再在沙箱里建模），再等一会儿；
+    // 回复停下 40 秒还没有文件就先交付图，结果里说明没取到模型
+    if (done && ctx.expectFiles && !files.length) {
+      if (!s.noFileSince) s.noFileSince = Date.now()
+      if (Date.now() - s.noFileSince < 40000) done = null
+    }
+  } else if (files.length && !st.generating) {
+    // 只有文件没有新图（例如「把刚才那张做成 Blender 模型」）：文件列表稳定两轮就交付
+    const sig = files.map((f) => f.key).join(',')
+    s.stableCount = sig === s.lastSig ? s.stableCount + 1 : 0
+    s.lastSig = sig
+    if (s.stableCount >= 2) done = []
   } else if (!st.generating) {
     if (!s.idleSince) s.idleSince = Date.now()
     const grace = st.pending || !replyIsNew ? 180000 : s.sawGenerating ? 30000 : 60000
@@ -1109,7 +1133,7 @@ function judge(ctx, s, st, progress) {
   }
   const pctText = st.progress ? `${st.progress.stage ? st.progress.stage + ' ' : ''}${st.progress.percent}%` : ''
   // 进度或出图数一有变化就立刻汇报；没变化时每 5 秒报一次心跳，外部据此知道任务还活着
-  const sig2 = `${pctText}|${st.images.length}`
+  const sig2 = `${pctText}|${st.images.length}|${files.length}`
   if (!done && (sig2 !== s.lastPct || Date.now() - s.lastProgress > 5000)) {
     s.lastProgress = Date.now()
     s.lastPct = sig2
@@ -1118,8 +1142,12 @@ function judge(ctx, s, st, progress) {
       pctText
         ? `生图中：${pctText}（${sec}s）`
         : st.images.length
-          ? `已出现 ${st.images.length} 张图，等待定稿（${sec}s）`
-          : `等待 ChatGPT 生图（${sec}s）`,
+          ? ctx.expectFiles && !files.length && !st.generating
+            ? `已出 ${st.images.length} 张图，等回复里的 Blender 模型（${sec}s）`
+            : `已出现 ${st.images.length} 张图，等待定稿（${sec}s）`
+          : files.length
+            ? `回复里有 ${files.length} 个文件，等它写完（${sec}s）`
+            : `等待 ChatGPT 生图（${sec}s）`,
       {
         phase: 'generate',
         percent: st.progress ? st.progress.percent : null,
@@ -1130,6 +1158,100 @@ function judge(ctx, s, st, progress) {
     )
   }
   return done
+}
+
+// 回复里的文件附件（.blend 等）：在页面里取（要用页面的登录状态），取不到的记原因，不让整个任务失败
+async function fetchFiles(tabId, list, conversationId, progress) {
+  const files = []
+  const fileErrors = []
+  if (list.length) progress(`取回 ${list.length} 个文件（${list.map((f) => f.name).join('、')}）`, { phase: 'fetch' })
+  for (const f of list) {
+    let r = f.button
+      ? await downloadByClick(tabId, f.name).catch((e) => ({ ok: false, error: e.message }))
+      : await tabMsg(tabId, { cmd: 'fetchFile', file: f, conversationId }, 180000).catch((e) => ({
+          ok: false,
+          error: e.message,
+        }))
+    if (r && !r.ok && r.downloadUrl) {
+      const b = await bgFetch(r.downloadUrl).catch((e) => ({ ok: false, error: e.message }))
+      r = b.ok
+        ? { ok: true, name: f.name, mime: 'application/octet-stream', base64: b.base64 }
+        : { ...r, error: `${r.error}；后台 ${b.error}` }
+    }
+    if (r && r.ok)
+      files.push(
+        r.diskPath
+          ? { name: f.name, diskPath: r.diskPath }
+          : { name: r.name || f.name, mime: r.mime, base64: r.base64 },
+      )
+    else
+      fileErrors.push(
+        `${f.name}：${(r && r.error) || '没有回应'}${f.html ? `（页面元素：${f.html.slice(0, 300)}）` : ''}`,
+      )
+  }
+  return { files, fileErrors }
+}
+
+// 点页面上的「下载 <文件名>」按钮，接住浏览器开始的这次下载：
+// 先按下载地址自己取（https 由后台取，blob: 交回页面取），取到就取消下载、从下载列表里删掉，不在下载目录留文件；
+// 取不到就等它下载完，把磁盘路径交给插件（插件和浏览器在同一台机器上）去读
+function downloadByClick(tabId, name) {
+  return new Promise((resolve, reject) => {
+    let item = null
+    let fetching = null
+    let settled = false
+    const done = (v, err) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      chrome.downloads.onCreated.removeListener(onCreated)
+      chrome.downloads.onChanged.removeListener(onChanged)
+      err ? reject(err) : resolve(v)
+    }
+    const timer = setTimeout(() => done(null, new Error('点了下载按钮，但 60 秒内浏览器没有开始下载')), 60000)
+    const tryFetch = async (url) => {
+      if (/^https?:/i.test(url)) {
+        const b = await bgFetch(url).catch((e) => ({ ok: false, error: e.message }))
+        if (b.ok) return { ok: true, mime: 'application/octet-stream', base64: b.base64 }
+      }
+      return tabMsg(tabId, { cmd: 'fetchUrl', url }, 120000).catch((e) => ({ ok: false, error: e.message }))
+    }
+    const onCreated = async (it) => {
+      if (item || settled) return
+      const fname = (it.filename || '').split(/[\\/]/).pop()
+      // 只认这次的：文件名对得上，或者文件名还没定下来但扩展名对得上
+      const ext = name.split('.').pop().toLowerCase()
+      if (fname && !fname.includes(name) && !fname.toLowerCase().endsWith('.' + ext)) return
+      item = it
+      fetching = tryFetch(it.finalUrl || it.url)
+      const r = await fetching
+      if (r && r.ok) {
+        await chrome.downloads.cancel(it.id).catch(() => {})
+        await chrome.downloads.removeFile(it.id).catch(() => {})
+        await chrome.downloads.erase({ id: it.id }).catch(() => {})
+        done({ ok: true, name, mime: r.mime, base64: r.base64 })
+      }
+      // 取不到：等下载完成（onChanged）
+    }
+    const onChanged = async (d) => {
+      if (!item || d.id !== item.id || !d.state) return
+      if (d.state.current === 'complete') {
+        // 小文件常常在自己取完之前就下载完了：先等自己取的结果，取到了由 onCreated 那边交付（并删掉下载的文件）
+        if (fetching && (await fetching.catch(() => null))?.ok) return
+        const [it] = await chrome.downloads.search({ id: item.id })
+        if (it && it.filename) done({ ok: true, name, diskPath: it.filename })
+        else done(null, new Error('下载完成了，但拿不到文件位置'))
+      } else if (d.state.current === 'interrupted')
+        done(null, new Error('浏览器下载中断：' + ((d.error && d.error.current) || '')))
+    }
+    chrome.downloads.onCreated.addListener(onCreated)
+    chrome.downloads.onChanged.addListener(onChanged)
+    tabMsg(tabId, { cmd: 'clickDownload', name })
+      .then((r) => {
+        if (!r || !r.ok) done(null, new Error((r && r.error) || '点下载按钮失败'))
+      })
+      .catch((e) => done(null, e))
+  })
 }
 
 async function fetchImages(ctx, finalImages, st, timedOut, progress) {
@@ -1157,8 +1279,11 @@ async function fetchImages(ctx, finalImages, st, timedOut, progress) {
   }
   const finalTab = await chrome.tabs.get(tabId)
   const cid = ctx.conversationId || convIdOfUrl(finalTab.url)
+  const { files, fileErrors } = await fetchFiles(tabId, (st && st.files) || [], cid, progress)
   return {
     images,
+    files,
+    fileErrors,
     assistantText: st ? st.lastAssistantText : '',
     conversationUrl: cid ? new URL('/c/' + cid, NEW_CHAT_URL).href : finalTab.url,
     conversationId: cid,

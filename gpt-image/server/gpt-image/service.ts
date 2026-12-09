@@ -2,10 +2,17 @@
  * 生图、改图、批量的执行（照搬原版 toolGenerate / toolEdit / toolBatch，结果改成紧凑 JSON 对象）。
  * 工具（tools.ts）和给别的插件用的提供方（provider.ts）都走这里，排队、并发、对话归属只有一份。
  */
+import { statSync } from 'node:fs'
 import path from 'node:path'
 import { decodePng, encodePng } from '../image.ts'
 import { chromaKey } from '../../shared/raster.ts'
-import type { ImageFile, ImageJob, ImageResult } from '../../shared/gpt-image/types.ts'
+import {
+  attachmentKind,
+  type ImageFile,
+  type ImageJob,
+  type ImageResult,
+  type ModelFile,
+} from '../../shared/gpt-image/types.ts'
 import {
   buildPrompt,
   checkBrief,
@@ -19,10 +26,19 @@ import {
   type Region,
 } from './brief.ts'
 import type { ConvBook } from './convs.ts'
-import { dotPrompt, dotRoute } from './dot-route.ts'
+import { dotModelPrompt, dotPrompt, dotRoute } from './dot-route.ts'
 import { BridgeError, cancelError, type BridgeHost } from './host.ts'
 import { transparencyNote } from './png.ts'
-import { readReferences, saveImages, type SavedImage, type WireImage } from './save.ts'
+import {
+  readReferences,
+  saveAttachments,
+  saveImages,
+  type SaveOpts,
+  type SavedFile,
+  type SavedImage,
+  type WireFile,
+  type WireImage,
+} from './save.ts'
 
 /** 一次调用的环境：谁发起的（面板对话）、相对路径按哪个目录算、默认存哪、进度和取消 */
 export interface CallEnv {
@@ -116,6 +132,57 @@ function metaOf(tool: string, prompt: string, a: Record<string, unknown>, r: any
   }
 }
 
+/** 扩展回报的附件：只收白名单扩展名（3D 模型和压缩包），其他（脚本、文本）不落盘 */
+function wireFiles(r: any): WireFile[] {
+  const list = Array.isArray(r?.files) ? (r.files as WireFile[]) : []
+  return list.filter(
+    (f) =>
+      f &&
+      attachmentKind(String(f.name)) !== 'other' &&
+      ((typeof f.base64 === 'string' && f.base64) || (typeof f.diskPath === 'string' && okDiskFile(f.diskPath))),
+  )
+}
+
+/** 扩展报来的下载路径：必须是存在的普通文件、不超过 200MB（扩展名按 ChatGPT 页面上的文件名查过了；浏览器下载中的临时名可能没有扩展名） */
+function okDiskFile(p: string) {
+  try {
+    if (!path.isAbsolute(p)) return false
+    const st = statSync(p)
+    return st.isFile() && st.size <= 200 * 1024 * 1024
+  } catch {
+    return false
+  }
+}
+
+const modelOf = (f: SavedFile): ModelFile & { from?: string } => ({
+  ...(f.from ? { from: f.from } : {}),
+  path: f.path,
+  name: f.name,
+  kind: attachmentKind(f.name || f.path),
+  kb: Math.round(f.bytes / 1024),
+})
+
+/** 模型相关的说明：取到了怎么用；要了没取到说清楚原因 */
+function modelNotes(models: ModelFile[], wanted: boolean, r: any): string[] {
+  const out: string[] = []
+  const missed = (r?.fileErrors ?? []) as string[]
+  if (models.length)
+    out.push(
+      `ChatGPT 附带了 ${models.length} 个模型文件（见 models）。.blend 用 Blender 打开；在 Blender 插件的模型对话里用 blender_python 执行 bpy.data.libraries.load(<路径>) 把物体追加进当前场景（技能 gpt-image 的「Blender 模型」一节有现成代码）`,
+    )
+  const copied = models.filter((m) => (m as { from?: string }).from)
+  if (copied.length)
+    out.push(
+      `浏览器把 ${copied.length} 个文件也下载到了下载目录（${copied.map((m) => (m as { from?: string }).from).join('、')}），用不着可以删掉`,
+    )
+  if (missed.length) out.push(`有附件没取回：${missed.join('；')}`)
+  else if (wanted && !models.length)
+    out.push(
+      '要了 Blender 模型，但 Dot 的回复里没有可下载的 .blend：看附带的文字；可以把出好的图作为 reference_images、raw=true、blender_model=true 再要一次（prompt 写「把附件这张图做成可编辑的 Blender 模型」）',
+    )
+  return out
+}
+
 export function createService(d: ServiceDeps) {
   const report = (env: CallEnv) => (m: string, job: ImageJob) => env.onProgress?.(m, job)
 
@@ -129,21 +196,42 @@ export function createService(d: ServiceDeps) {
     const warnings = checkBrief(a)
     const count = clampCount(a.count)
     // 多张时默认超时按张数放宽
-    const timeoutSec = Math.min(Math.max(Number(a.timeout_sec) || 300 * Math.max(1, Math.ceil(count / 2)), 30), 1800)
+    // 要 Blender 模型时 ChatGPT 还要在沙箱里跑 Blender 建模，默认至少 15 分钟
+    const timeoutSec = Math.min(
+      Math.max(
+        Number(a.timeout_sec) || Math.max(300 * Math.max(1, Math.ceil(count / 2)), a.blender_model ? 900 : 0),
+        30,
+      ),
+      1800,
+    )
     const cfg = d.config?.() ?? {}
-    const dot =
-      a.via === 'chatgpt'
+    // Blender 模型目前只走 Dot（用户 2026-12-09：Dot 出模型快得多），不管 via 和插件设置
+    const dot = a.blender_model
+      ? dotRoute({ ...cfg, dotMode: 'all' }, 'agent')
+      : a.via === 'chatgpt'
         ? undefined
         : a.via === 'dot'
           ? dotRoute({ ...cfg, dotMode: 'all' }, 'agent')
           : dotRoute(cfg, 'agent')
     if (dot === 'missing')
-      throw new BridgeError('要走 Dot 出图，但插件设置里没填 Dot 链接：请用户在 设置 → 插件 → GPT 生图 里填', 'bad-arg')
+      throw new BridgeError(
+        a.blender_model
+          ? '要 Blender 模型只能走 Dot，但插件设置里没填 Dot 链接：请用户在 设置 → 插件 → GPT 生图 里填「Dot 链接」'
+          : '要走 Dot 出图，但插件设置里没填 Dot 链接：请用户在 设置 → 插件 → GPT 生图 里填',
+        'bad-arg',
+      )
     const prompt = buildPrompt(a)
     const references = readReferences(a.reference_images, env.cwd)
     const r = await d.host.generate(
       dot
-        ? { prompt: dotPrompt(prompt), expectCount: a.raw ? 1 : count, references, site: 'dot', dotUrl: dot }
+        ? {
+            prompt: a.blender_model ? dotModelPrompt(prompt) : dotPrompt(prompt),
+            expectCount: a.raw ? 1 : count,
+            expectFiles: !!a.blender_model,
+            references,
+            site: 'dot',
+            dotUrl: dot,
+          }
         : {
             prompt,
             expectCount: a.raw ? 1 : count,
@@ -165,17 +253,28 @@ export function createService(d: ServiceDeps) {
         onHostJob: env.onHostJob,
       },
     )
-    if (!r?.images?.length) throw new BridgeError('没有取到图片：ChatGPT 可能只回了文字，看页签里的回复')
+    const wired = wireFiles(r)
+    // 只要模型（例如「把刚才那张做成 Blender 模型」）时回复里可以没有新图
+    if (!r?.images?.length && !wired.length)
+      throw new BridgeError(
+        a.blender_model
+          ? '没有取到图片，也没有取到模型文件：ChatGPT 可能只回了文字，看页签里的回复'
+          : '没有取到图片：ChatGPT 可能只回了文字，看页签里的回复',
+      )
+    r.images ??= []
     if (a.transparent_background && a.transparent_mode === 'green') r.images = keyGreen(r.images)
     const conv = d.convs.remember(env.owner, r, a.name || String(a.prompt))
-    const files = saveImages(r.images, {
+    const saveOpts: SaveOpts = {
       dir: env.outDir,
       cwd: env.cwd,
       outputPath: a.output_path,
       name: a.name || String(a.prompt),
       metadata: a.write_metadata === false ? false : metaOf('generate', prompt, { ...a }, r, conv?.id),
-    })
+    }
+    const files = saveImages(r.images, saveOpts)
+    const models = saveAttachments(wired, saveOpts, files[0]?.path).map(modelOf)
     const notes = commonNotes(r, d, references.length)
+    notes.push(...modelNotes(models, !!a.blender_model, r))
     if (!a.raw && count > 1 && files.length < count)
       notes.unshift(`要了 ${count} 张，ChatGPT 只出了 ${files.length} 张`)
     if (a.transparent_background) notes.push(transparencyNote(files))
@@ -184,10 +283,11 @@ export function createService(d: ServiceDeps) {
     return {
       ok: true,
       files: files.map(fileOf),
+      ...(models.length ? { models } : {}),
       conversation: conv?.id,
       elapsedSec: r.elapsedSec,
       ...(warnings.length ? { warnings } : {}),
-      notes: [...notes.filter(Boolean), '用读图片的方式打开 files 里的路径，对照需求检查'],
+      notes: [...notes.filter(Boolean), ...(files.length ? ['用读图片的方式打开 files 里的路径，对照需求检查'] : [])],
       images: r.images,
     }
   }
@@ -261,7 +361,12 @@ export function createService(d: ServiceDeps) {
       !r
         ? { ok: false, error: '已跳过' }
         : r.ok
-          ? { ok: true, files: (r.files ?? []).map((f) => f.path), conversation: r.conversation }
+          ? {
+              ok: true,
+              files: (r.files ?? []).map((f) => f.path),
+              ...(r.models?.length ? { models: r.models.map((m) => m.path) } : {}),
+              conversation: r.conversation,
+            }
           : { ok: false, error: r.error },
     )
     const okN = out.filter((x) => x.ok).length
@@ -270,6 +375,7 @@ export function createService(d: ServiceDeps) {
       ok: okN > 0,
       items: out,
       files: results.flatMap((r) => r?.files ?? []),
+      ...(results.some((r) => r?.models?.length) ? { models: results.flatMap((r) => r?.models ?? []) } : {}),
       ...(warnings.length ? { warnings } : {}),
       notes: [
         `批量完成 ${okN}/${n}（${parallel ? '并发，每项一个新对话' : '串行，同一对话'}）`,
@@ -364,20 +470,24 @@ export function createService(d: ServiceDeps) {
     if (!r?.images?.length) throw new BridgeError('没有取到修改后的图片：ChatGPT 可能只回了文字，看页签里的回复')
     const name = a.name || (local ? path.basename(a.image_path!, path.extname(a.image_path!)) + '_edit' : 'edit')
     const conv = d.convs.remember(env.owner, r, name)
-    const files = saveImages(r.images, {
+    const editOpts: SaveOpts = {
       dir: env.outDir,
       cwd: env.cwd,
       outputPath: a.output_path,
       name,
       metadata:
         a.write_metadata === false ? false : metaOf(local ? 'edit-local' : 'edit', prompt, { ...a }, r, conv?.id),
-    })
+    }
+    const files = saveImages(r.images, editOpts)
+    const models = saveAttachments(wireFiles(r), editOpts, files[0]?.path).map(modelOf)
     const notes = commonNotes(r, d, references.length)
+    notes.push(...modelNotes(models, false, r))
     if (r.edit?.log?.length) notes.push(`编辑步骤：${r.edit.log.join('；')}`)
     if (a.remove_background) notes.push(transparencyNote(files))
     return {
       ok: true,
       files: files.map(fileOf),
+      ...(models.length ? { models } : {}),
       conversation: conv?.id,
       elapsedSec: r.elapsedSec,
       ...(warnings.length ? { warnings } : {}),

@@ -8,7 +8,8 @@ import { ConvBook } from './convs.ts'
 import { BridgeError, convIdOf, laneOf, overallPercent, parseRetryMs } from './host.ts'
 import { placeExtension } from './extension-files.ts'
 import { bundledSkills, servableImage } from './routes.ts'
-import { saveImages } from './save.ts'
+import { saveAttachments, saveImages } from './save.ts'
+import { attachmentKind } from '../../shared/gpt-image/types.ts'
 
 const good = {
   user_request: '画个药水瓶图标',
@@ -125,4 +126,37 @@ test('replaceDir：升级时旧版多出来的文件不留', async () => {
   assert.equal(readFileSync(path.join(dir, 'manifest.json'), 'utf8'), '{"version":"2"}')
   assert.equal(existsSync(path.join(dir, 'stale.js')), false)
   assert.equal(existsSync(dir + '.new') || existsSync(dir + '.old'), false)
+})
+
+test('Blender 模型：要模型时提示词末尾加要求；附件存在第一张图旁边、同名换扩展名，名字里的路径不信任', () => {
+  assert.doesNotMatch(buildPrompt(good), /Blender/)
+  const p = buildPrompt({ ...good, blender_model: true })
+  assert.match(p, /\.blend 文件/)
+  assert.match(p, /UV/)
+  assert.match(
+    buildPrompt({ raw: true, prompt: '把刚才那张做成模型', blender_model: true }),
+    /^把刚才那张做成模型\n另外/,
+  )
+
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'gi-att-'))
+  const img = path.join(dir, '20261209_potion.png')
+  writeFileSync(img, 'x')
+  const opts = { dir, cwd: dir, name: 'potion', metadata: false as const }
+  const files = [
+    { name: '../../evil/Potion.blend', base64: Buffer.from('BLENDER').toString('base64') },
+    { name: 'Potion.blend', base64: Buffer.from('B2').toString('base64') },
+  ]
+  const saved = saveAttachments(files, opts, img)
+  assert.equal(saved[0].path, path.join(dir, '20261209_potion.blend'))
+  assert.equal(saved[1].path, path.join(dir, '20261209_potion_2.blend'))
+  assert.equal(saved[0].name, 'Potion.blend')
+  assert.equal(readFileSync(saved[0].path, 'utf8'), 'BLENDER')
+  // 没有图时按时间_名字存进默认目录
+  const alone = saveAttachments([{ name: 'kit.zip', base64: 'AA==' }], opts)
+  assert.match(path.basename(alone[0].path), /^\d{8}_\d{6}_potion\.zip$/)
+
+  assert.equal(attachmentKind('a.BLEND'), 'blend')
+  assert.equal(attachmentKind('a.glb'), '3d')
+  assert.equal(attachmentKind('a.zip'), 'archive')
+  assert.equal(attachmentKind('a.py'), 'other')
 })

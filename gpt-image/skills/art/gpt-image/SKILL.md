@@ -1,6 +1,6 @@
 ---
 name: gpt-image
-description: 用用户浏览器里已登录的 ChatGPT 网页（GPT 生图）生成图片、在原图上修改、去背景，并拿回本地使用（配合 Agent 面板 GPT 生图插件的 gptimage_generate、gptimage_edit、gptimage_status 工具）。需要图片素材时使用：概念图、角色 / 道具设定图、图标、UI 元素、贴图 / 材质参考、宣传图、透明背景贴花，或用户说「用 GPT / ChatGPT 生图」「画一张」「出一张图」「生成图片素材」「把这张图改一下」「去掉背景」。也用于一次出多张、批量出一组图，以及生图出错（扩展没连上、超时、额度受限）时排查。
+description: 用用户浏览器里已登录的 ChatGPT 网页（GPT 生图）生成图片、在原图上修改、去背景，并拿回本地使用（配合 Agent 面板 GPT 生图插件的 gptimage_generate、gptimage_edit、gptimage_status 工具）。也用于让 ChatGPT 按图附上可编辑的 Blender 模型（.blend），再接到 Blender 里用。需要图片素材时使用：概念图、角色 / 道具设定图、图标、UI 元素、贴图 / 材质参考、宣传图、透明背景贴花，或用户说「用 GPT / ChatGPT 生图」「画一张」「出一张图」「生成图片素材」「把这张图改一下」「去掉背景」。也用于一次出多张、批量出一组图，以及生图出错（扩展没连上、超时、额度受限）时排查。
 compatibility: 出图靠 GPT 生图插件的 gptimage_* 工具：在面板里，或按插件页「接入其他 Agent」接上后才能用
 metadata:
   agent-panel: panel-only
@@ -25,7 +25,7 @@ metadata:
 | `gptimage_edit`     | **基于原图**修改：整体要求、局部意见（`regions`）、去背景。原图可以是本对话 ChatGPT 对话里生成的图，也可以是本地图片（`image_path`）        |
 | `gptimage_status`   | 扩展连没连上、版本对不对、有哪些 ChatGPT 页签（登录没有、忙不忙）、额度熔断、本对话开过的 ChatGPT 对话                                      |
 
-结果是一段 JSON：`ok`、`files`（`path`、`width`、`height`、`kb`）、`conversation`（这次用的 ChatGPT 对话 id）、`warnings`（需求单写法问题）、`notes`（附件核对、超时、透明核验、ChatGPT 附带的文字）；批量另有 `items`（每项一行）。出错时是 `ok: false` + `error` + `code`。
+结果是一段 JSON：`ok`、`files`（`path`、`width`、`height`、`kb`）、`models`（ChatGPT 附带的模型文件：`path`、`name`、`kind`、`kb`，见「Blender 模型」）、`conversation`（这次用的 ChatGPT 对话 id）、`warnings`（需求单写法问题）、`notes`（附件核对、超时、透明核验、ChatGPT 附带的文字）；批量另有 `items`（每项一行）。出错时是 `ok: false` + `error` + `code`。
 
 ## 流程
 
@@ -111,6 +111,37 @@ python <技能目录>/tools/imgtool.py light   基础色.png 高度图.png      
 | 要了透明背景                       | `alpha`                                                                                                     |
 | 出的是可平铺贴图                   | `seam` + `tile`；不合格用 `offset` 看接缝在哪，再让 ChatGPT 改或重出                                        |
 | 出的是基础色贴图                   | `light`：朝某一边的边普遍更亮，就是画进了光照。高度图也可以查（两个参数都传高度图）：高度图不该有方向性明暗 |
+
+## Blender 模型（`blender_model`）
+
+ChatGPT 现在能在回复里附上「可编辑的 Blender 模型」：它在自己的代码沙箱里用 Blender 按图建模，把 `.blend` 作为文件附在回复里。**目前只走 Dot**（插件设置里的 Dot 链接，用户 2026-12-09 定：Dot 出模型快得多），不管 `via` 和「交给 Dot 出图」开关；没填 Dot 链接会直接报错，让用户去填。插件把回复里的模型文件（`.blend`，也收 `.glb`、`.fbx`、`.obj`、`.zip` 等）取回，存在图片旁边（同名，换扩展名），结果的 `models` 列出路径；对话里的卡片也会列出来。
+
+- **什么时候要**：用户要模型、要照图建模、要能在 Blender 里改造型的道具 / 场景小件时，`gptimage_generate` 加 `blender_model: true`。Dot 一次只做一件事，排队；不要顺手加。
+- **照已有的图建模**：`reference_images` 传那张图，`raw: true`，`blender_model: true`，`prompt` 写「把附件这张图做成可编辑的 Blender 模型」。这时回复里可以没有新图，只有模型。
+- **没拿到模型**：`notes` 会说明（回复里没有 .blend、或下载失败的原因和页面元素）。先看附带的文字：它可能只给了脚本或说做不了；可以按上一条再要一次。
+- **插件替你加的要求**：`blender_model: true` 时提示词末尾自动加一段建模要求：**一比一还原**图里的造型、比例、部件数量、配色和细节（用户 2026-12-09 强调），需要的**纹理贴图由 ChatGPT 自己生成**、按 UV 贴上并打包进 .blend；单位米、Z 朝上、原点在底面中心或拼接点；每个网格有 UV、部件名写清；同类表面共用一个带贴图的材质、只挂用到的；修改器应用、不留 n-gon / 重复顶点 / 开口面片；只放一个场景，拼接点用 `SOCKET_` 空物体。后几条是照真实样例里的毛病定的，见下面「常见毛病」。用户对模型另有要求（面数上限、要碰撞体、要某种拼接网格尺寸）写进 `extra`。
+- **验收**：模型是 ChatGPT 按图估的，先跑检查脚本 `tools/blendcheck.py`（只读）：`blender -b <模型.blend> --python <技能目录>/tools/blendcheck.py`，或在 Blender 插件的 `blender_python` 里 `exec(open(r"<技能目录>/tools/blendcheck.py").read())`。它列出没 UV、多余材质槽、未应用的修改器和变换、n-gon、重复顶点、开口面片、通用名字、重叠摆放、拼接点和碰撞体的问题。再用 `blender_scene` 看物体、尺寸和面数，渲染一张和原图对比；小毛病直接在 Blender 里修（合并顶点、应用修改器、Smart UV Project、改名），比反复让 ChatGPT 重做快。和原图对不上（少部件、比例走样、颜色花纹不对）不算完成：在同一个 Dot 里指出哪里不一样让它改，贴图缺了或糊了也可以用 `gptimage_generate` 按 UV 布局单独出贴图（可平铺的材质见技能 material-from-reference）。
+
+**常见毛病**（2026-12 用户给的真实样例：一套红砖赛道拼接件，4 个场景、47 个网格、2.1 万三角面）：造型、尺寸（米、4 m 网格）、拼接点空物体、部件说明（自定义属性 `spec`）都不错；但 47 个网格全都没有 UV、每个都挂着 23–28 个材质槽（整套调色板，颜色深浅靠不同材质）、倒角和加权法线修改器没应用、一半网格叫 Body.001 / Trim 这种通用名、11 个网格有 n-gon、3 个有重复顶点、拼接点叫 SNAP_IN / SNAP_OUT（UE 不认）、没有碰撞体、分成 4 个场景。进引擎前这些都要处理。
+
+
+
+**接到 Blender 插件**：Blender 插件的模型对话里有 `blender_python`（在这个对话自己的后台 Blender 里执行 bpy），用它把 `.blend` 里的物体追加进当前场景（路径用结果里 `models[].path` 的绝对路径）：
+
+```python
+import bpy
+path = r"<models[].path>"
+with bpy.data.libraries.load(path, link=False) as (src, dst):
+    dst.objects = list(src.objects)
+coll = bpy.data.collections.new("GPT_Model")
+bpy.context.scene.collection.children.link(coll)
+for ob in dst.objects:
+    if ob is not None and ob.type not in {"CAMERA", "LIGHT"}:
+        coll.objects.link(ob)
+print([ (o.name, o.type, tuple(round(v, 3) for v in o.dimensions)) for o in coll.objects ])
+```
+
+要整份打开（替换当前场景）用 `bpy.ops.wm.open_mainfile(filepath=path)`；只要网格换成 `.glb` / `.fbx` 用 `bpy.ops.import_scene.gltf` / `import_scene.fbx`。不在 Blender 插件里时，把路径告诉用户用 Blender 直接打开。
 
 ## 修改已有图片（`gptimage_edit`）
 

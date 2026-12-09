@@ -123,3 +123,53 @@ export function saveImages(images: WireImage[], o: SaveOpts): SavedImage[] {
     return entry
   })
 }
+
+/** 扩展取回的回复附件（.blend 等）：name 是 ChatGPT 页面上的文件名 */
+export interface WireFile {
+  name: string
+  mime?: string
+  /** 内容；扩展没能直接取到时为空，改给 diskPath */
+  base64?: string
+  /** 浏览器已经把文件下载到了这里（和插件同一台机器）：插件复制一份过来，原文件留在下载目录 */
+  diskPath?: string
+}
+
+export interface SavedFile {
+  path: string
+  name: string
+  bytes: number
+  /** 从浏览器下载目录复制来的：原文件位置 */
+  from?: string
+}
+
+/**
+ * 附件存在图片旁边：有图时和第一张图同名（换成附件自己的扩展名），没图时按「时间_名字」；同名冲突加 _2。
+ * 文件名只取 ChatGPT 给的扩展名（白名单），名字本身不信任页面（防 ../ 之类）
+ */
+export function saveAttachments(files: WireFile[], o: SaveOpts, nextTo?: string): SavedFile[] {
+  let dir = o.dir
+  let stem: string
+  if (nextTo) {
+    dir = path.dirname(nextTo)
+    stem = path.basename(nextTo).replace(/\.[^.]+$/, '')
+  } else {
+    const target = o.outputPath ? resolveIn(o.cwd, o.outputPath) : undefined
+    if (target && (/[/\\]$/.test(o.outputPath!) || (existsSync(target) && statSync(target).isDirectory()))) dir = target
+    else if (target) {
+      dir = path.dirname(target)
+      stem = path.basename(target).replace(/\.[^.]+$/, '')
+    }
+    stem ??= `${stamp()}_${slugify(o.name)}`
+  }
+  mkdirSync(dir, { recursive: true })
+  const used = new Set<string>()
+  return files.map((f) => {
+    const ext = (/\.([a-z0-9]{1,6})$/i.exec(f.name)?.[1] || 'bin').toLowerCase()
+    let file = path.join(dir, `${stem}.${ext}`)
+    for (let i = 2; used.has(file) || existsSync(file); i++) file = path.join(dir, `${stem}_${i}.${ext}`)
+    used.add(file)
+    const buf = f.diskPath ? readFileSync(f.diskPath) : Buffer.from(f.base64 || '', 'base64')
+    writeFileSync(file, buf)
+    return { path: file, name: path.basename(String(f.name || '')).slice(0, 120), bytes: buf.length, from: f.diskPath }
+  })
+}
