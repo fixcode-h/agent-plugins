@@ -5,7 +5,6 @@
 用法（任选一种）：
   blender -b 模型.blend --python blendcheck.py            # 命令行，检查打开的文件
   blender -b 模型.blend --python blendcheck.py -- --json  # 输出 JSON
-  在 Blender 插件的 blender_python 里：exec(open(r"<这个文件>").read())  # 检查当前场景所在的文件
 """
 import bpy
 import collections

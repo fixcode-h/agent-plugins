@@ -168,7 +168,7 @@ function modelNotes(models: ModelFile[], wanted: boolean, r: any): string[] {
   const missed = (r?.fileErrors ?? []) as string[]
   if (models.length)
     out.push(
-      `ChatGPT 附带了 ${models.length} 个模型文件（见 models）。.blend 用 Blender 打开；在 Blender 插件的模型对话里用 blender_python 执行 bpy.data.libraries.load(<路径>) 把物体追加进当前场景（技能 gpt-image 的「Blender 模型」一节有现成代码）`,
+      `ChatGPT 附带了 ${models.length} 个模型文件（见 models）。先用本机 Blender 命令行跑技能 gpt-image 的 tools/blendcheck.py 检查（blender -b <路径> --python blendcheck.py），对照、修整、导出见技能「Blender 模型」一节`,
     )
   const copied = models.filter((m) => (m as { from?: string }).from)
   if (copied.length)
