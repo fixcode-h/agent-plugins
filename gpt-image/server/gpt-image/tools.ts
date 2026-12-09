@@ -62,8 +62,11 @@ const BRIEF = {
     type: 'string',
     enum: ['auto', 'chatgpt', 'dot'],
     description:
-      '在哪出图：auto（默认）按插件设置；chatgpt 普通 ChatGPT 对话；dot 交给插件设置里的 Dot（chatgpt.com/dots 里的聊天助手，会先想再画，慢，一次一张排队）。用户点名要 Dot 出时才传 dot。',
+      '在哪出图：auto（默认）按插件设置（面板里的默认做法）；chatgpt 普通 ChatGPT 对话；dot 交给 Dot（chatgpt.com/dots 里的聊天助手，会先想再画，慢，一次一张排队），链接用 dot_url，没传用插件设置里的、再没有用上次传过的。用户点名要 Dot 出时才传 dot。',
   },
+  dot_url: str(
+    'Dot 对话的链接（https://chatgpt.com/dots/…）。传了就走这个 Dot（via 不用再写 dot，via=chatgpt 时不走），不需要插件设置；插件会记住，之后不传也用它。用户给了 Dot 链接、或者报错说不知道用哪个 Dot 时传。',
+  ),
   transparent_mode: {
     type: 'string',
     enum: ['native', 'green'],
@@ -71,7 +74,7 @@ const BRIEF = {
       '透明背景怎么做（只在 transparent_background=true 时有效）：native 让 ChatGPT 直接出透明 PNG；green 让它画纯绿底，保存时自动抠成透明（边缘常常更干净，主体里不能有纯绿色）。不填按插件设置（默认 native）。',
   },
   blender_model: bool(
-    '同时要一个可编辑的 Blender 模型：一律交给插件设置里的 Dot 出（没填 Dot 链接会报错），Dot 回复里附上 .blend 文件，插件取回后存在图片旁边，结果的 models 列出路径。只在用户要模型、或之后要在 Blender 里改造型时才设 true。照一张已有的图建模：reference_images 传这张图，raw=true，prompt 写「把附件这张图做成可编辑的 Blender 模型」。',
+    '同时要一个可编辑的 Blender 模型：一律交给 Dot 出（链接用 dot_url，或插件设置里的、上次传过的），Dot 回复里附上 .blend 文件，插件取回后存在图片旁边，结果的 models 列出路径。只在用户要模型、或之后要在 Blender 里改造型时才设 true。照一张已有的图建模：reference_images 传这张图，raw=true，prompt 写「把附件这张图做成可编辑的 Blender 模型」。',
   ),
   avoid: str('不要出现的东西，如「文字、水印、边框」。'),
   extra: str('其他技术约束：四周留边、可平铺、多视图一致等。'),

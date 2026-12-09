@@ -14,6 +14,7 @@ import type { McpTool } from '../../../sdk/server.ts'
 import { createMcpHttpEndpoint, type EndpointClient } from '../plugins/mcp-endpoint/http.ts'
 import { ClientRegistry, ownerOf } from './clients.ts'
 import { ConvBook, convUrl } from './convs.ts'
+import { DotMemo } from './dot-route.ts'
 import { BridgeHost, type HostOptions } from './host.ts'
 import { JobBox, type BoxJob } from './jobs.ts'
 import { createService, type CallEnv } from './service.ts'
@@ -77,6 +78,7 @@ export function createRuntime(o: RuntimeOptions) {
     bundledVersion: o.bundledVersion,
     transparentMode: () => (cfg().transparentMode === 'green' ? 'green' : 'native'),
     config: cfg,
+    dotMemo: new DotMemo(o.dataDir),
   })
 
   /** 默认存哪：插件参数「保存目录」（相对路径按调用方的工作目录算）；空时面板对话存对话目录，接入方存插件数据目录 */

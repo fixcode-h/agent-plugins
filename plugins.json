@@ -63,11 +63,11 @@
     {
       "id": "gpt-image",
       "name": "GPT 生图",
-      "version": "1.4.2",
+      "version": "1.4.3",
       "description": "借用浏览器里已登录的 ChatGPT 网页生图、改图：Agent 在对话里调工具按需求单出图（单张、批量、并发）、局部修改和去背景，也能让 ChatGPT 按图附上可编辑的 Blender 模型（.blend，存在图片旁边），进度实时显示，图片存到对话目录；插件页一键把配套的浏览器扩展装进 Chrome / Edge；面板外的 Agent（终端里的 Claude Code、Codex 等）也能接入同时用，面板没开时也能用；UI 设计等插件出图也走它；可选把原画、部件图等交给 ChatGPT 的 Dot（聊天助手）出。自带技能 gpt-image（需求单写法和提示词指南，参考图照着出）和 material-from-reference（照参考图做可平铺材质），插件页可把技能安装到任意 Agent。",
       "icon": "image",
-      "tag": "gpt-image-v1.4.2",
-      "asset": "gpt-image-1.4.2.zip",
+      "tag": "gpt-image-v1.4.3",
+      "asset": "gpt-image-1.4.3.zip",
       "homepage": "https://github.com/fixcode-h/agent-plugins/tree/main/gpt-image"
     }
   ],
