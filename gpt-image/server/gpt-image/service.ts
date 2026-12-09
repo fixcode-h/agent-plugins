@@ -26,7 +26,7 @@ import {
   type Region,
 } from './brief.ts'
 import type { ConvBook } from './convs.ts'
-import { dotModelPrompt, dotPrompt, dotRoute } from './dot-route.ts'
+import { agentDot, dotModelPrompt, dotPrompt, normDotUrl, type DotMemo } from './dot-route.ts'
 import { BridgeError, cancelError, type BridgeHost } from './host.ts'
 import { transparencyNote } from './png.ts'
 import {
@@ -63,6 +63,8 @@ export interface ServiceDeps {
   transparentMode?: () => 'native' | 'green'
   /** 插件设置：Agent 出的图走不走 Dot 按它定 */
   config?: () => Record<string, unknown>
+  /** 上次参数里给过的 Dot 链接：没填设置时兜底 */
+  dotMemo?: DotMemo
 }
 
 /** 绿幕出的图抠成透明：不是 PNG、四角不是绿的原样留着（chromaKey 自己判断） */
@@ -86,6 +88,8 @@ export interface GenerateArgs extends BriefArgs {
   write_metadata?: boolean
   /** 在哪出：auto（默认，按插件设置）/ chatgpt（普通对话）/ dot（插件设置里的 Dot） */
   via?: 'auto' | 'chatgpt' | 'dot'
+  /** Dot 对话的链接（chatgpt.com/dots/…）：传了就走这个 Dot，不依赖插件设置 */
+  dot_url?: string
 }
 
 const fileOf = (f: SavedImage): ImageFile => ({
@@ -205,19 +209,14 @@ export function createService(d: ServiceDeps) {
       1800,
     )
     const cfg = d.config?.() ?? {}
-    // Blender 模型目前只走 Dot（用户 2026-12-09：Dot 出模型快得多），不管 via 和插件设置
-    const dot = a.blender_model
-      ? dotRoute({ ...cfg, dotMode: 'all' }, 'agent')
-      : a.via === 'chatgpt'
-        ? undefined
-        : a.via === 'dot'
-          ? dotRoute({ ...cfg, dotMode: 'all' }, 'agent')
-          : dotRoute(cfg, 'agent')
+    // Blender 模型目前只走 Dot（用户 2026-12-09：Dot 出模型快得多）；Dot 链接可以直接在参数里给，插件设置只是面板里的默认
+    if (a.dot_url && !normDotUrl(a.dot_url))
+      throw new BridgeError(`dot_url 不是 Dot 对话的链接：要 https://chatgpt.com/dots/… 这种地址（收到的是 ${String(a.dot_url).slice(0, 80)}）`, 'bad-arg')
+    const dot = agentDot(a, cfg, d.dotMemo)
     if (dot === 'missing')
       throw new BridgeError(
-        a.blender_model
-          ? '要 Blender 模型只能走 Dot，但插件设置里没填 Dot 链接：请用户在 设置 → 插件 → GPT 生图 里填「Dot 链接」'
-          : '要走 Dot 出图，但插件设置里没填 Dot 链接：请用户在 设置 → 插件 → GPT 生图 里填',
+        (a.blender_model ? '要 Blender 模型只能走 Dot，' : '要走 Dot 出图，') +
+          '但不知道用哪个 Dot：在参数 dot_url 里传 Dot 对话的链接（https://chatgpt.com/dots/…，问用户要，给过一次之后会记住），或者用户在 Agent 面板 设置 → 插件 → GPT 生图 里填「Dot 链接」当默认',
         'bad-arg',
       )
     const prompt = buildPrompt(a)

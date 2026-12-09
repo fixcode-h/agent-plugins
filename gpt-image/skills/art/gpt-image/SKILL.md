@@ -114,7 +114,9 @@ python <技能目录>/tools/imgtool.py light   基础色.png 高度图.png      
 
 ## Blender 模型（`blender_model`）
 
-ChatGPT 现在能在回复里附上「可编辑的 Blender 模型」：它在自己的代码沙箱里用 Blender 按图建模，把 `.blend` 作为文件附在回复里。**目前只走 Dot**（插件设置里的 Dot 链接，用户 2026-12-09 定：Dot 出模型快得多），不管 `via` 和「交给 Dot 出图」开关；没填 Dot 链接会直接报错，让用户去填。插件把回复里的模型文件（`.blend`，也收 `.glb`、`.fbx`、`.obj`、`.zip` 等）取回，存在图片旁边（同名，换扩展名），结果的 `models` 列出路径；对话里的卡片也会列出来。
+ChatGPT 现在能在回复里附上「可编辑的 Blender 模型」：它在自己的代码沙箱里用 Blender 按图建模，把 `.blend` 作为文件附在回复里。**目前只走 Dot**（用户 2026-12-09 定：Dot 出模型快得多），不管 `via` 和「交给 Dot 出图」开关。
+
+**用哪个 Dot**：参数 `dot_url`（`https://chatgpt.com/dots/…`）> 面板插件设置里的「Dot 链接」> 上次参数给过的（插件记住）。Dot 不依赖面板设置（用户 2026-12-09）：面板外的 Agent 直接传 `dot_url` 就能用；面板设置只是面板里的默认。报错说不知道用哪个 Dot 时，问用户要 Dot 链接再带上 `dot_url` 重调，不要只让用户去填设置。普通出图也一样：传了 `dot_url` 就走 Dot（`via: "chatgpt"` 时不走），`via: "auto"` 按面板设置。插件把回复里的模型文件（`.blend`，也收 `.glb`、`.fbx`、`.obj`、`.zip` 等）取回，存在图片旁边（同名，换扩展名），结果的 `models` 列出路径；对话里的卡片也会列出来。
 
 - **什么时候要**：用户要模型、要照图建模、要能在 Blender 里改造型的道具 / 场景小件时，`gptimage_generate` 加 `blender_model: true`。Dot 一次只做一件事，排队；不要顺手加。
 - **照已有的图建模**：`reference_images` 传那张图，`raw: true`，`blender_model: true`，`prompt` 写「把附件这张图做成可编辑的 Blender 模型」。这时回复里可以没有新图，只有模型。
