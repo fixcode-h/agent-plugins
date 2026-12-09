@@ -24,7 +24,24 @@ export interface BriefArgs {
   reference_images?: string[]
   reference_mode?: string
   raw?: boolean
+  /** 让 ChatGPT 连同图一起附上可编辑的 Blender 模型（.blend） */
+  blender_model?: boolean
 }
+
+/**
+ * 要模型时加在提示词最后的一句。ChatGPT 会在自己的代码沙箱里用 Blender 搭模型、把 .blend 作为可下载文件附在回复里；
+ * 要它给出文件（而不是只贴脚本），扩展才取得到。
+ */
+export const BLENDER_LINE = [
+  '另外：请同时附上这张图对应的可编辑 Blender 模型（.blend 文件，作为可下载的文件附在回复里，不要只给脚本），要求：',
+  '- 一比一还原图里的东西：造型、比例、部件数量、配色、花纹和细节都和图上一致，不要简化、不要自己发挥，看不到的背面按正面合理补全；',
+  '- 需要的纹理贴图（基础色，必要时加法线、粗糙度）由你自己生成，按图上的材质画，用 UV 贴到模型上，并打包进 .blend（File → External Data → Pack Resources），不要引用外部文件；',
+  '- 单位米，Z 轴朝上；每个部件的原点放在底面中心或拼接点，缩放和旋转都已应用；',
+  '- 每个网格都要有展开好的 UV；名字写清是哪个部件的哪一部分（如 Track_Straight_Surface），不要 Body.001、Trim 这种通用名；',
+  '- 每个网格只挂自己用到的材质，同一类表面共用一个带贴图的材质，不要每个物体都挂几十个纯色材质槽；',
+  '- 倒角等修改器直接应用；曲面用四边面，不留五边以上的面；合并重复顶点，不留开口的面片；',
+  '- 只放一个场景；拼接件的拼接点用 SOCKET_ 开头的空物体挂在网格下面。',
+].join('\n')
 
 /** 透明背景的那一行：绿幕时让它画纯绿平涂底，保存时再抠成透明（ChatGPT 网页直接出的透明底有时带棋盘格或半透明脏边） */
 export function transparentLine(a: BriefArgs) {
@@ -89,6 +106,11 @@ function buildMatchPrompt(a: BriefArgs) {
 
 /** 顺序：用途在前（决定构图、留白和细节密度）→ 画面 → 必须画对的细节 → 风格 → 画幅 → 背景 → 文字 → 参考图 → 约束 */
 export function buildPrompt(a: BriefArgs) {
+  const p = buildBrief(a)
+  return a.blender_model ? `${p}\n${BLENDER_LINE}` : p
+}
+
+function buildBrief(a: BriefArgs) {
   if (a.raw) return String(a.prompt ?? '')
   const refMode = referenceMode(a)
   if (refMode === 'match') return buildMatchPrompt(a)

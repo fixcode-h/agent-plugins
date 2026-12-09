@@ -80,7 +80,17 @@ async function opGenerateDot(payload, progress, jobId) {
       if (!st || !st.sent) throw new Error('消息没发出去：Dot 页面上没看到刚发的那条，看看页签里是不是要先处理什么')
       const tSubmit = Date.now()
       return await dotWait(
-        { tabId, jobId, snap, t0, tSubmit, timeoutMs, expect: payload.expectCount || 1, attachInfo },
+        {
+          tabId,
+          jobId,
+          snap,
+          t0,
+          tSubmit,
+          timeoutMs,
+          expect: payload.expectCount || 1,
+          expectFiles: !!payload.expectFiles,
+          attachInfo,
+        },
         progress,
       )
     } finally {
@@ -106,6 +116,7 @@ async function dotWait(c, progress) {
       continue
     }
     const ready = st.images.filter((i) => i.loaded)
+    const files = st.files || []
     quietSince = st.working ? 0 : quietSince || now
     const quietMs = quietSince ? now - quietSince : 0
     // 用量上限：回完了（安静几秒）、没图、回复里说到了上限。小美平时聊天也可能提「上限」，所以要等它回完再判断
@@ -114,15 +125,35 @@ async function dotWait(c, progress) {
       e.quota = true
       throw e
     }
-    if (ready.length !== lastCount) {
-      lastCount = ready.length
+    if (ready.length * 100 + files.length !== lastCount) {
+      lastCount = ready.length * 100 + files.length
       changedAt = now
+      const got = [ready.length ? `${ready.length} 张图` : '', files.length ? `${files.length} 个文件` : '']
+        .filter(Boolean)
+        .join('、')
       progress(
-        ready.length
-          ? `Dot 已出 ${ready.length} 张图${st.working ? '，还在继续' : ''}`
-          : 'Dot 正在处理（小美在想 / 在画）',
+        got
+          ? `Dot 已出 ${got}${st.working ? '，还在继续' : ''}`
+          : c.expectFiles
+            ? 'Dot 正在处理（小美在建模）'
+            : 'Dot 正在处理（小美在想 / 在画）',
         { phase: 'generate', tabId, images: ready.length },
       )
+    }
+    // 要了模型：回复里出现文件、安静 3 秒就交付（图可以没有）；出了图却一直没有文件，安静 45 秒后先交付图
+    if (c.expectFiles) {
+      if (files.length && quietMs >= 3000) return dotFetch(c, ready, st, false, progress)
+      if (ready.length && !files.length && quietMs >= 45000) return dotFetch(c, ready, st, false, progress)
+      if (!ready.length && !files.length && st.text && quietMs >= 90000)
+        throw new Error('Dot 没给模型文件，只回了文字：' + st.text.slice(-400))
+      if (now - c.tSubmit > c.timeoutMs) {
+        if (ready.length || files.length) return dotFetch(c, ready, st, true, progress)
+        throw new Error(
+          `等 Dot 出模型超时（${Math.round(c.timeoutMs / 1000)}s）` +
+            (st.text ? '。最后的回复：' + st.text.slice(-300) : ''),
+        )
+      }
+      continue
     }
     // 图够了且安静 3 秒；或者有图、安静了 20 秒（小美觉得一张就够了）。
     // 「正在输入」认不准（页面改版、提示一直挂着）时兜底：图数够了、一分钟没再变就交付
@@ -145,7 +176,7 @@ async function dotWait(c, progress) {
 
 async function dotFetch(c, list, st, timedOut, progress) {
   const { tabId } = c
-  progress(`取回 ${list.length} 张图片`, { phase: 'fetch', tabId, images: list.length })
+  if (list.length) progress(`取回 ${list.length} 张图片`, { phase: 'fetch', tabId, images: list.length })
   const images = []
   for (const im of list) {
     const r = await tabMsg(tabId, { cmd: 'fetchImage', src: im.src }, 60000).catch((e) => ({
@@ -156,8 +187,11 @@ async function dotFetch(c, list, st, timedOut, progress) {
     images.push({ mime: r.mime, base64: r.base64, src: im.src, alt: im.alt, width: im.nw, height: im.nh })
   }
   const finalTab = await chrome.tabs.get(tabId)
+  const { files, fileErrors } = await fetchFiles(tabId, (st && st.files) || [], null, progress)
   return {
     images,
+    files,
+    fileErrors,
     site: 'dot',
     assistantText: st ? st.text : '',
     conversationUrl: finalTab.url,

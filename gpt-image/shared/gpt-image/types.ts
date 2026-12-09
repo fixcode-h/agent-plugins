@@ -81,16 +81,55 @@ export interface ImageFile {
   kb: number
 }
 
+/**
+ * ChatGPT 回复里附带的非图片文件（例如「可编辑的 Blender 模型」.blend），存在图片旁边。
+ * kind 按扩展名分：blend / 3d（glb、fbx、obj……）/ archive（zip）/ other
+ */
+export interface ModelFile {
+  path: string
+  /** ChatGPT 页面上显示的文件名 */
+  name: string
+  kind: 'blend' | '3d' | 'archive' | 'other'
+  kb: number
+}
+
+/** 回复里能当成附件取回的文件扩展名（不含图片）：3D 模型和装它们的压缩包 */
+export const ATTACHMENT_EXTS = [
+  'blend',
+  'glb',
+  'gltf',
+  'fbx',
+  'obj',
+  'stl',
+  'usd',
+  'usdz',
+  'usda',
+  'usdc',
+  'ply',
+  'dae',
+  '3mf',
+  'zip',
+]
+
+export function attachmentKind(name: string): ModelFile['kind'] {
+  const ext = (name.split('.').pop() || '').toLowerCase()
+  if (ext === 'blend') return 'blend'
+  if (ext === 'zip') return 'archive'
+  return ATTACHMENT_EXTS.includes(ext) ? '3d' : 'other'
+}
+
 /** 工具返回的结果对象（content 里的紧凑 JSON，也是 structuredContent） */
 export interface ImageResult {
   ok: boolean
   files?: ImageFile[]
+  /** 回复里附带的模型等文件（要了 blender_model 或 ChatGPT 自己附上的） */
+  models?: ModelFile[]
   conversation?: string
   elapsedSec?: number
   notes?: string[]
   warnings?: string[]
   /** 批量时每项一行 */
-  items?: { ok: boolean; files?: string[]; error?: string; conversation?: string }[]
+  items?: { ok: boolean; files?: string[]; models?: string[]; error?: string; conversation?: string }[]
   error?: string
 }
 

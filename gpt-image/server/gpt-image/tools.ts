@@ -70,6 +70,9 @@ const BRIEF = {
     description:
       '透明背景怎么做（只在 transparent_background=true 时有效）：native 让 ChatGPT 直接出透明 PNG；green 让它画纯绿底，保存时自动抠成透明（边缘常常更干净，主体里不能有纯绿色）。不填按插件设置（默认 native）。',
   },
+  blender_model: bool(
+    '同时要一个可编辑的 Blender 模型：一律交给插件设置里的 Dot 出（没填 Dot 链接会报错），Dot 回复里附上 .blend 文件，插件取回后存在图片旁边，结果的 models 列出路径。只在用户要模型、或之后要在 Blender 里改造型时才设 true。照一张已有的图建模：reference_images 传这张图，raw=true，prompt 写「把附件这张图做成可编辑的 Blender 模型」。',
+  ),
   avoid: str('不要出现的东西，如「文字、水印、边框」。'),
   extra: str('其他技术约束：四周留边、可平铺、多视图一致等。'),
   reference_images: strs(
@@ -284,13 +287,14 @@ export function gptImageTools(d: ToolDeps, run: ToolRun): McpTool[] {
         '用用户浏览器里已登录的 ChatGPT 网页（GPT 生图）生成图片，存到本地并返回文件路径。参数是一张需求单：用途、画面、细节、风格、画幅分开写，' +
         '写得太笼统、把用户原话直接当画面会被退回（不耗额度）。只在本对话自己开的 ChatGPT 对话里发消息：默认沿用当前的，new_chat 另开。' +
         '同一 ChatGPT 对话里的任务排队，不同对话并发。一张通常 30–120 秒：在 Agent 面板里工具等到出图再返回；在面板外最多等 wait_sec（默认 45 秒），没出图返回任务号，再用 gptimage_status action=wait 取。返回后用读图片的方式打开 files 检查。' +
+        'blender_model=true 时交给 Dot 出，回复里附带的可编辑 Blender 模型（.blend）存在图片旁边，路径在结果的 models。' +
         '写法见技能 gpt-image。',
       inputSchema: GENERATE_SCHEMA,
       guide: {
         title: 'GPT 生图',
         summary: '经浏览器里的 ChatGPT 网页生成图片（单张或一批），存到本地',
         useWhen:
-          '用户要画图、出素材（图标、道具、角色设定、概念图、海报、UI 元素）时。先按技能 gpt-image 把需求拆成需求单；一套风格统一的图用 items 批量（同一对话串行），互不相关的多张用 items + parallel=true',
+          '用户要画图、出素材（图标、道具、角色设定、概念图、海报、UI 元素）时。先按技能 gpt-image 把需求拆成需求单；一套风格统一的图用 items 批量（同一对话串行），互不相关的多张用 items + parallel=true；用户要 Blender 模型（照图建模、要可编辑的 .blend）时加 blender_model=true',
         avoidWhen:
           '在已有图上改（换颜色、改局部、去背景）用 gptimage_edit；生图出错或想知道扩展连没连上用 gptimage_status',
         group: '生图',

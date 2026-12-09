@@ -38,3 +38,8 @@ export function dotRoute(cfg: Record<string, unknown>, kind: DotKind): string | 
  */
 export const dotPrompt = (prompt: string) =>
   '请直接按下面的要求画图，画好后把图片发给我；不要先给方案、不要反问，也不用解释。\n\n' + prompt
+
+/** 要 Blender 模型时发给 Dot 的开头：要的是文件，图可有可无 */
+export const dotModelPrompt = (prompt: string) =>
+  '请直接按下面的要求做，把做好的 Blender 模型文件（.blend）发给我，有图也一起发；不要先给方案、不要反问，也不用解释。\n\n' +
+  prompt

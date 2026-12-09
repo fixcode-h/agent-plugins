@@ -1,7 +1,9 @@
-import { ChevronDown, ChevronRight, ImageIcon, Wand2 } from 'lucide-react'
+import { Box, ChevronDown, ChevronRight, Copy, ImageIcon, Wand2 } from 'lucide-react'
 import { useState } from 'react'
 import { t } from '@shared/i18n'
 import { parseResult, type ImageJob } from '@shared/gpt-image/types'
+import { copyText } from '@/lib/copy-text'
+import { IconButton } from '@/components/ui/icon-button'
 import { Lightbox } from '@/components/ui/lightbox'
 import { StatusPill } from '@/components/ui/status-pill'
 import type { ToolCardProps } from '../../../../../sdk/web.ts'
@@ -44,6 +46,7 @@ export function ImageToolCard({ args, output, running, failed, taskId, edit }: T
   const [big, setBig] = useState<number>()
   const res = running ? undefined : parseResult(output)
   const files = res?.files ?? []
+  const models = res?.models ?? []
   const live = running ? jobsOfCall(jobs, taskId, args, edit) : []
   const err = failed || res?.ok === false
   const open = manual ?? true
@@ -55,7 +58,11 @@ export function ImageToolCard({ args, output, running, failed, taskId, edit }: T
   ) : err ? (
     <StatusPill tone="err">{t('失败')}</StatusPill>
   ) : (
-    <StatusPill tone="ok">{t('{n} 张', { n: files.length })}</StatusPill>
+    <StatusPill tone="ok">
+      {models.length
+        ? t('{n} 张 · {m} 个模型', { n: files.length, m: models.length })
+        : t('{n} 张', { n: files.length })}
+    </StatusPill>
   )
   const notes = [...(res?.warnings ?? []), ...(res?.notes ?? [])]
   const images = files.map((f) => ({
@@ -115,6 +122,33 @@ export function ImageToolCard({ args, output, running, failed, taskId, edit }: T
                 </button>
               ))}
             </div>
+          )}
+          {!!models.length && (
+            <ul className="gi:flex gi:flex-col gi:gap-1" data-gi-models>
+              {models.map((m) => (
+                <li
+                  key={m.path}
+                  className="gi:flex gi:min-w-0 gi:items-center gi:gap-2 gi:rounded-md gi:border gi:border-line gi:px-2 gi:py-1"
+                >
+                  <Box className="gi:h-3.5 gi:w-3.5 gi:shrink-0 gi:text-muted" />
+                  <span className="gi:shrink-0 gi:text-muted">
+                    {m.kind === 'blend' ? t('Blender 模型') : m.kind === 'archive' ? t('压缩包') : t('模型')}
+                  </span>
+                  <span className="gi:min-w-0 gi:flex-1 gi:truncate gi:text-fg" title={m.path}>
+                    {base(m.path)}
+                  </span>
+                  <span className="gi:shrink-0 gi:text-subtle">
+                    {m.kb >= 1024 ? `${(m.kb / 1024).toFixed(1)} MB` : `${m.kb} KB`}
+                  </span>
+                  <IconButton
+                    icon={Copy}
+                    size="2xs"
+                    label={t('复制路径')}
+                    onClick={() => void copyText(m.path, { done: t('已复制') })}
+                  />
+                </li>
+              ))}
+            </ul>
           )}
           {res?.items && res.items.some((x) => !x.ok) && (
             <ul className="gi:flex gi:flex-col gi:gap-0.5 gi:text-danger">

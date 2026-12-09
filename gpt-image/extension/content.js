@@ -316,6 +316,176 @@
     return [...map.values()]
   }
 
+  // ---------- 回复里的文件附件（「可编辑的 Blender 模型」.blend 等） ----------
+  // ChatGPT 在自己的代码沙箱里生成文件后，回复里会出现带文件名的下载链接 / 文件卡片。
+  // 只认文件名带这些扩展名的（3D 模型和压缩包），脚本、文本不收；和 shared/gpt-image/types.ts 的 ATTACHMENT_EXTS 一致
+  const FILE_EXT_RE =
+    /([^\s\/\\:*?"<>|()[\]「」]{1,120}\.(?:blend|glb|gltf|fbx|obj|stl|usdz?|usd[ac]|ply|dae|3mf|zip))(?![\w.])/i
+  function fileNameOf(el) {
+    const parts = [
+      el.getAttribute('download'),
+      el.getAttribute('href'),
+      el.getAttribute('aria-label'),
+      el.getAttribute('title'),
+      el.innerText,
+    ]
+    for (const p of parts) {
+      if (!p) continue
+      let t = p
+      try {
+        t = decodeURIComponent(p)
+      } catch {}
+      const m = FILE_EXT_RE.exec(t)
+      if (m) return m[1].split(/[\\/]/).pop()
+    }
+    return ''
+  }
+  // afterEl：只收集在它之后的（我们这条消息之后的回复里的）
+  function collectFiles(afterEl) {
+    const root = mainEl() || document.body
+    const map = new Map()
+    for (const el of qa('a, button, [role="button"], [role="link"], [download]', root)) {
+      if (afterEl && !follows(afterEl, el)) continue
+      if (el.closest('form, nav, header')) continue
+      if (roleOf(el) === 'user') continue
+      const name = fileNameOf(el)
+      if (!name) continue
+      const href = el.getAttribute('href') || ''
+      const key = name + '|' + href.slice(0, 200)
+      if (!map.has(name)) map.set(name, { key, name, href })
+      else if (!map.get(name).href && href) map.set(name, { key, name, href })
+    }
+    return [...map.values()]
+  }
+
+  // 文件的「下载 <文件名>」按钮（Dot 的文件卡片、普通对话的下载按钮都是这样标的）
+  const DOWNLOAD_RE = /^(下载|Download)\s/i
+  function downloadButton(name, root = mainEl() || document.body) {
+    return (
+      qa('button, [role="button"], a', root).find((b) => {
+        const l = labelOf(b)
+        return DOWNLOAD_RE.test(l) && l.includes(name)
+      }) || null
+    )
+  }
+  function clickDownload(name) {
+    const b = downloadButton(name, document.body)
+    if (!b) return { ok: false, error: '找不到「下载 ' + name + '」按钮' }
+    b.scrollIntoView({ block: 'center' })
+    press(b)
+    return { ok: true }
+  }
+
+  // 取回文件。三条路依次试：
+  // 1. 链接本身是 http(s) / blob 地址：直接带 cookie 取
+  // 2. 沙箱文件（sandbox:/mnt/data/…）：按对话数据找到提到它的消息，走 interpreter/download 换下载地址
+  // 3. 文件服务里的文件（file-…）：走 files/download 换下载地址
+  // 2、3 用的是 ChatGPT 网页自己点下载时调的接口，登录令牌只在页面里用，不外传
+  const MAX_FILE_BYTES = 40 * 1024 * 1024
+  async function fetchBlob(url, opts) {
+    const res = await fetch(url, opts)
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const blob = await res.blob()
+    if (!blob.size) throw new Error('空文件')
+    if (blob.size > MAX_FILE_BYTES)
+      throw new Error(`文件太大（${Math.round(blob.size / 1048576)}MB，上限 40MB），请在页面上手动下载`)
+    return blob
+  }
+  async function backendJson(url, token) {
+    const res = await fetch(url, { credentials: 'include', headers: token ? { authorization: 'Bearer ' + token } : {} })
+    if (!res.ok) throw new Error(`${url.split('?')[0]} HTTP ${res.status}`)
+    return res.json()
+  }
+  async function fetchFile(file, conversationId) {
+    const errors = []
+    const done = async (blob) => ({
+      ok: true,
+      name: file.name,
+      mime: blob.type || 'application/octet-stream',
+      base64: await blobToBase64(blob),
+    })
+    // 下载地址在别的域名上时页面里可能被跨域拦住：把地址交回后台（有主机权限，不受跨域限制）去取
+    const viaUrl = async (url) => {
+      try {
+        return await done(await fetchBlob(url, { credentials: 'include' }))
+      } catch (e) {
+        return { ok: false, name: file.name, downloadUrl: url, error: '页面内下载：' + ((e && e.message) || e) }
+      }
+    }
+    const href = file.href || ''
+    if (/^(https?:|blob:)/i.test(href) && !/^sandbox:/i.test(href)) {
+      try {
+        return await done(await fetchBlob(new URL(href, location.href).href, { credentials: 'include' }))
+      } catch (e) {
+        errors.push('直接下载：' + ((e && e.message) || e))
+      }
+    }
+    const cid = conversationId || (location.pathname.match(/\/c\/([\w-]+)/) || [])[1]
+    if (!cid) return { ok: false, name: file.name, error: errors.concat('拿不到对话 id').join('；') }
+    try {
+      const session = await backendJson('/api/auth/session')
+      const token = session && session.accessToken
+      const conv = await backendJson(`/backend-api/conversation/${cid}`, token)
+      const msgs = Object.values(conv.mapping || {})
+        .map((n) => n && n.message)
+        .filter(Boolean)
+        .sort((a, b) => (a.create_time || 0) - (b.create_time || 0))
+      // 从后往前找提到这个文件名的消息
+      const hits = msgs.filter((m) => JSON.stringify(m).includes(file.name)).reverse()
+      const esc = file.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      const sandboxRe = new RegExp('(?:sandbox:)?(/mnt/[^\\s"\'()\\]]*?' + esc + ')')
+      const hrefPath = /^sandbox:(.+)$/i.exec(href)
+      for (const m of hits) {
+        const text = JSON.stringify(m).replace(/\\\//g, '/')
+        const p = hrefPath ? decodeURIComponent(hrefPath[1]) : (sandboxRe.exec(text) || [])[1]
+        if (p && m.author && m.author.role === 'assistant') {
+          try {
+            const j = await backendJson(
+              `/backend-api/conversation/${cid}/interpreter/download?message_id=${encodeURIComponent(m.id)}&sandbox_path=${encodeURIComponent(p)}`,
+              token,
+            )
+            if (j.download_url) return await viaUrl(j.download_url)
+            errors.push('沙箱下载：' + (j.error_code || j.status || '没有 download_url'))
+          } catch (e) {
+            errors.push('沙箱下载：' + ((e && e.message) || e))
+          }
+        }
+        // 文件服务：名字对上的对象里的 file-… / file_… id
+        const ids = new Set()
+        const walk = (o) => {
+          if (!o || typeof o !== 'object') return
+          if (Array.isArray(o)) return o.forEach(walk)
+          const nm = o.name || o.file_name || o.filename || o.title || ''
+          if (String(nm).includes(file.name)) {
+            for (const k of ['id', 'file_id', 'asset_pointer', 'fileId']) {
+              const v = String(o[k] || '').replace(/^(file-service|sediment):\/\//, '')
+              if (/^file[-_]/.test(v)) ids.add(v)
+            }
+          }
+          Object.values(o).forEach(walk)
+        }
+        walk(m)
+        for (const id of ids) {
+          for (const url of [
+            `/backend-api/files/download/${id}?conversation_id=${cid}&inline=false`,
+            `/backend-api/files/${id}/download`,
+          ]) {
+            try {
+              const j = await backendJson(url, token)
+              if (j.download_url) return await viaUrl(j.download_url)
+            } catch (e) {
+              errors.push('文件服务：' + ((e && e.message) || e))
+            }
+          }
+        }
+      }
+      if (!hits.length) errors.push('对话数据里没找到这个文件名')
+    } catch (e) {
+      errors.push('读对话数据：' + ((e && e.message) || e))
+    }
+    return { ok: false, name: file.name, error: errors.join('；') || '没有可用的下载方式' }
+  }
+
   async function blobToBase64(blob) {
     const buf = new Uint8Array(await blob.arrayBuffer())
     let bin = ''
@@ -622,6 +792,7 @@
       userTurns: userTurnCount(),
       anchorFound: !!anchorEl,
       images: collectImages(anchorEl),
+      files: collectFiles(anchorEl),
       lastAssistantText: reply,
       replyAfterAnchor: follows(anchorEl, replyEl),
       notice,
@@ -958,6 +1129,25 @@
           nh: img.naturalHeight,
         })
       }
+    // 回复里的文件附件（.blend 等）：和普通对话一样按文件名认，只看小美这几条回复
+    const files = []
+    const seenNames = new Set()
+    for (const r of after)
+      for (const el of qa('a, button, [role="button"], [role="link"], [download], .attachment-list > *', r)) {
+        const name = fileNameOf(el)
+        if (!name || seenNames.has(name)) continue
+        seenNames.add(name)
+        const link = el.matches('a, [download]') ? el : q('a[href], [download]', el)
+        const href = (link && link.getAttribute('href')) || el.getAttribute('href') || ''
+        // Dot 的文件卡片（data-dot-file-card）没有链接，只有「下载 <文件名>」按钮：交给后台点按钮、接住这次下载
+        const card = el.closest('[data-dot-file-card]')
+        files.push({
+          key: name + '|' + href.slice(0, 200),
+          name,
+          href,
+          button: !href && !!downloadButton(name, card || r),
+        })
+      }
     const text = after
       .map((r) =>
         norm(
@@ -973,6 +1163,7 @@
       sent: true,
       working,
       images,
+      files,
       text: text.slice(-2000),
       quota: UI.quota.test(text) || UI.quota.test(noticeText()),
       url: location.href,
@@ -994,6 +1185,7 @@
           return {
             ok: true,
             knownKeys: collectImages().map((i) => i.key),
+            knownFiles: collectFiles().map((f) => f.key),
             userTurns: userTurnCount(),
             lastAssistantText: lastAssistantText(),
           }
@@ -1003,6 +1195,8 @@
           if (!r.anchorFound) {
             const known = new Set(msg.known || [])
             r.images = r.images.filter((i) => !known.has(i.key))
+            const knownFiles = new Set(msg.knownFiles || [])
+            r.files = r.files.filter((f) => !knownFiles.has(f.key))
           }
           return r
         }
@@ -1083,6 +1277,20 @@
           return closeMenu()
         case 'fetchImage':
           return fetchImage(msg.src)
+        case 'fetchFile':
+          return fetchFile(msg.file, msg.conversationId)
+        case 'clickDownload':
+          return clickDownload(msg.name)
+        case 'fetchUrl':
+          // 后台接住的下载地址（blob: 只在页面里取得到）
+          try {
+            const blob = await fetchBlob(msg.url, { credentials: 'include' })
+            return { ok: true, mime: blob.type || 'application/octet-stream', base64: await blobToBase64(blob) }
+          } catch (e) {
+            return { ok: false, error: String((e && e.message) || e) }
+          }
+        case 'files':
+          return { ok: true, files: collectFiles(msg.anchor ? findAnchor(msg.anchor) : null) }
         case 'debug':
           return debugInfo()
         case 'mains':
