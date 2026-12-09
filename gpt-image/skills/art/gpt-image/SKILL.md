@@ -120,14 +120,14 @@ ChatGPT 现在能在回复里附上「可编辑的 Blender 模型」：它在自
 - **照已有的图建模**：`reference_images` 传那张图，`raw: true`，`blender_model: true`，`prompt` 写「把附件这张图做成可编辑的 Blender 模型」。这时回复里可以没有新图，只有模型。
 - **没拿到模型**：`notes` 会说明（回复里没有 .blend、或下载失败的原因和页面元素）。先看附带的文字：它可能只给了脚本或说做不了；可以按上一条再要一次。
 - **插件替你加的要求**：`blender_model: true` 时提示词末尾自动加三段建模要求。①**一比一还原**（用户 2026-12-09 强调）：先把图拆成部件清单（形状、数量、位置、以最大部件为基准的比例，小零件也列），照清单建模不简化、不添加，颜色花纹从图上取，做完从原图角度渲一张对照图逐项比对、改好再发（所以结果里常会多一张对照图）。②**PBR 材质，贴图由 ChatGPT 生成**（用户 2026-12-09）：Principled BSDF 金属度/粗糙度流程；每种表面一套 BaseColor（不画光影）、Roughness、Normal（OpenGL，经 Normal Map 节点），金属加 Metallic、有凹槽加 AO；基础色 sRGB、其余 Non-Color；金属度只用 0 或 1；尺寸 2 的幂、大面积可平铺；命名 `T_<材质>_BaseColor` 等、材质 `M_<表面>`；全部打包进 .blend。③**模型规范**：单位米、Z 朝上、原点在底面中心或拼接点；UV 不重叠、密度一致；部件名写清；同类表面共用材质、只挂用到的；修改器应用、不留 n-gon / 重复顶点 / 开口面片；只放一个场景，拼接点用 `SOCKET_` 空物体。③是照真实样例里的毛病定的，见下面「常见毛病」。用户对模型另有要求（面数上限、要碰撞体、要某种拼接网格尺寸）写进 `extra`。
-- **核对还原度**：拿到模型后把 ChatGPT 附的对照图（或自己用 blender_python 从同角度渲一张）和原图并排看轮廓、比例、部件数量、颜色；差得多就用 `gptimage_edit`（带 `blender_model: true`）把原图和对照图一起给它、写清哪里不一致让它改模型。
-- **验收**：模型是 ChatGPT 按图估的，先跑检查脚本 `tools/blendcheck.py`（只读）：`blender -b <模型.blend> --python <技能目录>/tools/blendcheck.py`，或在 Blender 插件的 `blender_python` 里 `exec(open(r"<技能目录>/tools/blendcheck.py").read())`。它列出没 UV、多余材质槽、未应用的修改器和变换、n-gon、重复顶点、开口面片、通用名字、重叠摆放、拼接点和碰撞体的问题，以及 PBR 材质的毛病（没用 Principled BSDF、基础色没接贴图、没有法线贴图、色彩空间不对、金属度用了中间值、贴图尺寸不是 2 的幂）。再用 `blender_scene` 看物体、尺寸和面数，渲染一张和原图对比；小毛病直接在 Blender 里修（合并顶点、应用修改器、Smart UV Project、改名），比反复让 ChatGPT 重做快。和原图对不上（少部件、比例走样、颜色花纹不对）不算完成：在同一个 Dot 里指出哪里不一样让它改，贴图缺了或糊了也可以用 `gptimage_generate` 按 UV 布局单独出贴图（可平铺的材质见技能 material-from-reference）。
+- **核对还原度**：拿到模型后把 ChatGPT 附的对照图（或自己用 Blender 命令行从同角度渲一张）和原图并排看轮廓、比例、部件数量、颜色；差得多就用 `gptimage_edit`（带 `blender_model: true`）把原图和对照图一起给它、写清哪里不一致让它改模型。
+- **验收**：模型是 ChatGPT 按图估的，先跑检查脚本 `tools/blendcheck.py`（只读）：`blender -b <模型.blend> --python <技能目录>/tools/blendcheck.py`（加 `-- --json` 出 JSON）。它列出没 UV、多余材质槽、未应用的修改器和变换、n-gon、重复顶点、开口面片、通用名字、重叠摆放、拼接点和碰撞体的问题，以及 PBR 材质的毛病（没用 Principled BSDF、基础色没接贴图、没有法线贴图、色彩空间不对、金属度用了中间值、贴图尺寸不是 2 的幂）。再用 `blender -b <模型.blend> --python-expr` 打印物体、尺寸和面数，渲染一张和原图对比；小毛病直接在 Blender 里修（合并顶点、应用修改器、Smart UV Project、改名），比反复让 ChatGPT 重做快。和原图对不上（少部件、比例走样、颜色花纹不对）不算完成：在同一个 Dot 里指出哪里不一样让它改，贴图缺了或糊了也可以用 `gptimage_generate` 按 UV 布局单独出贴图（可平铺的材质见技能 material-from-reference）。
 
 **常见毛病**（2026-12 用户给的真实样例：一套红砖赛道拼接件，4 个场景、47 个网格、2.1 万三角面）：造型、尺寸（米、4 m 网格）、拼接点空物体、部件说明（自定义属性 `spec`）都不错；但 47 个网格全都没有 UV、每个都挂着 23–28 个材质槽（整套调色板，颜色深浅靠不同材质）、倒角和加权法线修改器没应用、一半网格叫 Body.001 / Trim 这种通用名、11 个网格有 n-gon、3 个有重复顶点、拼接点叫 SNAP_IN / SNAP_OUT（UE 不认）、没有碰撞体、分成 4 个场景。进引擎前这些都要处理。
 
 
 
-**接到 Blender 插件**：Blender 插件的模型对话里有 `blender_python`（在这个对话自己的后台 Blender 里执行 bpy），用它把 `.blend` 里的物体追加进当前场景（路径用结果里 `models[].path` 的绝对路径）：
+**追加进已有的 .blend**：用本机 Blender 命令行在后台执行（`blender -b <目标.blend> --python <脚本.py>`，脚本存到对话目录或系统临时目录），把模型里的物体追加进目标场景再保存（路径用结果里 `models[].path` 的绝对路径）：
 
 ```python
 import bpy
@@ -140,9 +140,10 @@ for ob in dst.objects:
     if ob is not None and ob.type not in {"CAMERA", "LIGHT"}:
         coll.objects.link(ob)
 print([ (o.name, o.type, tuple(round(v, 3) for v in o.dimensions)) for o in coll.objects ])
+bpy.ops.wm.save_mainfile()
 ```
 
-要整份打开（替换当前场景）用 `bpy.ops.wm.open_mainfile(filepath=path)`；只要网格换成 `.glb` / `.fbx` 用 `bpy.ops.import_scene.gltf` / `import_scene.fbx`。不在 Blender 插件里时，把路径告诉用户用 Blender 直接打开。
+只要看或改这个模型，直接把路径告诉用户用 Blender 打开；拿到的是 `.glb` / `.fbx` 时脚本里换成 `bpy.ops.import_scene.gltf` / `import_scene.fbx`。找不到 `blender` 命令时问用户 Blender 装在哪，不要自己全盘搜。
 
 ## 修改已有图片（`gptimage_edit`）
 

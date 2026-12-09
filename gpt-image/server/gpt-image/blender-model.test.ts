@@ -52,7 +52,7 @@ test('Blender 模型：一律走 Dot、提示词带一比一还原和贴图要�
   assert.equal(m.name, 'RedBrick_TrackKit.blend')
   assert.equal(path.dirname(m.path), path.dirname(r.files![0].path))
   assert.equal(readFileSync(m.path, 'utf8'), 'BLENDER-v403')
-  assert.ok(r.notes?.some((n) => /blender_python|libraries\.load/.test(n)))
+  assert.ok(r.notes?.some((n) => /blendcheck\.py/.test(n)))
 })
 
 test('Blender 模型：没填 Dot 链接直接报错；只回了模型没有图也算成功；扩展给的是下载目录里的路径时复制过来', async () => {
