@@ -45,6 +45,62 @@ def mesh_stats(o):
     }
 
 
+def upstream_image(sock, depth=0):
+    """顺着连线往上找贴图节点（中间隔着 Normal Map、分离 RGB、数学节点都算），找不到回 None"""
+    if depth > 6 or not sock.is_linked:
+        return None
+    n = sock.links[0].from_node
+    if n.type == "TEX_IMAGE":
+        return n.image
+    for i in n.inputs:
+        img = upstream_image(i, depth + 1)
+        if img:
+            return img
+    return None
+
+
+def pbr_issues():
+    """PBR 材质：Principled BSDF 的基础色 / 粗糙度 / 法线要接贴图，色彩空间要对（只有基础色是 sRGB），
+    金属度只用 0 或 1；色彩空间错了进 UE 会发灰或法线反光不对，这类问题肉眼在 Blender 里不容易看出来"""
+    issues, flat, nonpbr, wrong_cs, half_metal, no_normal, odd_size = [], [], [], [], [], [], []
+    used = {s.material for o in bpy.data.objects if o.type == "MESH" for s in o.material_slots if s.material}
+    for m in used:
+        bsdf = [n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED"] if m.node_tree else []
+        if not bsdf:
+            nonpbr.append(m.name)
+            continue
+        b = bsdf[0]
+        base = upstream_image(b.inputs["Base Color"])
+        rough = upstream_image(b.inputs["Roughness"])
+        normal = upstream_image(b.inputs["Normal"])
+        metal = upstream_image(b.inputs["Metallic"])
+        if not base:
+            flat.append(m.name)
+        if not normal:
+            no_normal.append(m.name)
+        if not metal and 0.05 < b.inputs["Metallic"].default_value < 0.95:
+            half_metal.append(f"{m.name}={b.inputs['Metallic'].default_value:.2f}")
+        for img, want in ((base, "sRGB"), (rough, "Non-Color"), (normal, "Non-Color"), (metal, "Non-Color")):
+            if img and img.colorspace_settings.name != want:
+                wrong_cs.append(f"{img.name}（{img.colorspace_settings.name}，应为 {want}）")
+    for i in bpy.data.images:
+        if i.source == "FILE" and i.size[0] and any(v & (v - 1) for v in i.size):
+            odd_size.append(f"{i.name} {i.size[0]}x{i.size[1]}")
+    if nonpbr:
+        issues.append(f"{len(nonpbr)} 个材质没用 Principled BSDF（{'、'.join(nonpbr[:5])}）：导出到 UE / glTF 会丢材质")
+    if flat:
+        issues.append(f"{len(flat)} 个材质基础色没接贴图，只是纯色（{'、'.join(flat[:5])}）：图上有花纹、磨损、木纹的表面要有基础色贴图")
+    if no_normal:
+        issues.append(f"{len(no_normal)} 个材质没有法线贴图（{'、'.join(no_normal[:5])}）：砖缝、刻纹、织物这类细节没有法线会显得平")
+    if wrong_cs:
+        issues.append("贴图色彩空间不对（基础色 sRGB，粗糙度 / 金属度 / 法线 / AO 都要 Non-Color）：" + "；".join(sorted(set(wrong_cs))[:6]))
+    if half_metal:
+        issues.append("金属度用了 0 和 1 之间的值（PBR 里金属度只用 0 或 1，锈蚀、油漆剥落用贴图区分）：" + "、".join(half_metal[:6]))
+    if odd_size:
+        issues.append("贴图尺寸不是 2 的幂（进 UE 不能生成 mip，远处会闪）：" + "、".join(odd_size[:6]))
+    return issues
+
+
 def check():
     out = {"file": bpy.data.filepath, "scenes": [], "issues": [], "meshes": {}}
     meshes = [o for o in bpy.data.objects if o.type == "MESH"]
@@ -114,6 +170,7 @@ def check():
         out["issues"].append(f"{len(unpacked)} 张贴图没打包进 .blend（{'、'.join(unpacked[:5])}）：File → External Data → Pack Resources")
     if not imgs:
         out["issues"].append("没有任何贴图：只有纯色材质，图上的花纹、砖缝、木纹之类没做出来（要求过由 ChatGPT 生成贴图）")
+    out["issues"].extend(pbr_issues())
     snaps = [o.name for o in bpy.data.objects if o.type == "EMPTY" and re.match(r"(SNAP|SOCKET|ATTACH)", o.name, re.I)]
     if snaps and not any(s.upper().startswith("SOCKET_") for s in snaps):
         out["issues"].append(f"拼接点空物体 {len(snaps)} 个（{snaps[0]} 等）：UE 只认 SOCKET_ 开头、挂在网格下面的空物体，导入前要改名")
