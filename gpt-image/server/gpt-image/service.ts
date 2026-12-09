@@ -168,7 +168,7 @@ function modelNotes(models: ModelFile[], wanted: boolean, r: any): string[] {
   const missed = (r?.fileErrors ?? []) as string[]
   if (models.length)
     out.push(
-      `ChatGPT 附带了 ${models.length} 个模型文件（见 models）。.blend 用 Blender 打开；要检查能不能进引擎跑技能 gpt-image 的 tools/blendcheck.py（blender -b <模型.blend> --python blendcheck.py），要追加进已有场景见技能「Blender 模型」一节`,
+      `ChatGPT 附带了 ${models.length} 个模型文件（见 models）。先用本机 Blender 命令行跑技能 gpt-image 的 tools/blendcheck.py 检查（blender -b <路径> --python blendcheck.py），对照、修整、导出见技能「Blender 模型」一节`,
     )
   const copied = models.filter((m) => (m as { from?: string }).from)
   if (copied.length)
