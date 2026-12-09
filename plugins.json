@@ -1,16 +1,6 @@
 {
   "plugins": [
     {
-      "id": "blender",
-      "name": "Blender",
-      "version": "3.1.0-alpha.8",
-      "description": "让 Agent 直接驱动你的 Blender：GUI 会话里执行 Python、看视口、跑 228 个建模算子，无头作业和渲染排队执行；附带模型设计页。",
-      "icon": "box",
-      "tag": "blender-v3.1.0-alpha.8",
-      "asset": "blender-3.1.0-alpha.8.zip",
-      "homepage": "https://github.com/fixcode-h/agent-plugins/tree/main/blender"
-    },
-    {
       "id": "ue",
       "name": "UE",
       "version": "0.91.3",
