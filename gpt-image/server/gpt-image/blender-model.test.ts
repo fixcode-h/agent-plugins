@@ -43,7 +43,9 @@ test('Blender 模型：一律走 Dot、提示词带一比一还原和贴图要�
   assert.equal(sent[0].site, 'dot')
   assert.equal(sent[0].expectFiles, true)
   assert.match(sent[0].prompt, /一比一还原/)
-  assert.match(sent[0].prompt, /纹理贴图.*由你自己生成/)
+  assert.match(sent[0].prompt, /贴图由你自己生成/)
+  assert.match(sent[0].prompt, /Principled BSDF/)
+  assert.match(sent[0].prompt, /Non-Color/)
   assert.equal(r.models?.length, 1, '脚本这类文件不收')
   const m = r.models![0]
   assert.equal(m.kind, 'blend')
