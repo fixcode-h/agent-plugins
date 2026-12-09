@@ -16,7 +16,7 @@ export interface Pending {
   /** 已经在改文件后提示过的脚本：同一份不重复提示 */
   told: Set<string>
   luaReminded?: boolean
-  /** 已经让 Agent 调一次 ue_gametest run 去弹卡问用户要不要跑（收尾前只问一次；又改了覆盖文件再问） */
+  /** 已经让 Agent 调一次 ue_gametest run 去弹卡问用户要不要跑（每个对话只问一次：又改了覆盖文件也不再问，用户 2026-12-09 嫌问得太勤） */
   asked?: boolean
 }
 
@@ -35,7 +35,6 @@ export function notePending(taskId: string, projectId: string, hits: CoverHit[])
   }
   // 又改了一轮：前面的「跑过了」作废，从这次改动起重新算
   p.at = Date.now()
-  p.asked = false
   const fresh: CoverHit[] = []
   for (const h of hits) {
     for (const f of h.files) p.files.add(f)

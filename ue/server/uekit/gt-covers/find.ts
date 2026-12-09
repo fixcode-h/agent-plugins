@@ -27,6 +27,9 @@ interface Entry {
   tags: string[]
 }
 
+/** 带这些标签的是示例 / 教程脚本（UE 插件自带的 ForgeSample 等）：演示写法用的，不是项目的回归脚本，不算覆盖任何代码 */
+const SAMPLE_TAGS = new Set(['sample', 'samples', 'example', 'demo', 'tutorial'])
+
 /** 这些标签不是模块名：分类用的，按它猜会把整个项目都算进去 */
 const TAG_STOP = new Set(['regression', 'common', 'agent', 'smoke', 'ui', 'test', 'tests', 'wip', 'lib', 'library'])
 
@@ -45,8 +48,10 @@ async function readEntries(rootAbs: string): Promise<Entry[]> {
       .catch(() => undefined)
     // 只认场景脚本（有 steps）：公共库、设置文件不算
     if (!doc || typeof doc !== 'object' || !Array.isArray(doc.steps)) continue
+    const rawTags = strs(doc.tags)
+    if (rawTags.some((t) => SAMPLE_TAGS.has(t.toLowerCase()))) continue
     const covers = strs(doc.covers)
-    const tags = strs(doc.tags).filter((t) => !TAG_STOP.has(t.toLowerCase()) && t.length >= 2)
+    const tags = rawTags.filter((t) => !TAG_STOP.has(t.toLowerCase()) && t.length >= 2)
     if (!covers.length && !tags.length) continue
     out.push({
       scenario: slash(path.relative(rootAbs, abs)),
