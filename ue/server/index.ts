@@ -53,7 +53,7 @@ const HINT = `## UE 工具
 - 改资源（DataTable、DataAsset）先在运行时验证；资源改动只是暂存，要 ue_save 才写回（会请用户确认）。
 - 看资源：ue_asset describe / export / refs；新建、复制、改名、删除也在 ue_asset（先 dryRun；要不要请用户确认看结构性操作权限），不认识的类型用 ue_asset help。
 - 蓝图：ue_blueprint outline 看大纲 → graph 读一张图的伪代码 → edit 按操作列表改（先 dryRun 演练，改完看返回的编译结果，有错按节点 id 接着修），保存前用 ue_compile 编译确认通过；ue_find kind=node 跨蓝图搜节点。蓝图资源路径在 ue_get / ue_set 里是类默认值，在 ue_blueprint / ue_asset 里是蓝图本身。
-- 验证到编译为止，不跑引擎的 Automation RunTests（面板会拦）；要看功能在游戏里是否正常，先 ue_gametest look what=covers changed=[改过的文件] 找覆盖它的回归脚本，有就跑它（第一次 run 会弹授权卡，不用自己先问；按 ue-gametest-verify），没有再问用户要不要写 GameTest 测试脚本，同意了按 ue-gametest-authoring 写；不用 ue_lua 调业务接口手搓验证。
+- 验证到编译为止，不跑引擎的 Automation RunTests（面板会拦）；GameTest 脚本只在用户要求在游戏里验证时才跑，没要求不跑也不问；用户要验证时先 ue_gametest look what=covers changed=[改过的文件] 找覆盖它的回归脚本，有就跑它（按 ue-gametest-verify），没有再问用户要不要写 GameTest 测试脚本，同意了按 ue-gametest-authoring 写；不用 ue_lua 调业务接口手搓验证。
 - 工具报错原样告诉用户，不要绕过权限或换别的办法偷偷重试；运行时修改和没保存的资源修改可以 ue_undo 撤回。`
 
 /**
