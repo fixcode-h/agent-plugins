@@ -1,19 +1,19 @@
-<!-- 从面板仓库 docs/modules/design/README.md 搬来（2026-11-11 UI 设计拆成插件）。文中的路径相对插件目录 ui-design/；以前面板里的路径照旧写，搬过来的文件位置不变。ComfyUI 工作流页、风格库、浏览器扩展留在面板，见面板的 docs/modules/design/README.md。 -->
+<!-- 从面板仓库 docs/modules/design/README.md 搬来（2026-11-11 UI 设计拆成插件）。文中的路径相对插件目录 ui-design/；以前面板里的路径照旧写，搬过来的文件位置不变。风格库、浏览器扩展留在面板；ComfyUI、图片 CLI 出图、局部重绘 2026-12-10 删掉，出图只走生图插件（GPT 生图：ChatGPT / Gemini 网页），见面板的 docs/modules/design/README.md。 -->
 
 # design：UI 设计、AI 对话与导出
 
 - 状态：documented
 - 职责：UI 设计：设计数据、AI 对话（设计工具 MCP）、原画与图片生成、导出
-- 源码：`web/src/pages/ComfyPage.tsx`, `web/src/components/comfy/`, `server/designs.ts`, `server/design-versions.ts`, `server/design-mcp.ts`, `server/design-capture.ts`, `server/asks.ts`, `shared/design.ts`, `web/src/components/design/`, `web/src/pages/DesignPage.tsx`, `web/src/lib/demo-design.ts`, `server/design-crop.ts`, `shared/restore/`, `server/design-restore.ts`, `server/design-psd.ts`, `server/design-cli-image.ts`, `web/src/components/design/CompareOverlay.tsx`
+- 源码：`server/designs.ts`, `server/design-versions.ts`, `server/design-mcp.ts`, `server/design-capture.ts`, `server/asks.ts`, `shared/design.ts`, `web/src/components/design/`, `web/src/pages/DesignPage.tsx`, `web/src/lib/demo-design.ts`, `server/design-crop.ts`, `shared/restore/`, `server/design-restore.ts`, `server/design-psd.ts`, `server/design-cli-image.ts`, `web/src/components/design/CompareOverlay.tsx`
 - 入口：`server/designs.ts`
-- 关键词：UI 设计、原画、生图、导出、ComfyUI、设计工具
+- 关键词：UI 设计、原画、生图、导出、设计工具
 - 更新：2026-11-07
 
 ## 职责
 
 - UI 设计：按 UI 项目组织设计，每个设计有控件树、设计尺寸、风格说明、效果图和切图，和任务分开存储（数据目录下 `designs/`，每个设计一个 JSON，图片放在同一层的设计目录里）。
 - AI 对话：用户描述要求，设计 AI 通过 MCP 工具改控件树、加图片和动画、出原画；一轮里可以同时出原画和切图。对话的输出样式和 Chat（任务）对话一模一样：已完成的消息（`DesignChat.tsx` 的 `ChatMessage`）同样给 `web/src/components/tasks/Messages.tsx` 的 `ChatReply` 传 `fold`，回复完成后思考、工具调用和中间的说明收进一个「查看 N 个文件 · 思考 N 次」的折叠行（`web/src/lib/fold.ts` 的 `foldStats`），点开看过程、再点收起。正在输出的 `LiveReply` 不传：它 `live` 恒为真，`FoldedRun` 遇到 `live` 就整段平铺（流式输出要边出边看），收尾后的折叠由已完成的消息负责。
-- 原画与图片生成：先出整屏效果图给用户挑、确认模板，再按模板出切图；支持本机 ComfyUI 局部重绘、上传、重试。本机出整屏原画时，已下载 MOSS-Image、工作流选 auto、画布上又已有文字和带描述的图片，就优先用 MOSS-Image 的布局工作流，位置取自画布控件。本机还支持「处理类工作流」（去背景、图生图、放大）和把多个工作流串成一条链出图，见下面「处理类工作流与工作流链」。
+- 原画与图片生成：先出整屏效果图给用户挑、确认模板，再按模板出切图；支持上传、重试。出图一律交给面板登记的网页生图提供方（GPT 生图插件的 ChatGPT / Gemini 网页，`server/design-web-image.ts`），本机 ComfyUI、图片 CLI、蒙版局部重绘 2026-12-10 删掉。
 - 标注：在效果图或原画上框选、画箭头、圈画、打点、涂蒙版，标出「改 / 新增 / 删除 / 保持」四种意思，随下一条消息把标注说明一起交给 AI；原画上的蒙版还能走「只重绘蒙版区域」。原画面板里的「发送标注给 AI」和对话框发送是同一条路径（见下方「原画标注的可见性与发送」）。
 - 导出：导出 ZIP、JSON、React 网页，或把切图和控件树导出到项目目录，给 UE 用的格式见 [umg-export](../../umg-export.md)。
 - 页面截图：设计 AI 要「看」页面时，向正在盯着这个设计的页面要一张截图。
@@ -73,11 +73,10 @@
 
 - 拆件图（`shared/restore/parts.ts`）：`partsPrompt` 让模型把每个元素单独画一遍——容器画成空的、图标不带后面的格子、重复的只画一次，**透明底**（部件之间的空白透明，每个部件保留自己的底色）；模型给不了透明才退回纯绿底。`splitParts` 切件：透明底直接切，不透明的先去色键（`chromaKey`），不是绿底再去平底；外扩 3 像素找连通块，碎块（光晕、断开的描边）并成一件。
 - 对上（`matchParts` / `partScore`）：原画里每个元素（文字、背景不切）和宽高比差不多的件比——一致率（件里不透明的像素和原画差不到 40 的占比）×0.6 + 贴回原画后的相似度 ×0.4，不透明不到一成的不算；容器拿「挖掉子元素补成底色」的样子比（`holesOf`，和切图同一套挖洞规则），否则会选中把子元素一起画进去的那件。门槛 0.6，一件可以给好几个元素用。
-- 照原画还原：切图那一步（`runAssets` → `partsOf`）没有拆件图就用设置里的图片 CLI 出一张（原画当参考图，`server/design-cli-image.ts` 的 `cliGenerate`，从 designs.ts 拆出来），存进 `RestoreState.parts`；重跑这一步写了意见才重出，意见带进提示词。对上的元素 `assetFrom: 'parts'`、记 `partScore`，不再和原画比逐像素相似度（拆件是模型重画的），校验也不按相似度判它；没对上的从原画抠、卡上列出来；出图失败写在卡上，这一版全部从原画抠。PSD 不出拆件图。
+- 照原画还原：切图那一步（`runAssets` → `partsOf`）没有拆件图就用能收参考图的生图提供方出一张（原画当参考图，`designs.ts` 的 `generateWithRef`，默认 GPT 生图），存进 `RestoreState.parts`；重跑这一步写了意见才重出，意见带进提示词。对上的元素 `assetFrom: 'parts'`、记 `partScore`，不再和原画比逐像素相似度（拆件是模型重画的），校验也不按相似度判它；没对上的从原画抠、卡上列出来；出图失败写在卡上，这一版全部从原画抠。PSD 不出拆件图。
 - 对话设计的模板模式：生成切图前（`preparePartCrops` → `design-crop.ts` 的 `templatePartCrops`）确认的模板还没有拆件图就出一张（按模板 id 存成 images/ 下的 `parts-<模板 id>.png`，换了模板才重出），写了 ref 的切图先从拆件图对上，对不上的照旧从模板抠；只在生图方式是图片 CLI 时出，失败的原因写进对话。
 - 设置：「原画还原」组的「先出拆件图」（`designRestore.parts`，默认开）。界面：切图页把拆件图放在干净背景后面，从拆件图切的标「拆 分数」。
 - 演示版没有图片模型：`demo-restore.ts` 的 `fakePartsSheet` 按元素框现拼一张透明底拆件图。
-- ComfyUI 抠图和补底（原 P5 计划）降为以后的兜底，还没接。
 - 回归：`shared/restore/parts.test.ts`（切件、对上、切图那一步出图成功和失败）、`server/design-crop.test.ts`（模板模式出拆件图再切、已有的直接读）、`scripts/ui/04b-restore.mjs`（切图页有拆件图、标「拆」的切图）。
 
 ## 原画还原 P4：网页还原（2026-11-07）
@@ -136,7 +135,7 @@
 - 窄屏：画布窄于 300px 时自动收起 AI 对话并提示一次（停稳 300ms 再判断，宽回 480 以上才重新生效）；动画面板高度 `min(260px, 36%)`；AI 改树时画布上显示「画布暂时只读」。
 - 画布：拖动 / 缩放时控件下面显示 x、y、宽 × 高；网格吸附（8px，右下角按钮，记在本机 `design-grid`，按住 Alt 不吸附）。
 - 逐块对比（`server/design-compare.ts`，工具 `compare_template`）：截一张当前画布，和确认的模板的同一块缩放到设计稿坐标后比亮度，返回相似度、对齐偏移（边缘图上先粗后细地搜，范围按区域大小 24～160px）、左右对照图和差异热力图；模板模式的提示词改成每搭完一块就对比一次。
-- 切图参考模板局部：`add_images` 每张可以写 `ref`（在模板里的位置，设计稿像素，存在 `DesignImage.ref`）；出图时从模板裁下这一块（`server/design-images.ts` 的 `templateCrop`）——图片 CLI 放在参考图最前面，本机 ComfyUI 用内置图生图工作流走一段的链（`templateImg2Img`，降噪 0.55），失败时在对话里说明并改回按描述生成。
+- 切图参考模板局部：`add_images` 每张可以写 `ref`（在模板里的位置，设计稿像素，存在 `DesignImage.ref`）；出图时从模板裁下这一块（`server/design-images.ts` 的 `templateCrop`），放在交给生图插件的参考图最前面。
 - 拆件（2026-12-03 取代版式区块，设计稿在项目文件 `designs/UI设计流程重设计-设计稿.md`）：模板确认后，按件表（`Design.parts`，`shared/parts/schema.ts`）的状态决定这一轮做什么（`server/parts/flow.ts` 的 `partsStageOf`）。**cut**：这张模板还没有件表时先出拆解图（拆解图来源注册表 `server/parts/sources.ts`，默认用对话框选的生图方式按大件 / 中件 / 图标各出一张，透明底（GPT 出不了透明才用纯绿底，用户 2026-12-03 定）、一格一件、不带字，附模板照画风；带不了参考图的生图方式不出，全部从原画抠），算好切块建议（`shared/parts/blocks.ts`），再起设计 AI（默认中档模型，用户换过模型按用户选的），只给 `parts_sheets`、`crop_parts`、`place_parts` 和看图、提问（`server/parts/tools.ts`）；去底（`blocks.ts` 的 `keySheet`：真透明不动，否则依次试绿色键、假透明的棋盘格、平底）、切件收边（`cut.ts`），对位先用还原的算法量出原画里的框再按 `partScore` 比、量不出的粗找（`place.ts`）；切完状态变 review，停下等用户。原画面板在模板上画件的框、下面一行列件（`PartsStrip.tsx`：要看的排前面），按钮「确认件，开始拼界面」「重新切件」「重出拆解图」走 `POST /:id/parts`。**build**：确认后的一轮多给 `build_from_parts`：件表转成还原的元素表（`shared/parts/build.ts`，件的 PNG 当图层），在设计副本上跑还原的切图、搭建、校验三步，控件树、切图、数据集交回这一轮的会话，设计本身不进「照原画还原」。之后（built）是平常的设计对话。件表同时写一份 `manifest.json` 到设计目录 `parts/<模板 id>/`。旧的 `propose_layout` 调用返回「改用拆件」，旧数据里的 `layout` 读文件时被丢掉。
 - 原画阶段的工作区（2026-12-03，同一份设计稿第 3 期）：阶段视图注册表 `web/src/components/design/stages/registry.ts` 登记每个阶段要哪些区域，原画阶段不显示动画面板、「画板 / 数据」切换和控件树检查器，右侧换成原画面板 `stages/ConceptInspector.tsx`（生图来源、每轮几张、这张的描述、标注卡片和「按标注改这张」；正在看模板且有件表时多一页「拆件」`stages/PartsList.tsx`，按类型分组、筛要看的、选中看详情，和模板上的框一起高亮），宽度单独记（`design-concept`）。画布底只剩一句提示和缩略图条，末尾「再出 N 张」。
 - 原画直接出图：原画阶段对话框默认「AI」（`design-concept-mode`，可切「直出」；设计还没选美术风格时直出也先交给 AI 问风格），消息带 `direct`（`new` 出新的一组、`edit` 在正在看的那张上改），服务端不起设计 AI（`designs.ts` 的 `directConcepts`，出什么由 `shared/concept/direct.ts` 的 `directPlan` 算）。图上的标注换成相对坐标的局部意见：生图提供方有 `caps.edit`（GPT 生图）就在原图所在的对话里局部改（`design-web-image.ts` 的 `webEdit`），没有就把意见写进描述整张改；改图都接着原图的 `conversation`。带了附件、引用或风格的消息仍交给设计 AI。确认了模板后，原画面板上的「按标注改这张」「再出几张」照样直接出，模板保留。
@@ -157,11 +156,10 @@
 
 - 版本：存取抽到 `server/design-versions.ts` 的 `versionStore`，同一个设计的「读 versions.json → 改 → 写回」按设计 id 排成一条 promise 链（`add` / `remove` 都走），手动存版本和 AI 开轮自动存版本同时发生不再丢一条；快照在调用时拍下。快照和恢复用 `shared/design.ts` 的 `versionSnapshot` / `applyVersion`（服务端和演示版同一份），现在带画板数据 `data`；旧版本没存 `data` 时恢复保留现在的数据（不知道当时是什么样，清空就找不回来）。
 - 原画编号：`nextConceptId(images, round)` 取这一轮已有编号的最大值 + 1（以前按张数 + 1，出图中途删掉同轮一张会和还在的那张重号）；生成、局部重绘、上传三处都用它。
-- ComfyUI 停止（`server/comfy.ts` 的 `cancelPrompt`）：先读 `/queue`，正在执行的就是自己提交的 prompt 才 `POST /interrupt`（带 `prompt_id`，新版 ComfyUI 只打断这一个），否则 `POST /queue {delete:[id]}` 只删自己的；读不到队列时只删不打断，不再误伤 ComfyUI 页的试生成等别的任务。`submitGraph` 的 `/prompt` 请求不再挂停止的 signal（发出后才停止会拿不到 prompt_id，任务留在 ComfyUI 里跑完），拿到 id 后发现已经停止就补一次取消。
 - UE 导出颜色（`shared/umg.ts` 的 `exportWidget`）：只按字段名转换——颜色字段（`…Color`、`…ColorAndOpacity`、网页的 `Background`）里的 `#RGB` / `#RGBA` / `#RRGGBB` / `#RRGGBBAA`（`isHexColor`）换成 LinearColor，`Hex` 统一展开成 8 位；图片字段（`ResourceObject`、`Src`、`BackgroundImage`）里的 `img:` 换贴图名。文字写 `#123456`、`img:abc` 原样保留，7 位这类半截的不当颜色。
 - 文案：空画布和图片面板的提示改成「在左边告诉 AI」（对话栏在左边）；新建设计的尺寸预设名、数据面板颜色输入的 aria-label 走 `t()`。
 - `set_data`：仍然整批校验（一项不合法就都不改），但用 `shared/design-data.ts` 的 `dataIssues` 把 zod 的错误逐条写成「第 n 个集合（name） 第 m 行 的 字段：原因」交给 AI，最多 12 条。
-- 回归：`server/design-versions.test.ts`（并发存 / 删不丢、快照带 data）、`shared/design.test.ts`（`nextConceptId`、`versionSnapshot` / `applyVersion`）、`server/comfy.test.ts`（假 ComfyUI：别人在跑时只删不打断、自己在跑才 interrupt、等 `/prompt` 返回期间停止也会删）、`shared/umg.test.ts`（只转颜色和图片字段、短写）、`shared/design-data.test.ts` 和 `server/design-mcp.test.ts`（`set_data` 的逐条错误）。
+- 回归：`server/design-versions.test.ts`（并发存 / 删不丢、快照带 data）、`shared/design.test.ts`（`nextConceptId`、`versionSnapshot` / `applyVersion`）、`shared/umg.test.ts`（只转颜色和图片字段、短写）、`shared/design-data.test.ts` 和 `server/design-mcp.test.ts`（`set_data` 的逐条错误）。
 
 ## 画布保真、网页导出与错误显示（2026-11-01，审查第二批）
 
@@ -196,16 +194,6 @@
 - 回归：`shared/umg-layout.test.ts`（期望值和浏览器量的一致）、`scripts/ui/11-umg-layout.mjs`（`shared/umg-layout.fixtures.ts` 的样例树交给 `UmgNode` 在真浏览器里画，逐个控件比对：非估算 ≤ 0.6px）、`server/design-mcp.test.ts`（改完回读、`get_layout`、截图失败退回位置表）、`server/design-capture.test.ts`、`server/headless.test.ts`。真实验证：起真服务 + 假 CLI，不开设计页调 `screenshot`，服务端拉起无头 Chromium，2.5 秒内交回截图和位置表，退出后没有残留进程。
 - 改 `umg-render.tsx` 的排版时同步改 `umg-layout.ts`，并在 fixtures 里加一棵树；界面检查分片会先报出来。
 
-## MOSS-Image 布局出图（2026-10-24）
-
-- 目的：整屏原画里要出现准确的中英文、并且按设计稿的位置摆放时，把画布上的文字块和主要元素转成 MOSS-Image 的布局 JSON 一起交给工作流，而不是只靠自然语言描述位置。
-- 取布局项（`shared/moss.ts` 的 `designLayoutItems`）：只取有实际文字的文字块（跳过默认的 `Text Block` / `Text`）和用到了有 `prompt` 描述图片的控件；文字块的 `caption` 写字号、粗细、对齐和颜色，文字内容放在 `text` 里。坐标按 `CanvasPanelSlot` 逐层累加；非 `CanvasPanel` 容器里的控件和网页 `Frame` 根量不出像素位置，直接跳过；最多 24 项。宁可少给几项，不给错坐标。
-- 编译布局（`mossBbox` / `mossLayoutJson`）：设计稿像素按实际出图尺寸等比换算，左 / 上 `floor`、右 / 下 `ceil`，越界裁剪，减画布中心后按 `yxyx` 输出；空框丢弃。输出单行 JSON：`summary.caption` 放这次的正向描述，`items` 里是 `text` / `object`，并带 `bbox_coord_space: "abs_centralized"`、`bbox_format: "yxyx"`。没有有效项时返回 `undefined`。
-- 注入（`server/comfy.ts` 的 `localGenerate`）：只有工作流图里含 `{{layout}}` 才编译并注入，宽高用实际出图尺寸（`localSize`，64 的倍数，满足 MOSS 要求的 16 的倍数），不用设计稿尺寸；`auto` 模式下有布局时优先选同一用途里能接 `{{layout}}` 的工作流。工作流不吃 `{{layout}}`、或这次没有布局项时退化成普通文生图，不报错。
-- 入口：`server/designs.ts` 的 `generateConcepts` 从 `cur.root`、`cur.images`、`cur.designSize` 取布局项传给 `localRun`；还没搭控件树（先出原画阶段）或控件位置量不出来时 `items` 为空，自动回退。`generateImages`（切图）和局部重绘的 `localRun` 不传布局。
-- 工作流：内置 `game-moss-layout`（「MOSS-Image：按 JSON 布局出图」，`use: concept`，模型 `moss-image`），正向提示词写 `{{layout}}`；`fillWorkflow` 在没有布局字符串时用描述顶上，`checkWorkflow` 允许只有 `{{layout}}`、没有 `{{prompt}}` 的工作流。
-- 验证：`shared/moss.test.ts` 覆盖 bbox 换算、JSON 格式和设计树提取；`server/local-image.test.ts` 覆盖 MOSS 模型文件、`game-moss-layout`、`fillWorkflow` 的 `{{layout}}` 回退和 `pickWorkflow` 的 `prefer`。**未做真实出图验证**：需要本机 ComfyUI 0.42+ 并下载 MOSS-Image 模型，本次没有在真实 ComfyUI 上跑过位置准确度。
-
 ## 本次行为变化（2026-10-24）
 
 - 运行中发消息不再进页面本地队列：`DesignChat.tsx` 原来的 `queue` / `enqueue` 和「排队中，这一轮结束后发送」卡片已删除，`send()` 在 `running` 时统一交给 `onSend`。
@@ -238,32 +226,6 @@
 - `npm run build:demo` + `node scripts/ui-check.mjs`：`scripts/ui/04-design.mjs` 开头断言设计对话用的是共用消息区（`[data-conversation-scroll="messages"]`）；「UI设计-原画张数」断言右键菜单能改一次出几张原画、选中状态跟着变。
 - 输出样式与 Chat 对话一致：`scripts/ui/04-design.mjs` 在「UI设计-引用消息」之后断言回复收尾后出现过程的折叠行，按可访问名定位（`getByRole('button', { name: /(其他操作|思考) \d+ 次/ })`，和 `02-task.mjs` 同一套口径，不依赖中文 `title`）；折叠行文字是这一段按实际做了什么拼出来的（设计工具不属于 read/edit/run/search/web，设计页常见的是「其他操作 N 次 · 思考 N 次」）。展开后看到「思考过程」，再收起后它卸载、「需要的图片：n 张」仍在（设计页特有的内容不跟着折叠没掉）；同时截图「UI设计-过程折叠」「UI设计-展开过程」。
 - 原画标注：`scripts/ui/04-design.mjs` 的「UI设计-原画标注工具」断言原画阶段工具栏上框选 / 箭头 / 画笔 / 打点 / 蒙版五个文字标签可见；「UI设计-原画标注」在图上框一块、写说明后断言底部出现「发送标注给 AI（1）」且说明显示在标注卡片上；「UI设计-原画标注发出」点这个按钮，断言标注随用户消息出现在对话里、随后出第 2 轮原画；「UI设计-原画标注-收起对话」先收起 AI 对话栏再点这个按钮，断言对话栏自动打开、消息发出；「UI设计-原画标注-不支持局部重绘」画一个蒙版 + 一个框选后勾上「只重绘蒙版区域」，断言按钮仍是「发送标注给 AI（2）」而不是「按蒙版重绘（1）」（演示环境没有本机 ComfyUI，默认生图方式不支持局部重绘）。`ConceptBoard` 的根元素带 `data-concept-board`，用例按它定位，不和画布上的同类型工具栏混。
-
-## 处理类工作流与工作流链（2026-10-25）
-
-- 目的：原来的内置工作流都是单图文生图，用户要「去背景 → 图生图」这种叠加出图（前一段的输出图当后一段的输入），以及游戏开发常用的去背景、图生图、放大。
-- 处理类工作流（`shared/local-image.ts`，都是 `kind: 'both'`，游戏和网页两边都列）：
-  - `game-remove-bg`「去背景（透明底 PNG）」：`LoadImage` → `LoadBackgroundRemovalModel` → `RemoveBackground` → `InvertMask` → `JoinImageWithAlpha` → `SaveImage`。节点和接法照 ComfyUI 官方模板 `utility_birefnet_remove_background`（本机 `/object_info` 核对过 6 个节点都存在）：`RemoveBackground` 出前景 mask，`JoinImageWithAlpha` 内部按 `1-mask` 算 alpha，所以必须先 `InvertMask`，否则抠出来的是背景。权重 `Comfy-Org/BiRefNet` 的 `background_removal/birefnet.safetensors`（登记为 `LOCAL_FILES` 的 `birefnet`，`LOCAL_MODELS` 的 `birefnet`，分组「图片处理」）。
-  - `game-img2img`「图生图 · 风格复刻」：取 Z-Image 文生图图再用 `imageToImage` 改成从原图出发（`VAEEncode` → 采样器 `denoise: IMG2IMG_DENOISE` 0.6），参数只有一套。
-  - `game-upscale`「放大 2 倍」：`ImageScaleBy`（lanczos、`UPSCALE_FACTOR` 2），插值放大不做细节修复；`upscale_models` 目录本机为空、没有可确认的权重地址，所以不做模型放大。
-- 输入图约定：处理类工作流的入口是 `LoadImage` 读 `{{image}}`（`IMAGE_PLACEHOLDER`）。`needsInputImage(graph)` 判定「这张图要外部输入」，`pickWorkflow` 的 auto 模式**不选**这类工作流（自动流程手里没有原图，选了只能失败）；设计页「生成图片的方式」（`web/src/components/design/DesignChat.tsx` 的 `SourceSelect`）同样不列它们，ComfyUI 工作流页和链里手动指定时照样能用。`fillWorkflow` 新增 `image` 参数，不传时保留 `{{image}}` 交给链接力；`importableWorkflow` 导入 ComfyUI 时填 `example.png`。
-- 工作流链（`shared/comfy-chain.ts`）：`ComfyChain = { id, name, steps: [{ workflowId, prompt, denoise? }] }`，1~6 段（`CHAIN_MAX_STEPS`）。纯函数：`chainNeedsImage`（第一段要不要外部原图）、`checkChain`（每段有没有 SaveImage、节点类型对不对、锚点会不会被当蒙版用）、`chainNotes`（能跑但结果可能不对的提示，例如去背景夹在链中间会丢 alpha）、`chainGraph`（合并成一张图）。
-- 合并规则：第 i 段的节点 id 加 `s{i}_` 前缀；非最后一段的 `SaveImage` / `PreviewImage` 去掉（中间图不落盘、不重复上传）；下游的输入锚点节点被删除，它原来的消费者（`RemoveBackground.image`、`VAEEncode.pixels` 等）直接接上游出口 `[s{i}_节点id, 序号]`；第一段的锚点保留并填外部传进来的文件名。纯文生图的段接在链中间/末尾时用 `imageToImage` 现场加锚点（有 `KSampler` 设 `denoise`，`SamplerCustomAdvanced` 用 `SplitSigmasDenoise` 只走后半段）。
-- 执行（`server/comfy.ts`）：`localGenerate` 里原样的「上传 → 提交 → 轮询 → 交图」抽成 `uploadImage` 和 `submitGraph`，`localGenerate` 改为调用它们（行为不变）；新增 `localGenerateChain`，复用这两个函数，先校验链（`checkChain`）、把第一段的原图上传一次，再 `chainGraph` 合并 + `fillChainPrompts` 填各段描述 + `fillWorkflow` 统一替换其余占位符，最后一次提交。进度、取消、队列、`markSavePrefix` 全部走现成逻辑。
-- 接口：`GET /local-image/chains`（链 + 可用工作流 + 就绪集合）、`PUT /local-image/chains/:id`（保存前 `checkChain`，不合法直接 400）、`DELETE /local-image/chains/:id`、`POST /local-image/chains/:id/run`（传链 + 一张原图的 data URL，返回输出图 data URL）。链存在数据目录的 `comfy-chains.json`，和 `comfy-workflows.json` 分开，读写互不影响。
-- 段的失效处理：链里存的某个工作流被删掉时，`checkChain` 收 `workflow: ComfyWorkflow | undefined`，按**原下标**报「第 n 段的工作流已经不在了」，不压缩数组（第一段要不要原图、锚点检查都依赖下标）；界面不 `filter` 掉失效段，单段链也照样校验。
-- 链的描述口径：`localGenerateChain` 每段取「段自己的描述 → 本次传进来的描述 → 该工作流自己的说明」，链名（常是「新链」）不当提示词；试跑接口没填描述时传空串，由上面这条兜底。
-- 前端：`web/src/components/comfy/ComfyChainPanel.tsx` 挂在 ComfyPage 的队列面板下面。可以新建链、选段（只列该分类或 `both` 的工作流，模型没下载的标出来）、上下移、删段、给图生图段单独写描述，上传一张原图试跑并看原图和输出图的预览。新建链的默认段由 `defaultChainSteps` 按特征挑「不吃提示词的纯处理段 → 吃提示词的段」（即「去背景 → 图生图」），不按 id 写死。不合法时显示 `checkChain` 的问题、`chainNotes` 的提醒；第一段要原图却还没选时提示。演示版 `web/src/lib/demo-backend.ts` 的 `chains` 分支能存链，试跑返回「演示版没有真的 ComfyUI」。
-- ComfyUI 工作流页（`web/src/pages/ComfyPage.tsx`，2026-10-29 照设计稿 ComfyUI 画板重排）：
-  - 入口（2026-11-11 起）：图标栏的通用功能里（`web/src/components/layout/Sidebar.tsx` 的 `NAV`），哪个模式下都有；视频画质增强也用 ComfyUI，设计模式又要拆成插件，所以不再挂在设计模式下。打开时会话侧栏让开，「回到主页」回到最近的会话页。
-  - 左栏：工作流按 `kind` 分「游戏 UI / 网页 UI / 图片处理（`both`）」三组，来源筛选「全部 / 内置 / 我的」，缩略块按用途上色（`USE_LOOK`），角上的点是模型下载了没有；底下常驻 ComfyUI 运行状态和「本机设置」。旧链接 `#/comfy/web` 没带工作流 id 时选第一个网页工作流。AI 生成、导入弹窗里自己选游戏 / 网页（`KindPick`），默认跟当前工作流。
-  - 画布：`ComfyGraphView` 的 `fill` 撑满整块，`inset` 让开上面浮着的标题 + 工具条（量出实际高度，放不下一行时折成两行）和下面的试生成条；工具条的次要按钮在画布窄于 1000px 时只留图标。节点头和连线按 `nodeTone`（class_type 归到模型 / 条件 / 潜空间 / 图片）上色；点节点 → 右栏「节点」页签显示参数（`ComfyValueField` 和画布上同一个输入组件）；「整理」用 `layoutToken` 把手动拖乱的节点摆回 `layoutComfyGraph` 的位置。
-  - 试生成：把当前工作流当成一段的工作流链走 `POST /local-image/chains/:id/run`（1024²、1 张），结果只记在这一页的「队列」页签里；没保存、或工作流要 `{{image}}` 原图时按钮禁用并写明原因（服务端按 id 取存下来的那份）。出错原样 toast，演示版返回「演示版没有真的 ComfyUI」。
-  - 来源：`ComfyWorkflow.origin`（`import` 从 ComfyUI 导入、`template` 模板商店加的、`ai` AI 生成的；手动建、复制、旧数据为空），`importedWorkflow` 判「导入的」；列表筛选「全部 / 内置 / 我的 / 导入的」按它分，服务端 `addTemplate` 写 `template`。试生成可选比例（1024² / 3:2 / 2:3 / 16:9，只定比例，服务端 `localSize` 按模型基准边长换算）和张数 1~4，经 `POST /local-image/chains/:id/run` 的 `width` / `height` / `count`（`chainSize` 把坏值退回 1024，不传仍是 1024² 一张）。
-  - 右栏页签：说明（字段、用途块、占位符、问题、三条「AI 优化」快捷要求）/ 节点 / 模型（当前工作流用到的内置模型的文件、下载状态和进度，缺的一键下载；外接 ComfyUI 或自己的模型不检查）/ 队列（试生成、`ComfyQueuePanel`、`ComfyChainPanel`）。
-  - 回归：`scripts/ui/04-design.mjs` 的 ComfyUI 段（图标栏入口在 Agent 模式下也有、节点图适应、点节点出参数、从图标栏切回 Agent 模式）、`scripts/ui/08-misc.mjs`（模板商店、工作流链）。
-- 回归：`shared/comfy-chain.test.ts`（两段 / 三段链的接线、中间图不落盘、纯文生图段改写成图生图、四种组合合并后无断线）、`shared/local-image.test.ts`（三个处理类工作流的节点和连线、`imageToImage` 两种采样器、auto 不选需要输入图的工作流、`{{image}}` 填空与保留）、`server/local-image.test.ts`（内置工作流通过 `checkWorkflow`）。
-- 真实 ComfyUI 验证（本机 0.42.0，`/object_info` 核对 6 个节点存在）：把合并后的链直接 `POST /prompt` 提交——「图生图 → 放大」带一张真实 PNG 时**被 ComfyUI 接受**（节点图和连线合法）；含去背景的链只报 `bg_removal_name: 'birefnet.safetensors' not in []`，即 `models/background_removal` 没装权重，与节点图无关。**完整出图未跑通**：去背景要下载 BiRefNet 权重（设置 → 本机生图 → 「图片处理」），且 Z-Image 权重是否就绪本次未确认。
 
 ## 待确认
 

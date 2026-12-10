@@ -1,6 +1,6 @@
 /**
  * 给 Agent 的截帧工具的说明（工具清单里列出来的那份）。执行在 agent-frames.ts，按需动态加载：
- * 面板工具服务（ask-mcp.ts）每轮都要列工具，不能为了这一个工具把 FFmpeg、ComfyUI 那一串模块都牵进来
+ * 面板工具服务（ask-mcp.ts）每轮都要列工具，不能为了这一个工具把 FFmpeg 那一串模块都牵进来
  */
 import { AUTO_MODES } from '../../shared/video.ts'
 

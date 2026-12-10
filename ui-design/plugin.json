@@ -1,16 +1,13 @@
 {
   "id": "ui-design",
   "name": "UI 设计",
-  "version": "1.11.1",
+  "version": "1.12.0",
   "icon": "palette",
   "description": "用对话设计游戏界面和网页：AI 改控件树、加图片和动画，出整屏原画、按原画抠切图和还原，标注、版本和导出（UE 控件树、React 网页、ZIP）。原来是面板自带的「设计」模式。",
   "author": "fixcode-h",
   "homepage": "https://github.com/fixcode-h/agent-plugins/tree/main/ui-design",
   "activation": "project",
   "api": 24,
-  "requires": {
-    "comfy": ">=1.0.0"
-  },
   "settings": [
     {
       "key": "partImageMode",
@@ -29,6 +26,45 @@
           "label": "按清晰度自动选：部件图那块够清楚就直接截取，太小才重画"
         }
       ]
+    },
+    {
+      "key": "parts",
+      "type": "boolean",
+      "group": "原画还原",
+      "label": "先出拆件图再切图",
+      "desc": "切图前先让生图插件照原画出一张拆件图，从拆件图切（干净、不夹带别的 UI）；关掉就直接从原画抠",
+      "default": true
+    },
+    {
+      "key": "posPx",
+      "type": "number",
+      "group": "原画还原",
+      "label": "位置误差",
+      "desc": "控件和原画里同一个元素的位置、大小差多少以内算对上（设计稿像素）",
+      "default": 2,
+      "min": 0,
+      "max": 20,
+      "unit": "px"
+    },
+    {
+      "key": "posRatio",
+      "type": "number",
+      "group": "原画还原",
+      "label": "对上比例",
+      "desc": "对上的元素要占多少才算这一版过关（0.5–1）",
+      "default": 0.95,
+      "min": 0.5,
+      "max": 1
+    },
+    {
+      "key": "assetSim",
+      "type": "number",
+      "group": "原画还原",
+      "label": "切图相似度",
+      "desc": "切图和原画那一块的相似度至少多少；精修出来的低于它不选用（0.5–1）",
+      "default": 0.92,
+      "min": 0.5,
+      "max": 1
     }
   ],
   "skillGuide": {},

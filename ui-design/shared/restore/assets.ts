@@ -40,7 +40,7 @@ const rnd = (b: Box): Box => ({
 
 /**
  * 把图里几块区域补掉：每个像素取它所在行、列上紧挨区域外面的四个像素，按距离加权平均。
- * 对平的、渐变的底效果很好；有花纹的底会糊一点（花纹底以后交给 ComfyUI 的重绘）
+ * 对平的、渐变的底效果很好；有花纹的底会糊一点
  */
 export function fillHoles(img: Img, holes: Box[]): Img {
   const out = { width: img.width, height: img.height, data: img.data.slice() }

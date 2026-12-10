@@ -27,7 +27,8 @@ export function registerProvider(o: {
   const pool = new ConvPool(o.maxParallel)
   const run = (p: Parameters<typeof send>[1], req: Common, x: Parameters<typeof send>[3]) =>
     send({ host, t, pool, config: o.config }, p, req, x)
-  return registerImageProvider({
+  const offGemini = registerGemini(o)
+  const offGpt = registerImageProvider({
     id: 'gpt-image',
     // 取值时再翻译：插件启动时面板的界面语言可能还没定，固定成那一刻的语言会和 detail 不一致
     get name() {
@@ -69,6 +70,69 @@ export function registerProvider(o: {
         req,
         { count: 1, summary: instruction || regions[0]!.note, edit: true },
       )
+    },
+  })
+  return () => {
+    offGpt()
+    offGemini()
+  }
+}
+
+/**
+ * Gemini 网页生图（2026-12-10 从面板自带扩展搬来，用户定：生图只用一个插件）：同一个浏览器扩展驱动 gemini.google.com 页签，
+ * 任务按 gemini 一条队列走（一个页签一次只显示一个对话），不吃 ChatGPT 的额度熔断。
+ * Gemini 网页的上传控件没接，所以不收参考图、不能改图；对话用完整地址记（onConversation 交回去的就是地址）
+ */
+function registerGemini(o: { host: BridgeHost; t: (zh: string) => string }) {
+  const { host, t } = o
+  return registerImageProvider({
+    id: 'gemini',
+    get name() {
+      return t('Gemini 网页')
+    },
+    plugin: 'gpt-image',
+    parallel: false,
+    state: () =>
+      !host.listening
+        ? { ready: false, detail: host.listenError || t('GPT 生图插件的本机服务没起来') }
+        : host.extension
+          ? { ready: true, detail: t('经浏览器扩展用 Gemini 网页生成（要在浏览器里登录 Gemini）') }
+          : {
+              ready: false,
+              detail: t('浏览器扩展没连上：在 设置 → 插件 → GPT 生图 里点「安装到浏览器」，并保持浏览器开着'),
+            },
+    caps: { conversation: true },
+    generate: async (req) => {
+      const count = Math.max(1, Math.min(4, req.count || 1))
+      const r: any = await host.generate(
+        {
+          prompt: req.prompt,
+          expectCount: count,
+          site: 'gemini',
+          ...(req.conversation?.startsWith('https://gemini.google.com/') ? { conversationUrl: req.conversation } : {}),
+        },
+        {
+          timeoutMs: (4 + count * 2) * 60_000,
+          taskId: req.owner || 'plugin',
+          summary: req.prompt.slice(0, 80),
+          onProgress: (m) => req.onProgress?.(m),
+          signal: req.signal,
+        },
+      )
+      if (typeof r?.conversationUrl === 'string' && /\/app\/[\w-]{6,}/.test(r.conversationUrl))
+        req.onConversation?.(r.conversationUrl)
+      const out: Buffer[] = []
+      for (const img of (r?.images ?? []) as { base64: string }[]) {
+        let buf: Buffer = Buffer.from(img.base64, 'base64')
+        // 网页版做不出真透明：调用方要了绿底，这里抠掉
+        if (req.chroma) {
+          const dec = decodePng(buf)
+          if (dec) buf = encodePng(chromaKey(dec))
+        }
+        out.push(buf)
+      }
+      if (!out.length) throw new Error(t('Gemini 没有出图：可能只回了文字，去浏览器里的 Gemini 页签看回复'))
+      return out
     },
   })
 }

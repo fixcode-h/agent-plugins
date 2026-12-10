@@ -1,13 +1,13 @@
 # 视频截帧插件
 
-把视频拖进对话输入框就能截帧：播放器里手动截、按画面变化 / 录屏 / 均匀自动截，选段、标注、去重、看前后变化，用 FFmpeg 或 ComfyUI 做画面增强，发送时换成选好的帧图片（Agent 收不了视频）。Agent 也能自己调 `video_frames` 从视频里截帧来看。原来是面板自带的功能，2026-11 拆成插件，做法参考 UI 设计插件。
+把视频拖进对话输入框就能截帧：播放器里手动截、按画面变化 / 录屏 / 均匀自动截，选段、标注、去重、看前后变化，用 FFmpeg 做画面增强，发送时换成选好的帧图片（Agent 收不了视频）。Agent 也能自己调 `video_frames` 从视频里截帧来看。原来是面板自带的功能，2026-11 拆成插件，做法参考 UI 设计插件。
 
 ## 组成
 
 - **输入框附件**（`web/index.tsx`，面板插件接口 6 的 `attachmentIntakes`）：视频作为卡片留在输入框、只引用原路径，点卡片打开截帧弹窗（`web/src/components/video/VideoFramesDialog.tsx`），选好的帧记在卡片上，发送时换成帧图片。
 - **服务端**（`server/index.ts`）：截帧、FFmpeg 下载、增强的接口挂在 `/api/plugins/video/api/video/`；数据在面板数据目录的 `video/`（FFmpeg 和设置）、`video-frames/`（截帧记录），和面板自带时同一个位置。
 - **Agent 工具**：MCP 服务 `video`，工具 `video_frames`，只在用户在聊的对话里提供，帧写进这个对话自己的 attachments/ 目录。
-- 画面增强用面板的 ComfyUI（`server/comfy`，开放模块），ComfyUI 本身留在面板里。
+- 画面增强只用 FFmpeg（放大锐化、去噪点）；以前接的面板本机 ComfyUI 2026-12-10 随面板一起删掉。
 
 ## 代码布局
 

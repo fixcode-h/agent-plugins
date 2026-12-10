@@ -20,7 +20,7 @@ import {
 import { decodePng, encodePng, type Img } from './image.ts'
 import { isPsd, readPsdLayers } from './design-psd.ts'
 import { log } from './log.ts'
-import { getSettings } from './settings.ts'
+import { restoreThresholds } from '../shared/restore/thresholds.ts'
 
 /**
  * 照原画还原的接口：上传原画、跑某一步、确认、改元素、接受差异。每一步怎么跑在 shared/restore/steps.ts，
@@ -39,6 +39,8 @@ interface Deps {
   reply: (c: Context, d: Design) => Response
   now: () => string
   /** 带一张参考图生成一张图（拆件图：原画当参考） */
+  /** 插件设置（ctx.config）：原画还原的门槛从这里读 */
+  config?: () => Record<string, unknown>
   generateWithRef?: (d: Design, prompt: string, ref: string, abort: AbortController) => Promise<Buffer>
 }
 
@@ -67,7 +69,6 @@ export function restoreRoutes(deps: Deps) {
     void deps.save(d)
     let artCache: Img | undefined
     const run = async () => {
-      const settings = await getSettings()
       await runStep(
         step,
         {
@@ -82,7 +83,7 @@ export function restoreRoutes(deps: Deps) {
             await writeFile(file, encodePng(overlay))
             return deps.askJson(prompt(file), LabelReply, `restore:${d.id}`, abort.signal)
           },
-          thresholds: settings.designRestore,
+          thresholds: restoreThresholds(deps.config?.()),
           now: deps.now,
           layer: async (file) => {
             const img = decodePng(await readFile(path.join(deps.imagesDir(d.id), path.basename(file))))
@@ -213,7 +214,7 @@ export function restoreRoutes(deps: Deps) {
       const g = await guard(c)
       if (g.error) return g.error
       const body = (await c.req.json().catch(() => ({}))) as { element?: string; on?: boolean }
-      acceptDiff(g.d, String(body.element ?? ''), body.on !== false, (await getSettings()).designRestore)
+      acceptDiff(g.d, String(body.element ?? ''), body.on !== false, restoreThresholds(deps.config?.()))
       await deps.save(g.d)
       return deps.reply(c, g.d)
     })

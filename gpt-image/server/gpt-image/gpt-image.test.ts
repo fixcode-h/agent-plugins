@@ -57,6 +57,7 @@ test('总进度只按阶段算、额度恢复时间能认出小时和分钟', ()
   assert.equal(convIdOf('https://chatgpt.com/c/abc-123?x=1'), 'abc-123')
   assert.equal(laneOf({ newChat: true }), undefined)
   assert.equal(laneOf({ conversationUrl: 'https://chatgpt.com/c/abc' }), 'conv:abc')
+  assert.equal(laneOf({ site: 'gemini', newChat: true }), 'gemini')
 })
 
 test('对话归属：只能用自己开过的 ChatGPT 对话，记录能存盘读回', () => {

@@ -128,6 +128,8 @@ export function convIdOf(url?: string) {
 export function laneOf(p: { newChat?: boolean; conversationUrl?: string; tabId?: number; site?: string }) {
   // Dot 只有一条对话，小美一次做一件事：走 Dot 的任务都排一队
   if (p.site === 'dot') return 'dot'
+  // Gemini 用同一个页签，一次只显示一个对话：都排一队
+  if (p.site === 'gemini') return 'gemini'
   if (p.newChat) return undefined
   const cid = convIdOf(p.conversationUrl)
   if (cid) return 'conv:' + cid
@@ -533,7 +535,7 @@ export class BridgeHost {
       await this.acquireSlot(signal)
       slot = true
       // 额度熔断：刚有任务报了额度受限，在预计恢复前直接报错，不再去页面上白等
-      if (this.quota && this.quota.until > Date.now() && !o.ignoreQuota) {
+      if (payload.site !== 'gemini' && this.quota && this.quota.until > Date.now() && !o.ignoreQuota) {
         const min = Math.ceil((this.quota.until - Date.now()) / 60_000)
         throw new BridgeError(
           `ChatGPT 生图额度或频率受限，约 ${min} 分钟后恢复（${this.quota.text.slice(0, 200)}）。告诉用户预计恢复时间，不要反复重试；用户确认额度恢复后才传 ignore_quota: true`,

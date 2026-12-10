@@ -5,8 +5,12 @@
 
 ```
 Agent ──面板 MCP── gptimage_* 工具 ─┐
-UI 设计插件 ──imageProvider('gpt-image')─┤→ 插件的本机服务（127.0.0.1:17871，面板进程里）──WebSocket──浏览器扩展── chatgpt.com 页签
+UI 设计插件 ──imageProvider('gpt-image' / 'gemini')─┤→ 插件的本机服务（127.0.0.1:17871，面板进程里）──WebSocket──浏览器扩展── chatgpt.com / gemini.google.com 页签
 ```
+
+生图只用这一个插件（用户 2026-12-10 定）：插件登记两个网页生图提供方，`gpt-image`（ChatGPT 网页，能带参考图、接着对话、在原图上改）和
+`gemini`（Gemini 网页，2026-12-10 从面板自带扩展搬进来：`extension/gemini.js` + `gemini-content.js`，一次一张排队出，只按文字描述、不带参考图）。
+UI 设计在图片来源里选哪个就走哪个；面板的本机 ComfyUI、Codex 图片 CLI 和面板扩展的 Gemini 标签页都删了。
 
 ## 用法
 

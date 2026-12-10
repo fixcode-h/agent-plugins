@@ -2,7 +2,6 @@ import { readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
 import type { Design, DesignImage, ReplyPart } from '../shared/design.ts'
 import { crop, decodePng, encodePng, resize } from './image.ts'
-import { localGenerateChain } from './comfy.ts'
 import { nineSliceRatios, syncBrushSlices, type SliceImage } from '../shared/umg.ts'
 import { t } from '../shared/i18n.ts'
 
@@ -98,47 +97,4 @@ export async function templateCrop(
   const h = Math.min(Math.round(ref.h), designSize.Y - y)
   if (w < 4 || h < 4) return undefined
   return encodePng(crop(full, x, y, w, h))
-}
-
-/** 内置的「图生图 · 风格复刻」工作流：从模板裁下的那一块出发生成切图 */
-const IMG2IMG_WORKFLOW = 'game-img2img'
-
-/**
- * 本机 ComfyUI 从模板的局部图生图：降噪 0.55，保留模板里的形状和配色、重新画干净（去掉压在上面的文字、背景）。
- * 走工作流链（一段的链），进度、取消、队列都和别的本机出图一样
- */
-export async function templateImg2Img(
-  o: {
-    crop: Buffer
-    /** 降噪：默认 0.55（按描述重画干净）；精修时 0.3（尽量贴着原画那块） */
-    denoise?: number
-    prompt: string
-    negative: string
-    width: number
-    height: number
-    count: number
-    onImage: (b: Buffer) => void
-    onProgress: (text: string) => void
-  },
-  signal: AbortSignal,
-) {
-  await localGenerateChain(
-    {
-      chain: {
-        id: 'design-template-ref',
-        name: '',
-        steps: [{ workflowId: IMG2IMG_WORKFLOW, prompt: '', denoise: o.denoise ?? 0.55 }],
-        updatedAt: new Date().toISOString(),
-      },
-      image: o.crop,
-      prompt: o.prompt,
-      negative: o.negative,
-      width: o.width,
-      height: o.height,
-      count: o.count,
-      onImage: o.onImage,
-      onProgress: o.onProgress,
-    },
-    signal,
-  )
 }

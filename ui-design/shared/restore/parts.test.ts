@@ -128,9 +128,9 @@ test('切图那一步：先出拆件图、存下来，对上的元素用拆件�
   assert.ok(fromParts.every((e) => e.sim === undefined && (e.partScore ?? 0) >= 0.6))
   assert.ok(ok.card.metrics.some((m) => m.value.includes('/') && m.label.length > 0))
   const bad = await run(async () => {
-    throw new Error('没有图片 CLI')
+    throw new Error('没有生图插件')
   })
   assert.equal(bad.r.parts, undefined)
   assert.ok(bad.r.elements.every((e) => e.assetFrom !== 'parts'))
-  assert.ok(bad.card.warnings.some((w) => w.includes('没有图片 CLI')))
+  assert.ok(bad.card.warnings.some((w) => w.includes('没有生图插件')))
 })

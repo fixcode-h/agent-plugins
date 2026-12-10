@@ -35,10 +35,9 @@ import {
   type DesignKind,
   type PromptCategory,
 } from './style-types.ts'
-import { GAME_NEGATIVE, WEB_NEGATIVE, localPrompts, negativeLine } from './local-prompts.ts'
-import { extensionSelfReload, type BrowserStatus, type BrowserTab } from './browser-ext.ts'
+import { GAME_NEGATIVE, WEB_NEGATIVE, negativeLine } from './local-prompts.ts'
 
-// 风格库的结构、本机出图的正反提示词挪到了面板共用的文件（风格库和 ComfyUI 也用），这里照旧导出，设计代码不用改 import
+// 风格库的结构在面板共用的文件里（风格库页也用），这里照旧导出，设计代码不用改 import
 export {
   DESIGN_KINDS,
   PROMPT_CATEGORIES,
@@ -46,10 +45,6 @@ export {
   SavedStyle,
   SavedStyleInput,
   StylePrompt,
-  localPrompts,
-  extensionSelfReload,
-  type BrowserStatus,
-  type BrowserTab,
   type DesignKind,
   type PromptCategory,
 }
@@ -531,22 +526,21 @@ export const NewDesignInput = z.object({
 export type NewDesignInput = z.infer<typeof NewDesignInput>
 
 /**
- * 生成图片的来源：设置里的图片 CLI、浏览器里登录好的 Gemini 标签页（面板自带扩展），
- * 或面板登记的网页生图提供方（provider，例如 GPT 生图插件用 ChatGPT 网页；id 是提供方 id）
+ * 生成图片的来源：面板登记的网页生图提供方（provider，id 是提供方 id：GPT 生图插件登记的 gpt-image = ChatGPT 网页、
+ * gemini = Gemini 网页），或者先不生成。生图只用一个插件（用户 2026-12-10）：以前的图片 CLI（Codex）、
+ * 面板扩展的 Gemini 标签页、本机 ComfyUI 都删了，页面上存着的旧来源由 parseSource 换成默认提供方
  */
 export const ImageSource = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('cli') }),
-  z.object({ kind: z.literal('browser'), tabId: z.string().min(1) }),
   z.object({ kind: z.literal('provider'), id: z.string().min(1) }),
-  /** 本机的 ComfyUI：workflow 是工作流 id，auto 按图片用途自动选 */
-  z.object({ kind: z.literal('local'), workflow: z.string().min(1).default('auto') }),
   z.object({ kind: z.literal('none') }),
 ])
+/** 没选过时用的提供方：GPT 生图插件的 ChatGPT 网页 */
+export const DEFAULT_IMAGE_SOURCE: Extract<ImageSource, { kind: 'provider' }> = { kind: 'provider', id: 'gpt-image' }
 export type ImageSource = z.infer<typeof ImageSource>
 
 export const DesignChatInput = z.object({
   text: z.string().trim().min(1).max(20000),
-  source: ImageSource.default({ kind: 'cli' }),
+  source: ImageSource.catch(DEFAULT_IMAGE_SOURCE).default(DEFAULT_IMAGE_SOURCE),
   /** 每张图生成几版备选 */
   count: z.number().int().min(1).max(4).default(1),
   /** 「先出原画」时一次出几张：原画张数单独设置，和每张图生成几版不是一回事 */
@@ -594,15 +588,6 @@ export const DesignTurnInput = DesignChatInput.omit({ text: true, run: true, ask
   working: z.boolean().default(false),
 })
 export type DesignTurnInput = z.infer<typeof DesignTurnInput>
-
-/** 只重绘原画上蒙版涂过的区域：mask 是那张图上的蒙版标注 */
-export const InpaintConceptInput = z.object({
-  id: z.string().min(1),
-  mask: Annotation,
-  /** 用户这次写的修改要求，拼进生成描述里 */
-  text: z.string().trim().max(8000).default(''),
-  source: ImageSource,
-})
 
 export const GenerateImageInput = z.object({
   source: ImageSource,
@@ -1247,19 +1232,6 @@ export function maskBox(strokes: (Pick<MaskStroke, 'points' | 'w'> & { erase?: b
 /** 这个标注是不是有效的蒙版：有涂抹、没被全部擦掉 */
 export const hasMask = (a: Pick<Annotation, 'shape' | 'strokes'>) =>
   a.shape === 'mask' && a.strokes.some((s) => !s.erase && s.points.length >= 2)
-
-/** 只有本机 ComfyUI 能按蒙版做局部重绘；浏览器标签页和图片 CLI 只能整张重画 */
-export const canInpaint = (source: Pick<ImageSource, 'kind'>) => source.kind === 'local'
-
-/**
- * 这次发送是不是只重绘蒙版那一块：勾了「只重绘蒙版区域」、生图方式真能局部重绘、而且真的有蒙版。
- * 三个条件缺一不可：少判一个就会让原画面板上的「按蒙版重绘（1）」与实际行为矛盾（实际整张重画、全部标注都发）。
- */
-export const sendsMaskOnly = (o: {
-  inpaint: boolean
-  inpaintSupported: boolean
-  marks: Pick<Annotation, 'shape' | 'strokes'>[]
-}) => o.inpaint && o.inpaintSupported && o.marks.some((a) => hasMask(a))
 
 /** 发给 AI 的控件引用说明：编号、路径、尺寸、用到的图片和文字，AI 按它定位用户说的控件 */
 export function widgetCitationText(list: WidgetCitation[], d: Pick<Design, 'designSize'>) {

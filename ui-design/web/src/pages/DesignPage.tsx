@@ -6,17 +6,13 @@ import {
   Clapperboard,
   Database,
   LayoutTemplate,
-  Settings2,
-  Workflow,
   Download,
   Layers,
   FileJson,
   FileArchive,
   FileCode2,
   FolderDown,
-  Globe,
   MessageSquare,
-  MoreHorizontal,
   PanelLeftClose,
   Palette as PaletteIcon,
   Puzzle,
@@ -31,7 +27,6 @@ import {
 import type { Attachment } from '@shared/schema'
 import {
   emptyConcept,
-  hasMask,
   imageRevisionText,
   type Annotation,
   type ConceptImage,
@@ -121,7 +116,6 @@ import { ConfirmWhiteButton, type PartsAction } from '@/components/design/PartsS
 import { WireLegend } from '@/components/design/wire-style'
 import type { CompareMode } from '@/components/design/CompareOverlay'
 import { CanvasCapture } from '@/components/design/CanvasCapture'
-import { ComfyWebDialog } from '@/components/comfy/ComfyWeb'
 import { ResizeHandle, usePaneWidth } from '@/components/ui/resize'
 import { DesignProjectDialog } from '@/components/design/DesignProjectDialog'
 import { NewDesign, SIZES } from '@/components/design/NewDesign'
@@ -185,7 +179,7 @@ let clipboard: Widget | null = null
 function Designer({ id }: { id: string }) {
   const ed = useDesignEditor(id)
   const { designProjects: projects, setDesigns } = useDesignData()
-  const { go, openSettings } = useNav()
+  const { go } = useNav()
   const { doc, server } = ed
   const [target, setTarget] = useState('')
   const [selected, setSelected] = useState('')
@@ -212,7 +206,12 @@ function Designer({ id }: { id: string }) {
   const [chatSlot, setChatSlot] = useState<HTMLSpanElement | null>(null)
   const [deleting, setDeleting] = useState(false)
   // 生成图片的方式和每张几版：每个设计各自记住，在这个设计里改不影响别的设计
-  const [source, setSource] = useScopedSetting<ImageSource>(SOURCE_KEY, id, (v) => parseSource(v ?? 'cli'), sourceKey)
+  const [source, setSource] = useScopedSetting<ImageSource>(
+    SOURCE_KEY,
+    id,
+    (v) => parseSource(v ?? undefined),
+    sourceKey,
+  )
   const [count, setCount] = useScopedSetting(COUNT_KEY, id, (v) => Math.max(1, Math.min(4, Number(v) || 1)), String)
   const [promptsOpen, setPromptsOpen] = useState(false)
   /** 左边显示原画还是界面；对照模板：把确认的原画半透明盖在界面上 */
@@ -244,7 +243,6 @@ function Designer({ id }: { id: string }) {
     String,
     () => count,
   )
-  const [inpaint, setInpaint] = useState(false)
   // 正在大图位置看的部件图：模板下面的缩略图和右侧部件图页一起用
   const [activePart, setActivePart] = useState('')
   // 原画阶段的右侧面板单独记宽度：和控件树检查器要的宽度不一样
@@ -270,7 +268,6 @@ function Designer({ id }: { id: string }) {
   }
   // 正在从图片列表往画布上拖的图：画布高亮能放这张图的控件
   const [dragImage, setDragImage] = useState<DesignImage | null>(null)
-  const [comfyWeb, setComfyWeb] = useState(false)
   const [animCommand, setAnimCommand] = useState<AnimCommand | null>(null)
   // 当前动画和播放头时间放在页面层：动画面板和属性面板的菱形按钮用同一份
   const [animName, setAnimName] = useState('')
@@ -418,11 +415,6 @@ function Designer({ id }: { id: string }) {
     // 只在打开设计（有没有还原状态变了）时收一次
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [!!restore])
-  // 原画上的蒙版被清掉了（发出去了、涂完了又撤销）：「只重绘蒙版」就失效，不能留着
-  const conceptMaskReady = !!doc?.annotations.some((a) => hasMask(a) && a.target.startsWith('concept:'))
-  useEffect(() => {
-    if (!conceptMaskReady) setInpaint(false)
-  }, [conceptMaskReady])
 
   const editTree = (fn: (root: Widget) => Widget, key = '') =>
     ed.change((d) => {
@@ -876,27 +868,11 @@ function Designer({ id }: { id: string }) {
   }
 
   /**
-   * 设计对话发一句话之前（面板对话的 beforeSend，以及页面替用户发的话）：只重绘蒙版、只有效果图标记的，
+   * 设计对话发一句话之前（面板对话的 beforeSend，以及页面替用户发的话）：只有效果图标记的，
    * 页面自己处理、不进对话（handled）；其余把设置、标注、引用、附件交给服务端，标注发出后从图上清掉。出错抛出
    */
   const send = async (text: string, attachments: Attachment[], extra: DesignSendExtra): Promise<DesignSendResult> => {
     const running = !!extra.working
-    // 只重绘蒙版：本机 ComfyUI 按蒙版做真正的局部重绘；别的生图方式只能整张重画，先告诉用户再照常发送
-    if (extra.inpaint && !running) {
-      const mark = doc.annotations.find((a) => a.shape === 'mask' && a.target.startsWith('concept:') && hasMask(a))
-      if (mark) {
-        if (source.kind !== 'local') {
-          toast(t('当前生成方式不支持局部重绘，已改成整张重画'))
-        } else {
-          const cid = mark.target.slice('concept:'.length)
-          await ed.saveNow()
-          ed.absorb(await api.inpaintConcept(id, { id: cid, mask: mark, text: text.trim(), source }))
-          ed.change((d) => ({ ...d, annotations: d.annotations.filter((a) => a.id !== mark.id) }), 'ann:sent')
-          toast.success(t('已按蒙版局部重绘，新的一张在原画里'))
-          return { handled: true }
-        }
-      }
-    }
     // 图上的标记：这条消息就是这些图的修改意见，按它重新生成，不用让 AI 改设计。
     // 这一轮正在跑时生成不了，标记随消息一起交给这一轮
     const imgMarks = doc.annotations.filter((a) => a.target.startsWith('img:'))
@@ -1016,14 +992,7 @@ function Designer({ id }: { id: string }) {
     a.click()
   }
 
-  const sourceLabel =
-    source.kind === 'cli'
-      ? t('用设置里的图片模型生成')
-      : source.kind === 'browser'
-        ? t('用选中的浏览器标签页生成')
-        : source.kind === 'provider'
-          ? t('用插件提供的网页生图生成')
-          : ''
+  const sourceLabel = source.kind === 'provider' ? t('用插件提供的网页生图生成') : ''
 
   const removeDesign = async () => {
     try {
@@ -1103,8 +1072,6 @@ function Designer({ id }: { id: string }) {
             hasTemplate={!!concept.approved}
             request={request}
             onRequestDone={() => setRequest(undefined)}
-            inpaint={inpaint}
-            onInpaint={setInpaint}
             // 还没搭界面就默认先出原画（游戏和网页都一样，用户 2026-12-03）
             conceptDefault={!doc.root.Children?.length && !doc.components.length}
             hasConcepts={conceptCount > 0}
@@ -1220,50 +1187,18 @@ function Designer({ id }: { id: string }) {
               <Redo2 className="ud:h-4 ud:w-4" />
             </Button>
           </div>
-          {/* 动画和本机 ComfyUI 收进一个「更多」菜单：画板夹在对话栏和检查器中间，标题行放不下一排文字按钮
-              （照设计稿，这一行只留阶段、尺寸和主操作）。动画面板自己也有关闭按钮 */}
-          <Menu>
-            <MenuTrigger asChild>
-              <Button
-                size="icon-sm"
-                variant={animOpen ? 'secondary' : 'ghost'}
-                aria-label={t('更多操作')}
-                title={t('动画、本机 ComfyUI')}
-                className="ud:shrink-0"
-              >
-                <MoreHorizontal className="ud:h-4 ud:w-4" />
-              </Button>
-            </MenuTrigger>
-            <MenuContent align="end">
-              <MenuItem onSelect={() => setAnimOpen(!animOpen)}>
-                <Clapperboard className="ud:h-4 ud:w-4" />
-                <span className="ud:flex-1">{animOpen ? t('收起动画面板') : t('动画')}</span>
-                {(doc.animations?.length ?? 0) > 0 && (
-                  <span className="ud:text-caption ud:text-subtle ud:tabular-nums">{doc.animations!.length}</span>
-                )}
-              </MenuItem>
-              <MenuSeparator />
-              {/* ComfyUI 工作流页在 Comfy 插件里（清单 requires 写了它，装 UI 设计时一起装上） */}
-              <MenuItem
-                onSelect={() =>
-                  go({ page: 'plugin', id: 'comfy', sub: 'comfy', msg: server.kind === 'web' ? 'web' : 'game' })
-                }
-              >
-                <Workflow className="ud:h-4 ud:w-4" />
-                {server.kind === 'web' ? t('网页工作流管理') : t('游戏工作流管理')}
-              </MenuItem>
-              <MenuItem onSelect={() => setComfyWeb(true)}>
-                <Globe className="ud:h-4 ud:w-4" />
-                {t('打开 ComfyUI 网页')}
-              </MenuItem>
-              <MenuSeparator />
-              <MenuItem onSelect={() => openSettings('local-image')}>
-                <Settings2 className="ud:h-4 ud:w-4" />
-                {t('本机生图设置')}
-              </MenuItem>
-            </MenuContent>
-          </Menu>
-          <ComfyWebDialog open={comfyWeb} onOpenChange={setComfyWeb} />
+          {/* 动画面板的开关：画板夹在对话栏和检查器中间，标题行放不下一排文字按钮（照设计稿，这一行只留阶段、尺寸和主操作）。
+              以前这里是「更多」菜单，还放着本机 ComfyUI 的入口；ComfyUI 2026-12-10 删掉后只剩动画，直接做成按钮 */}
+          <Button
+            size="icon-sm"
+            variant={animOpen ? 'secondary' : 'ghost'}
+            aria-label={animOpen ? t('收起动画面板') : t('动画')}
+            title={animOpen ? t('收起动画面板') : t('动画')}
+            className="ud:shrink-0"
+            onClick={() => setAnimOpen(!animOpen)}
+          >
+            <Clapperboard className="ud:h-4 ud:w-4" />
+          </Button>
           <Menu>
             <MenuTrigger asChild>
               {/* 导出是这一页的主操作：照设计稿用前景色实底按钮，颜色取 token，深色主题下自动反过来 */}
