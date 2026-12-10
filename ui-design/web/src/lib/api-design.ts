@@ -1,7 +1,5 @@
-/** UI 设计、风格库、浏览器扩展的接口：从 api.ts 拆出（api.ts 到了行数上限），api 里展开引入，调用方照旧用 api.xxx */
+/** UI 设计、风格库的接口：从 api.ts 拆出（api.ts 到了行数上限），api 里展开引入，调用方照旧用 api.xxx */
 import type {
-  Annotation,
-  BrowserStatus,
   CaptureRequest,
   Design,
   DesignTurnInput,
@@ -62,9 +60,6 @@ export const designApi = {
     request<DesignFull>(`/designs/${id}/parts/sheet`, json('POST', { sheet, source })),
   uploadConcept: (id: string, data: string) =>
     request<DesignFull>(`/designs/${id}/concept/upload`, json('POST', { data })),
-  /** 只重绘原画上蒙版涂过的区域；只有本机 ComfyUI 支持，别的来源服务端会拒绝 */
-  inpaintConcept: (id: string, body: { id: string; mask: Annotation; text?: string; source: ImageSource }) =>
-    request<DesignFull>(`/designs/${id}/concept/inpaint`, json('POST', body)),
   designCapture: (
     id: string,
     captureId: string,
@@ -105,7 +100,6 @@ export const designApi = {
   retryDesignImage: (id: string, imageId: string, body: { source: ImageSource; count: number }) =>
     request<DesignFull>(`/designs/${id}/images/${imageId}/retry`, json('POST', body)),
   exportDesignToProject: (id: string) => request<{ dir: string }>(`/designs/${id}/export-to-project`, json('POST', {})),
-  browserStatus: () => request<BrowserStatus>('/designs/browser'),
   promptAi: (input: Partial<PromptAiInput>) =>
     request<{ prompts: Omit<ProjectPrompt, 'id' | 'enabled'>[] }>('/designs/prompts/ai', json('POST', input)),
   styles: () => request<SavedStyle[]>('/styles'),
@@ -116,9 +110,4 @@ export const designApi = {
   /** 让 CLI 总结设计的整体风格（还没存） */
   extractStyle: (designId: string, scope: string) =>
     request<Omit<SavedStyleInput, 'kind'>>(`/designs/${designId}/extract-style`, json('POST', { scope })),
-  installExtension: (browser: string) =>
-    request<{ dir: string }>('/designs/browser/install', json('POST', { browser })),
-  reloadExtension: (browser: string) =>
-    request<{ auto: boolean }>('/designs/browser/reload', json('POST', { browser })),
-  revealExtension: () => request<{ ok: boolean }>('/designs/browser/reveal', json('POST', {})),
 }

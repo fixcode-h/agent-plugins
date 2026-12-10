@@ -10,7 +10,7 @@ import { DESIGN_SUMMARY } from './design-tool-guides.ts'
 import type { PluginRun, PluginRunSkip, PluginRunTools, PluginTasks } from '../../sdk/server.ts'
 import { DesignCaptures } from './design-capture.ts'
 import { HeadlessPages } from './headless.ts'
-import { normalizeSlices, resetStuckImages, restoredVariants, templateCrop, templateImg2Img } from './design-images.ts'
+import { normalizeSlices, resetStuckImages, restoredVariants, templateCrop } from './design-images.ts'
 import { treeChanges } from '../shared/design-diff.ts'
 import { EXPORT_MARK, pickExportDir } from './design-export-dir.ts'
 import { designExporter } from './design-export.ts'
@@ -30,7 +30,6 @@ import {
   DesignDoc,
   DesignImage,
   GenerateImageInput,
-  InpaintConceptInput,
   NewDesignInput,
   AiPrompts,
   PromptAiInput,
@@ -43,11 +42,8 @@ import {
   emptyConcept,
   nextConceptId,
   emptyRoot,
-  hasMask,
   imagePrompt,
   imageRevisionText,
-  type DesignKind,
-  localPrompts,
   type ConceptImage,
   type ConceptState,
   SHEET_MAX_ICONS,
@@ -65,6 +61,7 @@ import {
   type DesignMeta,
   type ImageJobItem,
   ImageSource,
+  DEFAULT_IMAGE_SOURCE,
 } from '../shared/design.ts'
 import type { Project } from '../shared/schema.ts'
 import { agentRun, cliSettings, defaultCli } from '../shared/settings.ts'
@@ -73,7 +70,9 @@ import { getLang, t } from '../shared/i18n.ts'
 import { resolveTextLang, textLangLine } from '../shared/concept/text-lang.ts'
 import { askSession, askingScopes } from './asks.ts'
 import {
+  IMAGE_CONCURRENCY,
   isWebSource,
+  needWeb,
   recordKind,
   refersImages,
   webCanEdit,
@@ -83,14 +82,10 @@ import {
 } from './design-web-image.ts'
 import { directPlan, editRegions, regionsText } from '../shared/concept/direct.ts'
 import { imageProviders } from './image-gen/providers.ts'
-import { localGenerate } from './comfy.ts'
-import { imageUse, type WorkflowUse } from '../shared/local-image.ts'
-import type { MossLayoutItem } from '../shared/moss.ts'
-import { designLayoutItems } from '../shared/moss-design.ts'
 import { invokeCli, type CliControl } from './exec/invoke.ts'
-import { decodePng, encodePng, maskImage, normalizeGenerated, sliceSheet } from './image.ts'
+import { decodePng, normalizeGenerated, sliceSheet } from './image.ts'
 import { cropTemplateFile, pickRefined, templatePartCrops } from './design-crop.ts'
-import { cliGenerate } from './design-cli-image.ts'
+import { restoreThresholds } from '../shared/restore/thresholds.ts'
 import { restoreRoutes } from './design-restore.ts'
 import { restoreRunning, unstick } from '../shared/restore/schema.ts'
 import {
@@ -348,14 +343,13 @@ export function designsApi(deps: {
       onText?: (text: string) => void,
     ) => {
       let got: Buffer | undefined
-      const rest = isWebSource(source)
-        ? await webGenerate(
-            source,
+      const rest = await webGenerate(
+            needWeb(source),
             {
               prompt,
               count: 1,
               chroma: false,
-              concurrency: (await getSettings()).imageGen.concurrency,
+              concurrency: IMAGE_CONCURRENCY,
               references: refs,
               owner: `ui-design:${cur.id}`,
               purpose: 'parts',
@@ -368,7 +362,6 @@ export function designsApi(deps: {
             },
             signal,
           )
-        : await cliGenerate(prompt, 1, job, (b) => (got ??= b), refs)
       got ??= rest[0]
       if (!got) throw new Error(t('没有取到图片'))
       return got
@@ -398,7 +391,7 @@ export function designsApi(deps: {
         templateFile: conceptFile(cur, tpl.id)!,
         canRefer: refersImages(source),
         plan,
-        concurrency: await imageConcurrency(source),
+        concurrency: imageConcurrency(source),
         onItem: (id, name, patch) => {
           let it = items.find((x) => x.id === id)
           if (!it) {
@@ -440,7 +433,7 @@ export function designsApi(deps: {
   }
   /**
    * 确认的原画模板：生成切图时作为参考图交给图片模型，切图的画风、材质、配色和模板一致。
-   * 图片 CLI 和网页生图提供方能带参考图，浏览器标签页（Gemini）只能靠文字描述
+   * 声明了 references 的生图提供方（GPT 生图的 ChatGPT）能带参考图，Gemini 网页只能靠文字描述
    */
   const templateRef = (d: Design, source: ImageSource) => {
     const c = conceptOf(cache.get(d.id) ?? d)
@@ -496,7 +489,7 @@ export function designsApi(deps: {
     const dd = cache.get(id)
     const cur = dd?.images.find((i) => i.id === img.id)
     if (!dd || !cur) return
-    const min = (await getSettings()).designRestore.assetSim
+    const min = restoreThresholds(deps.config?.()).assetSim
     const r = await pickRefined(imagesDir(id), cur, from, min)
     dd.images = dd.images.map((i) => (i.id === img.id ? { ...i, variants: r.variants, selected: r.selected } : i))
     await save(dd)
@@ -518,7 +511,9 @@ export function designsApi(deps: {
     const c = conceptOf(cur)
     const tpl = c.images.find((i) => i.id === c.approved)
     const want = list.filter((i) => i.ref && !job.refine?.has(i.id))
-    if (!tpl || !want.length || source.kind !== 'cli' || !(await getSettings()).designRestore.parts) return
+    // 拆件图要带原画当参考图：提供方收不了参考图（Gemini 网页）时直接从原画抠
+    if (!tpl || !want.length || !refersImages(source) || !restoreThresholds(deps.config?.()).parts) return
+    const web = needWeb(source)
     job.partCrops = await templatePartCrops({
       tplFile: conceptFile(cur, tpl.id)!,
       // 拆件图跟着模板走：按模板 id 存一张，换了模板才重出
@@ -527,8 +522,22 @@ export function designsApi(deps: {
       want,
       generate: async (prompt, ref) => {
         let out: Buffer | undefined
-        await cliGenerate(prompt, 1, job, (b) => (out ??= b), [ref])
-        if (!out) throw new Error(t('图片 CLI 没有交回图片'))
+        const rest = await webGenerate(
+          web,
+          {
+            prompt,
+            count: 1,
+            chroma: false,
+            concurrency: IMAGE_CONCURRENCY,
+            references: [ref],
+            owner: `ui-design:${d.id}`,
+            purpose: 'parts',
+            onImage: (b) => (out ??= b),
+          },
+          job.abort.signal,
+        )
+        out ??= rest[0]
+        if (!out) throw new Error(t('生图插件没有交回图片'))
         return out
       },
     }).catch((e) => {
@@ -557,10 +566,10 @@ export function designsApi(deps: {
     const ref = img.part ? undefined : templateRef(d, source)
     // 九宫格图按透明处理：四周的圆角/花纹外面必须能抠掉，白底会被边距放大出来
     const transparent = img.transparent || !!img.nineSlice
-    // 生图（GPT 网页版、提供方、图片 CLI）按设计里选的底色出：默认直接要透明 PNG，选了纯绿底才让它画绿底；
-    // 两种出来都会经 normalizeGenerated 抠一遍（透明的不动，画成绿底的抠掉）。本机 ComfyUI 出不了透明，照旧用绿底
+    // 生图提供方按设计里选的底色出：默认直接要透明 PNG，选了纯绿底才让它画绿底；
+    // 两种出来都会经 normalizeGenerated 抠一遍（透明的不动，画成绿底的抠掉）。
     const chroma = transparent && cache.get(d.id)!.imageBg === 'green'
-    // 写了它在模板里的位置：从确认的模板裁下这一块做参考（图片 CLI 当参考图，本机 ComfyUI 从它图生图）
+    // 写了它在模板里的位置：从确认的模板裁下这一块做参考（作为参考图交给生图插件）
     const tplId = conceptOf(cache.get(d.id) ?? d).approved
     const approvedFile = tplId ? conceptFile(cache.get(d.id) ?? d, tplId) : undefined
     // 五步流程的生图：照部件图的那一块重画（用户 2026-12-03 定：每个部件都重画，不直接用部件图里的那块）
@@ -603,64 +612,9 @@ export function designsApi(deps: {
     const refineFrom = exact && decodePng(exact) ? exact : undefined
     const cropFile = crop && refersImages(source) ? path.join(tmpdir(), `agent-panel-ref-${randomUUID()}.png`) : ''
     if (cropFile) await writeFile(cropFile, crop!)
-    const local = source.kind === 'local' ? source : undefined
     try {
-      // 本机：先试从模板局部图生图；图生图模型没下载、工作流出错时在对话里说明，改回按描述生成
-      const fromTemplate =
-        local && crop
-          ? await templateImg2Img(
-              {
-                crop,
-                denoise: refineFrom ? 0.3 : undefined,
-                prompt: withRevision(imagePrompt(img, cache.get(d.id)!.style, transparent, style, d.kind), revision),
-                negative: img.negative,
-                width: img.width,
-                height: img.height,
-                count,
-                onImage: (b) => sink.add(b),
-                onProgress: (text) => (item.text = text),
-              },
-              job.abort.signal,
-            ).then(
-              () => true,
-              (e) => {
-                if (job.abort.signal.aborted) throw e
-                systemNote(
-                  d.id,
-                  t('{name} 没能从模板局部图生图：{error}。改成按描述生成', {
-                    name: img.name,
-                    error: (e as Error).message,
-                  }),
-                )
-                return false
-              },
-            )
-          : false
-      const rest = fromTemplate
-        ? []
-        : local
-          ? await localRun(
-              local,
-              withRevision(imagePrompt(img, cache.get(d.id)!.style, transparent, style, d.kind), revision),
-              {
-                subject: withRevision(img.prompt, revision),
-                style: cache.get(d.id)!.style,
-                projectStyle: style,
-                kind: d.kind,
-                chroma: transparent,
-                negative: img.negative,
-              },
-              img,
-              count,
-              job,
-              (b) => sink.add(b),
-              (text) => (item.text = text),
-              imageUse(img, d.kind === 'web' ? 'web' : 'game'),
-              d.kind,
-            )
-          : isWebSource(source)
-            ? await webGenerate(
-                source,
+      const rest = await webGenerate(
+                needWeb(source),
                 {
                   prompt: withRevision(
                     imagePrompt(
@@ -675,8 +629,8 @@ export function designsApi(deps: {
                   ),
                   count,
                   chroma,
-                  concurrency: (await getSettings()).imageGen.concurrency,
-                  // 裁下来的那一块放在前面：模型主要照它画，整张模板只看风格（和图片 CLI 一样）
+                  concurrency: IMAGE_CONCURRENCY,
+                  // 裁下来的那一块放在前面：模型主要照它画，整张模板只看风格
                   references: [...(cropFile ? [cropFile] : []), ...(ref ? [ref] : [])],
                   owner: `ui-design:${d.id}`,
                   purpose: 'image',
@@ -684,25 +638,6 @@ export function designsApi(deps: {
                   onImage: (b) => sink.add(b),
                 },
                 job.abort.signal,
-              )
-            : await cliGenerate(
-                // 底色按设计里选的（见上面的 chroma）；出来的图面板再抠一遍
-                withRevision(
-                  imagePrompt(
-                    img,
-                    cache.get(d.id)!.style,
-                    chroma,
-                    style,
-                    d.kind,
-                    img.part && cropFile ? 'part' : !!ref || !!cropFile,
-                  ),
-                  revision,
-                ),
-                count,
-                job,
-                (b) => sink.add(b),
-                // 裁下来的那一块放在前面：模型主要照它画，整张模板只看风格
-                [...(cropFile ? [cropFile] : []), ...(ref ? [ref] : [])],
               )
       for (const b of rest) sink.add(b)
       await sink.done()
@@ -744,8 +679,8 @@ export function designsApi(deps: {
       width: Math.max(...imgs.map((i) => i.width)),
       height: Math.max(...imgs.map((i) => i.height)),
     })
-    // 底色按设计里选的；本机 ComfyUI 出不了透明，照旧绿底
-    const chroma = imgs.some((i) => i.transparent) && (source.kind === 'local' || cache.get(d.id)!.imageBg === 'green')
+    // 底色按设计里选的
+    const chroma = imgs.some((i) => i.transparent) && cache.get(d.id)!.imageBg === 'green'
     const ref = templateRef(d, source)
     const prompt = withRevision(sheetPrompt(imgs, cache.get(d.id)!.style, chroma, style, d.kind, !!ref), revision)
     imgs.forEach((img, i) => {
@@ -763,14 +698,13 @@ export function designsApi(deps: {
       })
     }
     try {
-      const rest = isWebSource(source)
-        ? await webGenerate(
-            source,
+      const rest = await webGenerate(
+            needWeb(source),
             {
               prompt,
               count,
               chroma,
-              concurrency: (await getSettings()).imageGen.concurrency,
+              concurrency: IMAGE_CONCURRENCY,
               references: ref ? [ref] : undefined,
               owner: `ui-design:${d.id}`,
               purpose: 'image',
@@ -779,7 +713,6 @@ export function designsApi(deps: {
             },
             job.abort.signal,
           )
-        : await cliGenerate(prompt, count, job, onSheet, ref ? [ref] : [])
       for (const b of rest) onSheet(b)
     } catch (e) {
       // 整张图都没出来：全部改成一张张生成，下面统一处理。改做法要让用户知道原因，不能只写日志
@@ -819,47 +752,9 @@ export function designsApi(deps: {
     if (failed.length) throw new Error(failed.join('\n'))
   }
 
-  /** 用本机的 ComfyUI 生成：按图片用途选工作流；新模型用完整描述，SDXL 用压缩过的关键词 */
-  async function localRun(
-    source: Extract<ImageSource, { kind: 'local' }>,
-    full: string,
-    short: Parameters<typeof localPrompts>[2],
-    size: { width: number; height: number },
-    count: number,
-    job: Job,
-    onImage: (b: Buffer) => void,
-    onProgress: (text: string) => void,
-    use: WorkflowUse,
-    kind: DesignKind,
-    /** 局部重绘的原图和蒙版图 */
-    inpaint?: { image: Buffer; mask: Buffer },
-    /** 画布上量出来的布局；没有、或工作流不吃 {{layout}} 时自动退化成普通文生图 */
-    layout?: { size: { width: number; height: number }; items: MossLayoutItem[] },
-  ): Promise<Buffer[]> {
-    await localGenerate(
-      {
-        workflow: source.workflow,
-        kind: kind === 'web' ? 'web' : 'game',
-        use,
-        full,
-        short,
-        width: size.width,
-        height: size.height,
-        count,
-        ...(layout ? { layout } : {}),
-        ...(inpaint ? { inpaint } : {}),
-        onImage,
-        onProgress,
-      },
-      job.abort.signal,
-    )
-    return []
-  }
-
-  /** 这个生图方式同时能出几张：设置里的并发数；只能一张张来的提供方、本机 ComfyUI（一块显卡排队画，一次交一张进度看得清）是 1 */
-  async function imageConcurrency(source: ImageSource) {
-    if ((isWebSource(source) && !webParallel(source)) || source.kind === 'local') return 1
-    return Math.max(1, (await getSettings()).imageGen.concurrency)
+  /** 这个生图方式同时能出几张：只能一张张来的提供方是 1 */
+  function imageConcurrency(source: ImageSource) {
+    return isWebSource(source) && !webParallel(source) ? 1 : IMAGE_CONCURRENCY
   }
 
   async function generateImages(
@@ -881,7 +776,7 @@ export function designsApi(deps: {
     job.images = items
     const style = await projectStyle(d)
     // 每张图单独一个会话（CLI 进程或浏览器里的新对话），同时跑的个数在设置里调；旧版扩展只能一张张来
-    const width = await imageConcurrency(source)
+    const width = imageConcurrency(source)
     // 失败的图：图片 id → 原因；点了重试、重新生成成功的从这里去掉
     const failed = new Map<string, string>()
     await preparePartCrops(d, list, source, job)
@@ -892,9 +787,8 @@ export function designsApi(deps: {
     list.forEach((img, k) => {
       const sheet = job.sheets?.get(img.id)
       // 图集只放尺寸统一的小图标：大图、尺寸不同的分开（大图一张张生成）
-      // 本机的扩散模型画不准等间距的格子：图标一张张生成
       // 有模板、写了 ref 的从模板里抠，不进图集
-      if (!sheet || source.kind === 'local' || Math.max(img.width, img.height) > SHEET_MAX_SIDE) return
+      if (!sheet || Math.max(img.width, img.height) > SHEET_MAX_SIDE) return
       if (img.ref && conceptOf(d).approved && !job.refine?.has(img.id)) return
       // 照部件图那一块画的一张张出：各自只带自己那一块，不拼图集
       if (img.part) return
@@ -1217,7 +1111,6 @@ export function designsApi(deps: {
   async function prepareTurn(d: Design, input: DesignTurnInput, job: Job, run: PluginRun): Promise<PluginRunTools> {
     // 这一轮开始时的树：结束时和它对比，列出 AI 改了哪些控件
     const startTrees = { root: d.root, components: d.components }
-    const settings = await getSettings()
     const tplNow = conceptOf(d).approved
     const partsStage = tplNow && input.mode !== 'analyze' ? partsStageOf(d, tplNow) : undefined
     // 每一轮一个单独的工作目录：放原画副本和预览图，结束后删掉
@@ -1277,7 +1170,7 @@ export function designsApi(deps: {
             tpl: approved,
             templateFile: conceptFile(d, approved.id)!,
             dir: path.join(cwd, 'parts'),
-            thresholds: settings.designRestore,
+            thresholds: restoreThresholds(deps.config?.()),
           })
         : undefined
     const mcp = openDesignSession(
@@ -1641,7 +1534,7 @@ export function designsApi(deps: {
 
   /**
    * 出原画：每个请求出 count 张整屏效果图，存进设计的候选里；第一张到了就选中它。
-   * 在某张的基础上改（base）时，用图片 CLI 把那张一起交给模型参考
+   * 在某张的基础上改（base）时，把那张作为参考图一起交给生图插件
    */
   async function generateConcepts(
     d: Design,
@@ -1683,10 +1576,6 @@ export function designsApi(deps: {
         cur.kind,
         !!ref,
       )}\n${langLine}`
-      // 画布上已经有文字 / 带描述的图片时，把它们的位置一起交给布局工作流；
-      // 还没搭控件树、或者控件不在 CanvasPanel 里量不出位置时为空，自动退化成普通文生图
-      const items = designLayoutItems(cur.root, cur.images, cur.designSize)
-      const layout = items.length ? { size: { width: cur.designSize.X, height: cur.designSize.Y }, items } : undefined
       // 存图串行：同一轮的几张按到达的顺序编号
       let chain = Promise.resolve()
       // 每个请求最多收它要的张数：多出来的不存，进度也不会超过总数
@@ -1727,25 +1616,11 @@ export function designsApi(deps: {
           .catch((e) => log.warn('designs', '保存原画失败', { error: (e as Error).message }))
       }
       try {
+        const web = needWeb(source)
         const rest =
-          source.kind === 'local'
-            ? await localRun(
-                source,
-                prompt,
-                { subject: req.prompt, style: cur.style, projectStyle: style, kind: cur.kind, negative: req.negative },
-                { width: cur.designSize.X, height: cur.designSize.Y },
-                req.count,
-                job,
-                add,
-                (text) => (progress.text = text),
-                'concept',
-                cur.kind,
-                undefined,
-                layout,
-              )
-            : editHere && isWebSource(source)
+          editHere
               ? await webEdit(
-                  source,
+                  web,
                   {
                     image: ref!,
                     instruction: `${req.prompt}\n${langLine}`,
@@ -1759,14 +1634,13 @@ export function designsApi(deps: {
                   },
                   job.abort.signal,
                 )
-              : isWebSource(source)
-                ? await webGenerate(
-                    source,
+              : await webGenerate(
+                    web,
                     {
                       prompt,
                       count: req.count,
                       chroma: false,
-                      concurrency: (await getSettings()).imageGen.concurrency,
+                      concurrency: IMAGE_CONCURRENCY,
                       references: ref ? [ref] : undefined,
                       owner: `ui-design:${cur.id}`,
                       purpose: 'concept',
@@ -1777,7 +1651,6 @@ export function designsApi(deps: {
                     },
                     job.abort.signal,
                   )
-                : await cliGenerate(prompt, req.count, job, add, ref ? [ref] : [])
         for (const b of rest) add(b)
       } catch (e) {
         if (job.abort.signal.aborted) throw e
@@ -2473,97 +2346,6 @@ export function designsApi(deps: {
         return bad(c, (e as Error).message)
       }
     })
-    // 只重绘原画上蒙版涂过的区域：把原图和蒙版图交给本机 ComfyUI，用 SetLatentNoiseMask 锁定蒙版外面
-    .post('/:id/concept/inpaint', async (c) => {
-      const d = await get(c.req.param('id'))
-      if (!d) return bad(c, t('设计不存在'), 404)
-      if (jobs.get(d.id)?.status === 'running') return bad(c, t('正在处理上一个请求，等它完成或先停止'), 409)
-      const p = InpaintConceptInput.safeParse(await c.req.json())
-      if (!p.success) return bad(c, z.prettifyError(p.error))
-      const { id: cid, mask, text, source } = p.data
-      // 浏览器标签页和图片 CLI 只接受参考图，做不出像素级的蒙版：让页面对用户说明并整张重画
-      if (source.kind !== 'local') return bad(c, t('当前生成方式不支持局部重绘，只能整张重画'))
-      const img = conceptOf(d).images.find((i) => i.id === cid)
-      if (!img) return bad(c, t('没有这张原画'), 404)
-      if (!hasMask(mask)) return bad(c, t('先在原画上涂出要重绘的区域'))
-      const file = conceptFile(d, cid)
-      const original = file ? await readFile(file).catch(() => undefined) : undefined
-      if (!original?.length) return bad(c, t('原画文件不在了'), 404)
-      const style = await projectStyle(d)
-      const maskPng = encodePng(maskImage(mask.strokes, img.width || d.designSize.X, img.height || d.designSize.Y))
-      startJob(d, async (job) => {
-        job.phase = 'concepts'
-        job.preview = undefined
-        job.text = ''
-        job.parts = undefined
-        const progress = { want: 1, got: 0, text: undefined as string | undefined }
-        job.concepts = progress
-        const cur = cache.get(d.id)!
-        const round = Math.max(0, ...conceptOf(cur).images.map((i) => i.round)) + 1
-        const promptText = [img.prompt, text].filter(Boolean).join('\n')
-        const prompt = conceptPrompt(
-          { prompt: promptText || t('按蒙版里标出的改动重画这一块'), negative: img.negative },
-          cur.designSize,
-          cur.style,
-          style,
-          cur.kind,
-          true,
-        )
-        // 存图串行：结果按到达的顺序编号
-        let chain = Promise.resolve()
-        let got = 0
-        const add = (buf: Buffer) => {
-          got++
-          chain = chain
-            .then(async () => {
-              const dd = cache.get(d.id)!
-              const want = { width: dd.designSize.X, height: dd.designSize.Y, transparent: false }
-              const stored = await storeImage(dd, normalizeGenerated(buf, want))
-              const c0 = conceptOf(dd)
-              const out: ConceptImage = {
-                id: nextConceptId(c0.images, round),
-                ...stored,
-                prompt: promptText,
-                negative: img.negative,
-                round,
-                base: img.id,
-                source: 'local',
-                at: now(),
-              }
-              dd.concept = { images: [...c0.images, out], selected: out.id, approved: '' }
-              progress.got++
-              await save(dd)
-            })
-            .catch((e) => log.warn('designs', '保存局部重绘的原画失败', { error: (e as Error).message }))
-        }
-        try {
-          await localRun(
-            source,
-            prompt,
-            {
-              subject: promptText || img.prompt,
-              style: cur.style,
-              projectStyle: style,
-              kind: cur.kind,
-              negative: img.negative,
-            },
-            { width: img.width || cur.designSize.X, height: img.height || cur.designSize.Y },
-            1,
-            job,
-            add,
-            (x) => (progress.text = x),
-            'concept',
-            cur.kind,
-            { image: original, mask: maskPng },
-          )
-        } finally {
-          await chain
-        }
-        if (!got) throw new Error(t('局部重绘没有生成出图片'))
-      })
-      return c.json({ ...d, job: view(jobs.get(d.id)) })
-    })
-
     // 页面长轮询取 AI 要的截图（screenshot 工具）：有请求立刻返回，没有就挂着等下一次
     .get('/:id/capture/wait', async (c) => {
       const d = await get(c.req.param('id'))
@@ -2711,11 +2493,29 @@ export function designsApi(deps: {
       busy: (id) => jobs.get(id)?.status === 'running',
       reply: (c, d) => c.json({ ...d, job: view(jobs.get(d.id)) }),
       now,
-      // 拆件图走设置里的图片 CLI：它能带参考图（原画），本机生图是文生图 / 图生图，摆不出拆开的件
+      config: deps.config,
+      // 拆件图要带原画当参考图：用能收参考图的生图提供方（默认 GPT 生图），没有就报错
       generateWithRef: async (d, prompt, ref, abort) => {
+        const p = imageProviders().find((x) => x.id === DEFAULT_IMAGE_SOURCE.id && x.caps?.references) ??
+          imageProviders().find((x) => x.caps?.references)
+        if (!p) throw new Error(t('没有能带参考图的生图插件：先在设置 → 插件里装上 GPT 生图'))
         let out: Buffer | undefined
-        await cliGenerate(prompt, 1, { abort, scope: `design:${d.id}`, outChars: 0 }, (b) => (out ??= b), [ref])
-        if (!out) throw new Error(t('图片 CLI 没有交回图片'))
+        const rest = await webGenerate(
+          { kind: 'provider', id: p.id },
+          {
+            prompt,
+            count: 1,
+            chroma: false,
+            concurrency: 1,
+            references: [ref],
+            owner: `ui-design:${d.id}`,
+            purpose: 'parts',
+            onImage: (b) => (out ??= b),
+          },
+          abort.signal,
+        )
+        out ??= rest[0]
+        if (!out) throw new Error(t('生图插件没有交回图片'))
         return out
       },
     }),

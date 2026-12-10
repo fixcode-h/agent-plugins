@@ -122,7 +122,7 @@ function Body({
   const busy = !!work
   const range: VideoRange | null = ranges.find((r) => r.id === active) ?? null
 
-  /** 增强方式（内置 ComfyUI 工作流缺不缺模型由服务端算；模型下完再拉一次） */
+  /** 增强方式（服务端列出） */
   const loadMethods = async () => setMethods((await videoApi.methods()).methods)
   // 先看有没有 FFmpeg，有了再打开视频（探测时长、读回之前截过的帧、记下的范围和设置）
   const chosen0 = useRef(target.chosen ?? [])
@@ -149,7 +149,8 @@ function Body({
       setActive(opened.ranges.some((r) => r.id === opened.prefs.range) ? opened.prefs.range : '')
       setMode(opened.prefs.mode)
       setCount(opened.prefs.count)
-      if (opened.prefs.method) setMethod(opened.prefs.method)
+      // 以前记过的 ComfyUI 方式（comfy:…）已经删了，不恢复，留默认的 FFmpeg
+      if (opened.prefs.method?.startsWith('ffmpeg')) setMethod(opened.prefs.method)
       setSession(opened)
       ready.current = true
       await loadMethods()
@@ -336,7 +337,7 @@ function Body({
       return r.session
     }).then(keepView)
   const chosen = frames.filter((f) => !skipped.has(f.id))
-  /** 增强选中的帧：一次交给服务端（ComfyUI 那边一起排队、FFmpeg 几张并行），轮询进度标出哪几张在做、哪几张做完 */
+  /** 增强选中的帧：一次交给服务端（FFmpeg 几张并行），轮询进度标出哪几张在做、哪几张做完 */
   const enhance = () => {
     if (!ref) return
     const ids = chosen.map((f) => f.id)
@@ -649,7 +650,6 @@ function Body({
                 anyEnhanced={anyEnhanced}
                 onEnhance={enhance}
                 onUnenhance={unenhance}
-                onReload={() => void loadMethods().catch(() => {})}
               />
             }
           />

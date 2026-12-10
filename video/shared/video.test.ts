@@ -15,8 +15,6 @@ import {
   frameName,
   isVideoFile,
   mergeAuto,
-  parseComfyMethod,
-  comfyMethod,
   parseProbe,
   pickTimes,
   sharpestIndex,
@@ -109,9 +107,7 @@ test('帧文件名带时间，增强的加 -enhanced；时间显示', () => {
   assert.equal(timeText(3725, 0), '1:02:05')
 })
 
-test('增强方式 id 和下载地址', () => {
-  assert.deepEqual(parseComfyMethod(comfyMethod('chain', 'c1')), { kind: 'chain', id: 'c1' })
-  assert.equal(parseComfyMethod('ffmpeg-sharpen'), null)
+test('FFmpeg 下载地址', () => {
   assert.match(
     ffmpegDownloadUrl('win32', 'x64', false),
     /github\.com\/eugeneware\/ffmpeg-static\/releases\/download\/b6\.0\/ffmpeg-win32-x64\.gz$/,

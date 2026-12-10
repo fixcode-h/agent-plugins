@@ -4,26 +4,17 @@ import {
   Brush,
   Check,
   ChevronDown,
-  Download,
-  ExternalLink,
-  FolderOpen,
-  Globe,
   Loader2,
-  Paintbrush,
   Palette,
-  Pencil,
   Quote,
   ScanSearch,
   X,
   RefreshCw,
-  Sparkles,
 } from 'lucide-react'
-import { toast, toastError } from '@/lib/toast'
-import { copyText } from '@/lib/copy-text'
-import { extensionSelfReload, hasMask } from '@shared/design'
+import { toast } from '@/lib/toast'
+import { DEFAULT_IMAGE_SOURCE } from '@shared/design'
 import type {
   Annotation,
-  BrowserStatus,
   DesignJob,
   DesignQuestion,
   ImageSource,
@@ -40,9 +31,7 @@ import { uiDesignHost } from '@/plugin/host'
 import type { Attachment } from '@shared/schema'
 import { api } from '@/lib/api'
 import { useScopedSetting } from '@/lib/useScopedSetting'
-import { useData, useNav } from '@/lib/data'
-import { needsInputImage, workflowInKind, type ComfyWorkflow } from '@shared/local-image'
-import { useCliDef } from '@/lib/cli-models'
+import { useNav } from '@/lib/data'
 import { cn } from '@/lib/utils'
 import { Select } from '@/components/ui/input'
 import {
@@ -52,11 +41,9 @@ import {
   ContextMenuLabel,
   ContextMenuTrigger,
 } from '@/components/ui/menu'
-import * as D from '@radix-ui/react-dialog'
 import { Button } from '@/components/ui/button'
-import { Modal } from '@/components/ui/modal'
 import { IconButton } from '@/components/ui/icon-button'
-import { AnnotationChips, markColor, markLabel } from './Annotations'
+import { AnnotationChips } from './Annotations'
 import { DesignStarters } from './DesignStarters'
 import { QuestionPanel } from '@/components/chat/QuestionPanel'
 import { t } from '@shared/i18n'
@@ -66,72 +53,18 @@ export const DESIGN_TASK = 'ui-design.design'
 
 const NO_NAMES = new Set<string>()
 
-/** 浏览器扩展报上来的 Gemini 标签页；页面开着时每几秒问一次 */
-export function useBrowserTabs(fast = false) {
-  const [st, setSt] = useState<BrowserStatus>({
-    connected: false,
-    version: '',
-    latestVersion: '',
-    tabs: [],
-    extensionDir: '',
-    browsers: [],
-  })
-  useEffect(() => {
-    let alive = true
-    const load = () =>
-      api
-        .browserStatus()
-        .then((s) => alive && setSt(s))
-        .catch(() => {})
-    load()
-    // 安装说明打开着时问得勤一些，装好扩展后马上能看到连上
-    // 标签页在后台时不问
-    const timer = setInterval(() => !document.hidden && load(), fast ? 1500 : 4000)
-    return () => {
-      alive = false
-      clearInterval(timer)
-    }
-  }, [fast])
-  return st
+/** 选择框里的值 ↔ 来源：provider:<id> 或 none */
+export const sourceKey = (s: ImageSource) => (s.kind === 'provider' ? `provider:${s.id}` : s.kind)
+/**
+ * 选择框的值（也是页面按设计记住的值）换成来源。以前记过的图片 CLI（cli）、Gemini 标签页（browser:…）、
+ * 本机 ComfyUI（local:…）2026-12-10 都删了：一律换成默认的 GPT 生图，免得打开旧设计时出图方式是空的
+ */
+export function parseSource(v: string | undefined): ImageSource {
+  if (v?.startsWith('provider:') && v.length > 9) return { kind: 'provider', id: v.slice(9) }
+  return v === 'none' ? { kind: 'none' } : DEFAULT_IMAGE_SOURCE
 }
 
-/** 本机 ComfyUI 的工作流和哪些能用（模型下载好了）；不常变，进来时读一次、之后慢慢刷新 */
-export function useLocalWorkflows() {
-  const [st, setSt] = useState<{ list: ComfyWorkflow[]; ready: string[]; loaded?: boolean }>({ list: [], ready: [] })
-  useEffect(() => {
-    let alive = true
-    const load = () =>
-      api
-        .comfyWorkflows()
-        .then((s) => alive && setSt({ ...s, loaded: true }))
-        .catch(() => {})
-    void load()
-    const timer = setInterval(load, 20000)
-    return () => {
-      alive = false
-      clearInterval(timer)
-    }
-  }, [])
-  return st
-}
-
-const SITE = { gemini: 'Gemini' }
-export const sourceKey = (s: ImageSource) =>
-  s.kind === 'browser'
-    ? `browser:${s.tabId}`
-    : s.kind === 'provider'
-      ? `provider:${s.id}`
-      : s.kind === 'local'
-        ? `local:${s.workflow}`
-        : s.kind
-export function parseSource(v: string): ImageSource {
-  if (v.startsWith('browser:')) return { kind: 'browser', tabId: v.slice(8) }
-  if (v.startsWith('provider:')) return { kind: 'provider', id: v.slice(9) }
-  if (v.startsWith('local:')) return { kind: 'local', workflow: v.slice(6) || 'auto' }
-  return v === 'none' ? { kind: 'none' } : { kind: 'cli' }
-}
-
-/** 面板登记的网页生图提供方（GPT 生图插件用 ChatGPT 网页等）：打开选择框所在的对话时取一次 */
+/** 面板登记的网页生图提供方（GPT 生图插件登记的 ChatGPT、Gemini 网页）：打开选择框所在的对话时取一次 */
 function useImageProviders() {
   const [list, setList] = useState<Awaited<ReturnType<typeof api.imageProviders>>>([])
   useEffect(() => {
@@ -148,335 +81,39 @@ function useImageProviders() {
 }
 
 /**
- * 生成图片的方式：设置里的图片模型、浏览器里的 Gemini 标签页、插件提供的网页生图（ChatGPT 走 GPT 生图插件），
- * 或者先不生成
+ * 生成图片的方式：GPT 生图插件提供的网页生图（ChatGPT、Gemini），或者先不生成。
+ * 生图只用一个插件（用户 2026-12-10）；插件没装时列出默认那一项并提示去装，选了生成时报具体缺什么
  */
-export function SourceSelect({
-  value,
-  onChange,
-  kind = 'game',
-}: {
-  value: ImageSource
-  onChange: (s: ImageSource) => void
-  kind?: 'game' | 'web'
-}) {
-  const { settings, clis } = useData()
+export function SourceSelect({ value, onChange }: { value: ImageSource; onChange: (s: ImageSource) => void; kind?: 'game' | 'web' }) {
   const { openSettings } = useNav()
-  const local = useLocalWorkflows()
-  const localReady = local.list.filter(
-    // 去背景、图生图、放大这类要一张原图才能跑的工作流不列：这里只能出整张图，选了也只会在生成时失败
-    (w) => workflowInKind(w, kind) && local.ready.includes(w.id) && !needsInputImage(w.graph),
-  )
-  const [help, setHelp] = useState(false)
-  const browser = useBrowserTabs(help)
   const providers = useImageProviders()
-  const imgCli = settings?.imageGen.cli || 'codex'
-  const def = useCliDef(imgCli)
-  const st = clis.find((c) => c.id === imgCli)
-  const cliOk = !st || (st.installed && st.enabled)
   const options = [
-    ...(cliOk
-      ? [{ value: 'cli', label: t('图片模型 · {cli}', { cli: def?.name ?? imgCli }), group: t('图片模型') }]
-      : []),
-    ...browser.tabs.map((tb) => ({
-      value: `browser:${tb.id}`,
-      // 标签页标题一般就是「Gemini」，和站点名重复时只显示一次
-      label: (tb.title || '').toLowerCase().includes(SITE[tb.site].toLowerCase())
-        ? tb.title
-        : `${SITE[tb.site]} · ${tb.title || tb.url}`,
-      group: t('浏览器标签页'),
-    })),
-    {
-      value: 'help',
-      label: !browser.connected ? t('连接浏览器…') : browser.tabs.length ? t('浏览器扩展…') : t('打开 Gemini…'),
-      group: t('浏览器标签页'),
-    },
-    // 插件提供的网页生图：没连上也列出来（标出原因），选了生成时报具体缺什么
+    // 没连上也列出来（标出原因），选了生成时报具体缺什么
     ...providers.map((p) => ({
       value: `provider:${p.id}`,
       label: p.ready ? p.name : t('{name}（{detail}）', { name: p.name, detail: p.detail }),
-      group: t('插件'),
+      group: t('网页生图'),
     })),
+    // 选着的提供方没登记（插件没装、被关了）：照样留着这一项，免得被悄悄换掉
     ...(value.kind === 'provider' && !providers.some((p) => p.id === value.id)
-      ? [{ value: sourceKey(value), label: value.id, group: t('插件') }]
+      ? [{ value: sourceKey(value), label: t('{name}（没装 GPT 生图插件）', { name: value.id }), group: t('网页生图') }]
       : []),
-    // 还没读到工作流时保留已选的本机方式，免得被换成别的
-    ...(!local.loaded && value.kind === 'local'
-      ? [{ value: sourceKey(value), label: t('本机 ComfyUI'), group: t('本机 ComfyUI') }]
-      : []),
-    ...(localReady.length
-      ? [
-          { value: 'local:auto', label: t('本机 · 按图片用途自动选工作流'), group: t('本机 ComfyUI') },
-          ...localReady.map((w) => ({
-            value: `local:${w.id}`,
-            label: t('本机 · {name}', { name: w.name }),
-            group: t('本机 ComfyUI'),
-          })),
-        ]
-      : []),
-    {
-      value: 'local-setup',
-      label: localReady.length ? t('管理本机模型…') : t('配置本机生图（ComfyUI）…'),
-      group: t('本机 ComfyUI'),
-    },
+    ...(providers.length ? [] : [{ value: 'install', label: t('安装 GPT 生图插件…'), group: t('网页生图') }]),
     { value: 'none', label: t('先不生成图片'), group: ' ' },
   ]
-  // 选的标签页关掉了：换成第一个能用的
   const key = sourceKey(value)
-  useEffect(() => {
-    if (!options.some((o) => o.value === key) && options[0]) onChange(parseSource(options[0].value))
-    // 只在可选项变化时检查
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [options.map((o) => o.value).join('|')])
   return (
-    <>
-      <Select
-        aria-label={t('生成图片的方式')}
-        value={key}
-        onChange={(e) =>
-          e.target.value === 'help'
-            ? setHelp(true)
-            : e.target.value === 'local-setup'
-              ? openSettings('local-image')
-              : onChange(parseSource(e.target.value))
-        }
-        options={options}
-        // 窄栏里限宽、超出省略（「GPT 生图（ChatGPT 网页）」太长），悬停看全名
-        title={options.find((o) => o.value === key)?.label}
-        className="ud:h-7 ud:w-auto ud:max-w-32 ud:min-w-16 ud:justify-start ud:rounded-md ud:border-transparent ud:bg-transparent ud:px-2 ud:text-footnote ud:text-muted ud:hover:bg-sel"
-      />
-      <BrowserHelp
-        open={help}
-        onOpenChange={(o) => {
-          setHelp(o)
-          // 连好后关掉说明：还没选浏览器标签页的话直接选上第一个
-          if (!o && value.kind !== 'browser' && browser.tabs[0])
-            onChange({ kind: 'browser', tabId: browser.tabs[0].id })
-        }}
-        status={browser}
-      />
-    </>
-  )
-}
-
-/** 怎么连上浏览器：一键打开扩展页面装上扩展，弹窗开着时自动检测连接状态 */
-function BrowserHelp({
-  open,
-  onOpenChange,
-  status,
-}: {
-  open: boolean
-  onOpenChange: (o: boolean) => void
-  status: BrowserStatus
-}) {
-  const [installing, setInstalling] = useState('')
-  const [waiting, setWaiting] = useState(false)
-  const demo = !!import.meta.env.VITE_DEMO
-  const { connected, tabs } = status
-  const outdated = connected && !!status.latestVersion && status.version !== status.latestVersion
-  const install = async (browser: string) => {
-    setInstalling(browser)
-    try {
-      const { dir } = await api.installExtension(browser)
-      // 不想拖文件夹时，「加载已解压的扩展程序」弹出的选择窗口里可以直接粘贴路径
-      await copyText(dir, { fail: false })
-      setWaiting(true)
-      toast.success(t('已打开扩展页面，extension 文件夹已选中，把它拖到扩展页面上'))
-    } catch (e) {
-      toast.error((e as Error).message)
-    } finally {
-      setInstalling('')
-    }
-  }
-  const [reloading, setReloading] = useState('')
-  const selfReload = extensionSelfReload(status.version)
-  // 1.3 起的扩展让它自己重新加载；更早的版本只能打开扩展页面，让用户点一下扩展上的刷新按钮
-  const reload = async (browser: string) => {
-    setReloading(browser || 'auto')
-    try {
-      const { auto } = await api.reloadExtension(browser)
-      toast.success(
-        auto
-          ? t('扩展正在刷新，几秒后会重新连上')
-          : t('已打开扩展页面：点一下「Agent 面板 · 网页生图」上的刷新按钮。只需要这一次，以后会自动刷新'),
-      )
-    } catch (e) {
-      toast.error((e as Error).message)
-    } finally {
-      setReloading('')
-    }
-  }
-  const state = !connected
-    ? waiting
-      ? { tone: 'wait', text: t('正在等待扩展连上…装好后这里会自动变成已连上') }
-      : { tone: 'off', text: t('扩展还没连上') }
-    : outdated
-      ? {
-          tone: 'warn',
-          text: t('扩展已连上，但不是最新版（{v} → {latest}）：在扩展页面点一下扩展的刷新按钮', {
-            v: status.version || '?',
-            latest: status.latestVersion,
-          }),
-        }
-      : tabs.length
-        ? { tone: 'ok', text: t('已连上，找到 {n} 个可以用的标签页', { n: tabs.length }) }
-        : { tone: 'warn', text: t('扩展已连上，还没有打开 Gemini') }
-  return (
-    // 只看不填的说明弹窗：点到外面就关；标题、留白自己画（标题前带图标）
-    <Modal
-      open={open}
-      onOpenChange={onOpenChange}
-      title={t('用浏览器里的 Gemini 生成图片')}
-      bare
-      closeOnOutside
-      className="ud:max-w-[540px] ud:overflow-y-auto ud:p-6"
-    >
-      <h2 aria-hidden className="ud:flex ud:items-center ud:gap-2 ud:font-serif ud:text-subtitle ud:font-semibold">
-        <Globe className="ud:h-5 ud:w-5 ud:text-accent-text" />
-        {t('用浏览器里的 Gemini 生成图片')}
-      </h2>
-      <p className="ud:mt-2 ud:text-body ud:leading-relaxed ud:text-muted">
-        {t(
-          '不需要图片模型的 API：面板通过一个小扩展，用你在浏览器里已经登录的 Gemini。扩展只读取这个网站的标签页。要用 ChatGPT 生图，装「GPT 生图」插件后在生成方式里选它。',
-        )}
-      </p>
-
-      <ol className="ud:mt-5 ud:flex ud:flex-col ud:gap-4 ud:text-body ud:leading-relaxed">
-        <Step n={1} done={connected} title={t('安装扩展')}>
-          <p className="ud:text-muted">
-            {t('点下面的按钮，会打开浏览器的扩展页面，并打开文件夹选中 extension 文件夹。')}
-          </p>
-          <div className="ud:mt-2 ud:flex ud:flex-wrap ud:gap-2">
-            {status.browsers.map((b) => (
-              <Button
-                key={b.id}
-                size="sm"
-                variant={connected ? 'secondary' : 'primary'}
-                disabled={demo || !!installing}
-                onClick={() => void install(b.id)}
-              >
-                {installing === b.id ? (
-                  <Loader2 className="ud:h-3.5 ud:w-3.5 ud:animate-spin" />
-                ) : (
-                  <Download className="ud:h-3.5 ud:w-3.5" />
-                )}
-                {t('安装到 {name}', { name: b.name })}
-              </Button>
-            ))}
-            {status.extensionDir && !demo && (
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => api.revealExtension().catch((e) => toast.error((e as Error).message))}
-              >
-                <FolderOpen className="ud:h-3.5 ud:w-3.5" />
-                {t('打开扩展文件夹')}
-              </Button>
-            )}
-          </div>
-          {!status.browsers.length && !demo && (
-            <p className="ud:mt-1.5 ud:text-footnote ud:text-subtle">
-              {t('没有找到 Chrome 或 Edge：在浏览器地址栏打开 chrome://extensions 手动安装。')}
-            </p>
-          )}
-        </Step>
-        <Step n={2} done={connected} title={t('加载扩展')}>
-          <p className="ud:text-muted">
-            {t(
-              '在扩展页面打开右上角的「开发者模式」，把选中的 extension 文件夹拖到扩展页面上松手就装好了（也可以点「加载已解压的扩展程序」，粘贴已复制的路径）。只要装这一次，以后面板更新时扩展会自动刷新。',
-            )}
-          </p>
-        </Step>
-        <Step n={3} done={connected && tabs.length > 0} title={t('打开 Gemini')}>
-          <p className="ud:text-muted">{t('登录后停在聊天页面，之后就能在对话框下面选这个标签页。')}</p>
-          <div className="ud:mt-2 ud:flex ud:gap-2">
-            <a href="https://gemini.google.com/app" target="_blank" rel="noreferrer" className={LINK}>
-              Gemini
-              <ExternalLink className="ud:h-3 ud:w-3" />
-            </a>
-          </div>
-        </Step>
-      </ol>
-
-      <div
-        role="status"
-        className={cn(
-          'ud:mt-5 ud:flex ud:items-start ud:gap-2 ud:rounded-lg ud:bg-panel ud:px-3 ud:py-2.5 ud:text-footnote ud:leading-relaxed',
-          state.tone === 'ok' && 'ud:bg-success/8',
-          state.tone === 'warn' && 'ud:bg-warning/8',
-        )}
-      >
-        {state.tone === 'wait' ? (
-          <Loader2 className="ud:mt-0.5 ud:h-3.5 ud:w-3.5 ud:shrink-0 ud:animate-spin ud:text-accent-text" />
-        ) : (
-          <span
-            className={cn(
-              'ud:mt-1.5 ud:h-2 ud:w-2 ud:shrink-0 ud:rounded-full',
-              state.tone === 'ok' ? 'ud:bg-success' : state.tone === 'warn' ? 'ud:bg-warning' : 'ud:bg-line-strong',
-            )}
-          />
-        )}
-        <div className="ud:min-w-0 ud:flex-1">
-          <p>{state.text}</p>
-          {outdated && !demo && (
-            <div className="ud:mt-2 ud:flex ud:flex-wrap ud:gap-2">
-              {(selfReload ? [{ id: '', name: '' }] : status.browsers).map((b) => (
-                <Button key={b.id} size="sm" variant="primary" disabled={!!reloading} onClick={() => void reload(b.id)}>
-                  {reloading === (b.id || 'auto') ? (
-                    <Loader2 className="ud:h-3.5 ud:w-3.5 ud:animate-spin" />
-                  ) : (
-                    <RefreshCw className="ud:h-3.5 ud:w-3.5" />
-                  )}
-                  {selfReload ? t('一键刷新扩展') : t('打开 {name} 的扩展页面刷新', { name: b.name })}
-                </Button>
-              ))}
-            </div>
-          )}
-          {connected && tabs.length > 0 && (
-            <ul className="ud:mt-1 ud:flex ud:flex-col ud:gap-0.5 ud:text-muted">
-              {tabs.map((tb) => (
-                <li key={tb.id} className="ud:truncate">
-                  {SITE[tb.site]} · {tb.title || tb.url}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-        {connected && status.version && (
-          <span className="ud:shrink-0 ud:font-mono ud:text-caption ud:text-subtle">v{status.version}</span>
-        )}
-      </div>
-
-      <div className="ud:mt-5 ud:flex ud:justify-end">
-        <D.Close asChild>
-          <Button variant={connected && tabs.length ? 'primary' : 'ghost'}>
-            {connected && tabs.length ? t('完成') : t('知道了')}
-          </Button>
-        </D.Close>
-      </div>
-    </Modal>
-  )
-}
-
-const LINK =
-  'ud:inline-flex ud:items-center ud:gap-1 ud:rounded-md ud:bg-sel/70 ud:px-2.5 ud:py-1 ud:text-footnote ud:text-muted ud:transition-colors ud:hover:bg-sel ud:hover:text-fg'
-
-function Step({ n, done, title, children }: { n: number; done: boolean; title: string; children: React.ReactNode }) {
-  return (
-    <li className="ud:flex ud:gap-3">
-      <span
-        className={cn(
-          'ud:grid ud:h-5 ud:w-5 ud:shrink-0 ud:place-items-center ud:rounded-full ud:text-caption ud:font-medium',
-          done ? 'ud:bg-success ud:text-white' : 'ud:bg-sel ud:text-muted',
-        )}
-      >
-        {done ? <Check className="ud:h-3 ud:w-3" strokeWidth={3} /> : n}
-      </span>
-      <div className="ud:min-w-0 ud:flex-1">
-        <p className="ud:font-medium">{title}</p>
-        {children}
-      </div>
-    </li>
+    <Select
+      aria-label={t('生成图片的方式')}
+      value={key}
+      onChange={(e) =>
+        e.target.value === 'install' ? openSettings('plugins') : onChange(parseSource(e.target.value))
+      }
+      options={options}
+      // 窄栏里限宽、超出省略（「GPT 生图（ChatGPT 网页）」太长），悬停看全名
+      title={options.find((o) => o.value === key)?.label}
+      className="ud:h-7 ud:w-auto ud:max-w-32 ud:min-w-16 ud:justify-start ud:rounded-md ud:border-transparent ud:bg-transparent ud:px-2 ud:text-footnote ud:text-muted ud:hover:bg-sel"
+    />
   )
 }
 
@@ -555,42 +192,6 @@ function ConceptToggle({
   )
 }
 
-/**
- * 「只重绘蒙版区域」：默认关着，按原来的方式整张重画；打开时只重画涂过的区域。
- * 只有本机 ComfyUI 能按蒙版重绘，别的生图方式会降级成整张重画，按钮上先说清楚
- */
-function InpaintToggle({
-  value,
-  onChange,
-  supported,
-}: {
-  value: boolean
-  onChange: (v: boolean) => void
-  supported: boolean
-}) {
-  return (
-    <button
-      type="button"
-      onClick={() => onChange(!value)}
-      aria-pressed={value}
-      aria-label={t('只重绘蒙版区域')}
-      title={
-        supported
-          ? t('只重画涂过的区域，其余保持不变（本机 ComfyUI）')
-          : t('当前生成方式不支持局部重绘，勾选后发送会整张重画，并在发送后提示')
-      }
-      className={cn(
-        'ud:inline-flex ud:h-7 ud:shrink-0 ud:cursor-pointer ud:items-center ud:gap-1 ud:rounded-md ud:px-1.5 ud:text-footnote ud:transition-colors',
-        value ? 'ud:bg-accent-soft ud:text-accent-text' : 'ud:text-subtle ud:hover:bg-sel ud:hover:text-fg',
-      )}
-    >
-      <Paintbrush className="ud:h-4 ud:w-4" />
-      {t('只重绘蒙版')}
-      {!supported && value && <span className="ud:text-caption ud:text-warning">{t('会整张重画')}</span>}
-    </button>
-  )
-}
-
 /** 每个设计各自记住「先出原画」；没选过时新的空白游戏界面默认打开，已经搭好的界面默认关着 */
 function useConceptFirst(designId: string, fallback: boolean) {
   // 新设计按 fallback（还没搭界面就默认开），不沿用别的设计上次的开关：以前读的是「上次在任意设计里点的值」，
@@ -611,8 +212,6 @@ export interface DesignSendExtra {
   styleName?: string
   answers?: { question: string; answer: string }[]
   concept: boolean
-  /** 只重绘原画上蒙版涂过的区域；不支持局部重绘的来源会降级成整张重画 */
-  inpaint?: boolean
   /** 「先出原画」时一次出几张，和每张图生成几版是两回事 */
   conceptCount?: number
   /** 这次一起发出去引用的控件 */
@@ -644,9 +243,6 @@ export interface DesignChatProps {
   request?: DesignRequest
   /** 页面替用户发的话已经发出去了：页面清掉它，对话栏收起再打开（重新挂载）时不会再发一遍 */
   onRequestDone?: () => void
-  /** 只重绘原画上蒙版涂过的区域（在工具栏里勾选）：状态在页面上，原画面板的发送按钮也要读它 */
-  inpaint?: boolean
-  onInpaint?: (v: boolean) => void
   /** 「先出原画」第一次打开时默认开着（新的、空白的游戏界面） */
   conceptDefault?: boolean
   /** 已经有原画：直接出图时是在正在看的那张上改，没有就出新的一组 */
@@ -764,7 +360,6 @@ export function DesignChat(props: DesignChatProps) {
         ? 'new'
         : 'edit'
       : undefined
-  const maskReady = annotations.some((a) => hasMask(a) && a.target.startsWith('concept:'))
 
   // 发消息前：设置、标注、引用、风格交给页面（页面再交给服务端），发出后清掉引用和风格
   const prepare = async (
@@ -776,7 +371,6 @@ export function DesignChat(props: DesignChatProps) {
   ) => {
     const r = await props.onSend(text, attachments, {
       concept,
-      inpaint: !working && !!props.inpaint && maskReady,
       refs: cites,
       conceptCount: props.conceptCount,
       working,
@@ -897,7 +491,6 @@ function DesignToolbar({ working }: ConversationKitProps) {
   const { source, hasTemplate, annotations = [], styled = true } = c
   const conceptRound = c.concept && !hasTemplate
   const conceptMarked = annotations.some((a) => a.target.startsWith('concept:'))
-  const maskReady = annotations.some((a) => hasMask(a) && a.target.startsWith('concept:'))
   const busy = c.job?.status === 'running' && c.job.phase !== 'design'
   return (
     <>
@@ -927,10 +520,7 @@ function DesignToolbar({ working }: ConversationKitProps) {
           className="ud:h-7 ud:w-auto ud:shrink-0 ud:justify-start ud:rounded-md ud:border-transparent ud:bg-transparent ud:px-2 ud:text-footnote ud:text-muted ud:hover:bg-sel"
         />
       )}
-      {maskReady && conceptRound && (
-        <InpaintToggle value={!!c.inpaint} onChange={(v) => c.onInpaint?.(v)} supported={source.kind === 'local'} />
-      )}
-      <SourceSelect value={source} onChange={c.onSource} kind={c.kind === 'web' ? 'web' : 'game'} />
+      <SourceSelect value={source} onChange={c.onSource} />
       {/* 出原画这一轮只出整屏原画（张数在「原画」的右键菜单里），「每张几版」用不上 */}
       {source.kind !== 'none' && !conceptRound && (
         <Select

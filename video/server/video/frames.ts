@@ -334,10 +334,7 @@ export async function removeFrames(key: string, file: string, o: { which?: 'manu
   })
 }
 
-/**
- * 一次增强几张：ComfyUI 这几张一起排进它的队列（模型只加载一次，两张之间没有空档），FFmpeg 几张并行。
- * 以前前端一张一张发请求，每张都要等上一张回来再提交，ComfyUI 中间总在空等（用户 2026-11-07 要的批量提交）
- */
+/** 一次增强几张：FFmpeg 几张并行（用户 2026-11-07 要的批量提交，不让前端一张张发） */
 const ENHANCE_PARALLEL = 3
 
 /** 增强选中的帧；已经增强过的换成新方式的结果。进度（做完几张、正在做哪张）记在 autoProgress 里给弹窗轮询 */

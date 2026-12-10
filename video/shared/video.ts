@@ -308,35 +308,19 @@ export function mergeAuto(old: VideoFrame[], auto: VideoFrame[], range?: VideoRa
 /** 时间点在不在范围里（两端都算） */
 export const inRange = (time: number, r: VideoRange) => time >= r.start - 0.001 && time <= r.end + 0.001
 
-/**
- * 增强方式：FFmpeg 内置的放大锐化、去噪点，面板内置的 ComfyUI 画质工作流（提升清晰度、去噪点、画质修复），
- * 以及用户自己在 ComfyUI 页做的吃一张图的工作流 / 工作流链
- */
+/** 增强方式：FFmpeg 内置的放大锐化、去噪点（以前还有面板本机 ComfyUI 的工作流，2026-12-10 删掉） */
 export interface EnhanceMethod {
   id: string
   label: string
   /** 一句说明：在哪跑、要什么 */
   note: string
-  /** ffmpeg：马上能用；builtin：面板内置的 ComfyUI 工作流；custom：用户自己的工作流和链 */
-  group: 'ffmpeg' | 'builtin' | 'custom'
-  /**
-   * 还不能用的原因（只给内置的 ComfyUI 工作流算）：ComfyUI 没装，或者模型没下载（model 是 LOCAL_MODELS 的 id，
-   * 弹窗里可以直接点下载）。能用时为空
-   */
-  missing?: { kind: 'comfy' } | { kind: 'model'; model: string; name: string; gb: number }
+  group: 'ffmpeg'
 }
 
 /** 内置增强：FFmpeg 2 倍 lanczos 放大 + 锐化，不用模型、几乎瞬间完成 */
 export const FFMPEG_ENHANCE = 'ffmpeg-sharpen'
 /** 内置增强：FFmpeg 非局部均值去噪（nlmeans），尺寸不变，不用模型 */
 export const FFMPEG_DENOISE = 'ffmpeg-denoise'
-
-/** 增强方式 id：ComfyUI 工作流 `comfy:wf:<id>`、工作流链 `comfy:chain:<id>` */
-export const comfyMethod = (kind: 'wf' | 'chain', id: string) => `comfy:${kind}:${id}`
-export function parseComfyMethod(m: string): { kind: 'wf' | 'chain'; id: string } | null {
-  const hit = /^comfy:(wf|chain):(.+)$/.exec(m)
-  return hit ? { kind: hit[1] as 'wf' | 'chain', id: hit[2] } : null
-}
 
 /** FFmpeg 的下载地址：ffmpeg-static 发布的各平台单文件（gz），镜像用 npmmirror */
 export const FFMPEG_RELEASE = 'b6.0'

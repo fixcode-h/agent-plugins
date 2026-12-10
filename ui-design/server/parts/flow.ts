@@ -49,7 +49,7 @@ const readImg = async (deps: PartsDeps, id: string, file: string) => {
 
 /**
  * 这张模板还没有件表：出部件图、算好每块的框，记成新的件表（旧模板的件表换掉）。
- * 生图方式带不了参考图（本机 ComfyUI、Gemini 标签页）时不出，件表里写一句，设计 AI 全部从原画抠
+ * 生图方式带不了参考图（Gemini 网页）时不出，件表里写一句，设计 AI 全部从原画抠
  */
 export async function ensureSheets(
   deps: PartsDeps,
