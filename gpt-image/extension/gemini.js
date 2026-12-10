@@ -155,13 +155,18 @@ async function opGenerateGemini(payload, progress, jobId) {
         } else idle = 0
         if (Date.now() - t0 > timeoutMs) {
           if (images.length) break
-          throw new Error(`等了 ${Math.round(timeoutMs / 60000)} 分钟 Gemini 还没生成完，去浏览器里的 Gemini 页签看一下`)
+          throw new Error(
+            `等了 ${Math.round(timeoutMs / 60000)} 分钟 Gemini 还没生成完，去浏览器里的 Gemini 页签看一下`,
+          )
         }
-        progress(images.length ? `已取到 ${images.length} 张，等 Gemini 继续生成（${sec} 秒）` : `等 Gemini 生成（${sec} 秒）`, {
-          phase: 'generate',
-          tabId,
-          images: images.length,
-        })
+        progress(
+          images.length ? `已取到 ${images.length} 张，等 Gemini 继续生成（${sec} 秒）` : `等 Gemini 生成（${sec} 秒）`,
+          {
+            phase: 'generate',
+            tabId,
+            images: images.length,
+          },
+        )
         await sleep(2000)
       }
       const fin = await chrome.tabs.get(tabId)

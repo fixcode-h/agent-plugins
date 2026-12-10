@@ -347,7 +347,13 @@ if (!window.__gptImageGemini) {
       reply({ ok: true, site })
       return false
     }
-    const run = { 'gemini-nav': nav, 'gemini-submit': startChat, 'gemini-prompt': prompt, 'gemini-check': check, 'gemini-more': more }[msg?.type]
+    const run = {
+      'gemini-nav': nav,
+      'gemini-submit': startChat,
+      'gemini-prompt': prompt,
+      'gemini-check': check,
+      'gemini-more': more,
+    }[msg?.type]
     if (run) {
       run(msg)
         .then((r) => reply(r ?? {}))

@@ -98,4 +98,3 @@ export async function templateCrop(
   if (w < 4 || h < 4) return undefined
   return encodePng(crop(full, x, y, w, h))
 }
-

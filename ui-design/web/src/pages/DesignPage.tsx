@@ -206,7 +206,12 @@ function Designer({ id }: { id: string }) {
   const [chatSlot, setChatSlot] = useState<HTMLSpanElement | null>(null)
   const [deleting, setDeleting] = useState(false)
   // 生成图片的方式和每张几版：每个设计各自记住，在这个设计里改不影响别的设计
-  const [source, setSource] = useScopedSetting<ImageSource>(SOURCE_KEY, id, (v) => parseSource(v ?? undefined), sourceKey)
+  const [source, setSource] = useScopedSetting<ImageSource>(
+    SOURCE_KEY,
+    id,
+    (v) => parseSource(v ?? undefined),
+    sourceKey,
+  )
   const [count, setCount] = useScopedSetting(COUNT_KEY, id, (v) => Math.max(1, Math.min(4, Number(v) || 1)), String)
   const [promptsOpen, setPromptsOpen] = useState(false)
   /** 左边显示原画还是界面；对照模板：把确认的原画半透明盖在界面上 */

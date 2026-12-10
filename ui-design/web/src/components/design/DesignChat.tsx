@@ -1,26 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ComponentType } from 'react'
-import {
-  AlertCircle,
-  Brush,
-  Check,
-  ChevronDown,
-  Loader2,
-  Palette,
-  Quote,
-  ScanSearch,
-  X,
-  RefreshCw,
-} from 'lucide-react'
+import { AlertCircle, Brush, Check, ChevronDown, Loader2, Palette, Quote, ScanSearch, X, RefreshCw } from 'lucide-react'
 import { toast } from '@/lib/toast'
 import { DEFAULT_IMAGE_SOURCE } from '@shared/design'
-import type {
-  Annotation,
-  DesignJob,
-  DesignQuestion,
-  ImageSource,
-  SavedStyle,
-  WidgetCitation,
-} from '@shared/design'
+import type { Annotation, DesignJob, DesignQuestion, ImageSource, SavedStyle, WidgetCitation } from '@shared/design'
 import type {
   ConversationEmptyProps,
   ConversationKit,
@@ -84,7 +66,14 @@ function useImageProviders() {
  * 生成图片的方式：GPT 生图插件提供的网页生图（ChatGPT、Gemini），或者先不生成。
  * 生图只用一个插件（用户 2026-12-10）；插件没装时列出默认那一项并提示去装，选了生成时报具体缺什么
  */
-export function SourceSelect({ value, onChange }: { value: ImageSource; onChange: (s: ImageSource) => void; kind?: 'game' | 'web' }) {
+export function SourceSelect({
+  value,
+  onChange,
+}: {
+  value: ImageSource
+  onChange: (s: ImageSource) => void
+  kind?: 'game' | 'web'
+}) {
   const { openSettings } = useNav()
   const providers = useImageProviders()
   const options = [
@@ -106,9 +95,7 @@ export function SourceSelect({ value, onChange }: { value: ImageSource; onChange
     <Select
       aria-label={t('生成图片的方式')}
       value={key}
-      onChange={(e) =>
-        e.target.value === 'install' ? openSettings('plugins') : onChange(parseSource(e.target.value))
-      }
+      onChange={(e) => (e.target.value === 'install' ? openSettings('plugins') : onChange(parseSource(e.target.value)))}
       options={options}
       // 窄栏里限宽、超出省略（「GPT 生图（ChatGPT 网页）」太长），悬停看全名
       title={options.find((o) => o.value === key)?.label}
@@ -443,8 +430,7 @@ export function DesignChat(props: DesignChatProps) {
   }, [request?.id, taskId])
 
   const TaskView = uiDesignHost()?.ui.TaskView as
-    | ComponentType<{ taskId: string; pane?: boolean; toolbarSlot?: HTMLElement | null }>
-    | undefined
+    ComponentType<{ taskId: string; pane?: boolean; toolbarSlot?: HTMLElement | null }> | undefined
   if (error)
     return (
       <p className="ud:m-4 ud:rounded-lg ud:bg-danger/10 ud:px-3 ud:py-2 ud:text-footnote ud:text-danger">{error}</p>

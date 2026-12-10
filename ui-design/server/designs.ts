@@ -344,24 +344,24 @@ export function designsApi(deps: {
     ) => {
       let got: Buffer | undefined
       const rest = await webGenerate(
-            needWeb(source),
-            {
-              prompt,
-              count: 1,
-              chroma: false,
-              concurrency: IMAGE_CONCURRENCY,
-              references: refs,
-              owner: `ui-design:${cur.id}`,
-              purpose: 'parts',
-              onConversation,
-              onProgress: (text) => {
-                progress.text = text
-                onText?.(text)
-              },
-              onImage: (b) => (got ??= b),
-            },
-            signal,
-          )
+        needWeb(source),
+        {
+          prompt,
+          count: 1,
+          chroma: false,
+          concurrency: IMAGE_CONCURRENCY,
+          references: refs,
+          owner: `ui-design:${cur.id}`,
+          purpose: 'parts',
+          onConversation,
+          onProgress: (text) => {
+            progress.text = text
+            onText?.(text)
+          },
+          onImage: (b) => (got ??= b),
+        },
+        signal,
+      )
       got ??= rest[0]
       if (!got) throw new Error(t('没有取到图片'))
       return got
@@ -614,31 +614,31 @@ export function designsApi(deps: {
     if (cropFile) await writeFile(cropFile, crop!)
     try {
       const rest = await webGenerate(
-                needWeb(source),
-                {
-                  prompt: withRevision(
-                    imagePrompt(
-                      img,
-                      cache.get(d.id)!.style,
-                      chroma,
-                      style,
-                      d.kind,
-                      img.part && cropFile ? 'part' : !!ref || !!cropFile,
-                    ),
-                    revision,
-                  ),
-                  count,
-                  chroma,
-                  concurrency: IMAGE_CONCURRENCY,
-                  // 裁下来的那一块放在前面：模型主要照它画，整张模板只看风格
-                  references: [...(cropFile ? [cropFile] : []), ...(ref ? [ref] : [])],
-                  owner: `ui-design:${d.id}`,
-                  purpose: 'image',
-                  onProgress: (text) => (item.text = text),
-                  onImage: (b) => sink.add(b),
-                },
-                job.abort.signal,
-              )
+        needWeb(source),
+        {
+          prompt: withRevision(
+            imagePrompt(
+              img,
+              cache.get(d.id)!.style,
+              chroma,
+              style,
+              d.kind,
+              img.part && cropFile ? 'part' : !!ref || !!cropFile,
+            ),
+            revision,
+          ),
+          count,
+          chroma,
+          concurrency: IMAGE_CONCURRENCY,
+          // 裁下来的那一块放在前面：模型主要照它画，整张模板只看风格
+          references: [...(cropFile ? [cropFile] : []), ...(ref ? [ref] : [])],
+          owner: `ui-design:${d.id}`,
+          purpose: 'image',
+          onProgress: (text) => (item.text = text),
+          onImage: (b) => sink.add(b),
+        },
+        job.abort.signal,
+      )
       for (const b of rest) sink.add(b)
       await sink.done()
       if (!item.got) throw new Error(sink.error() || t('没有取到图片'))
@@ -699,20 +699,20 @@ export function designsApi(deps: {
     }
     try {
       const rest = await webGenerate(
-            needWeb(source),
-            {
-              prompt,
-              count,
-              chroma,
-              concurrency: IMAGE_CONCURRENCY,
-              references: ref ? [ref] : undefined,
-              owner: `ui-design:${d.id}`,
-              purpose: 'image',
-              onProgress: (text) => items.forEach((it) => (it.text = text)),
-              onImage: onSheet,
-            },
-            job.abort.signal,
-          )
+        needWeb(source),
+        {
+          prompt,
+          count,
+          chroma,
+          concurrency: IMAGE_CONCURRENCY,
+          references: ref ? [ref] : undefined,
+          owner: `ui-design:${d.id}`,
+          purpose: 'image',
+          onProgress: (text) => items.forEach((it) => (it.text = text)),
+          onImage: onSheet,
+        },
+        job.abort.signal,
+      )
       for (const b of rest) onSheet(b)
     } catch (e) {
       // 整张图都没出来：全部改成一张张生成，下面统一处理。改做法要让用户知道原因，不能只写日志
@@ -1617,40 +1617,39 @@ export function designsApi(deps: {
       }
       try {
         const web = needWeb(source)
-        const rest =
-          editHere
-              ? await webEdit(
-                  web,
-                  {
-                    image: ref!,
-                    instruction: `${req.prompt}\n${langLine}`,
-                    regions: req.regions ?? [],
-                    owner: `ui-design:${cur.id}`,
-                    purpose: 'concept',
-                    conversation: baseImg?.conversation,
-                    onConversation: (id) => (conversation = id),
-                    onProgress: (text) => (progress.text = text),
-                    onImage: add,
-                  },
-                  job.abort.signal,
-                )
-              : await webGenerate(
-                    web,
-                    {
-                      prompt,
-                      count: req.count,
-                      chroma: false,
-                      concurrency: IMAGE_CONCURRENCY,
-                      references: ref ? [ref] : undefined,
-                      owner: `ui-design:${cur.id}`,
-                      purpose: 'concept',
-                      conversation: baseImg?.conversation,
-                      onConversation: (id) => (conversation = id),
-                      onProgress: (text) => (progress.text = text),
-                      onImage: add,
-                    },
-                    job.abort.signal,
-                  )
+        const rest = editHere
+          ? await webEdit(
+              web,
+              {
+                image: ref!,
+                instruction: `${req.prompt}\n${langLine}`,
+                regions: req.regions ?? [],
+                owner: `ui-design:${cur.id}`,
+                purpose: 'concept',
+                conversation: baseImg?.conversation,
+                onConversation: (id) => (conversation = id),
+                onProgress: (text) => (progress.text = text),
+                onImage: add,
+              },
+              job.abort.signal,
+            )
+          : await webGenerate(
+              web,
+              {
+                prompt,
+                count: req.count,
+                chroma: false,
+                concurrency: IMAGE_CONCURRENCY,
+                references: ref ? [ref] : undefined,
+                owner: `ui-design:${cur.id}`,
+                purpose: 'concept',
+                conversation: baseImg?.conversation,
+                onConversation: (id) => (conversation = id),
+                onProgress: (text) => (progress.text = text),
+                onImage: add,
+              },
+              job.abort.signal,
+            )
         for (const b of rest) add(b)
       } catch (e) {
         if (job.abort.signal.aborted) throw e
@@ -2496,7 +2495,8 @@ export function designsApi(deps: {
       config: deps.config,
       // 拆件图要带原画当参考图：用能收参考图的生图提供方（默认 GPT 生图），没有就报错
       generateWithRef: async (d, prompt, ref, abort) => {
-        const p = imageProviders().find((x) => x.id === DEFAULT_IMAGE_SOURCE.id && x.caps?.references) ??
+        const p =
+          imageProviders().find((x) => x.id === DEFAULT_IMAGE_SOURCE.id && x.caps?.references) ??
           imageProviders().find((x) => x.caps?.references)
         if (!p) throw new Error(t('没有能带参考图的生图插件：先在设置 → 插件里装上 GPT 生图'))
         let out: Buffer | undefined
