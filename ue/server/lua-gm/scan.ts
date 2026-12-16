@@ -68,6 +68,9 @@ function runScript(root: string, script: string, files: string[]) {
         reject(new Error(t('扫描脚本的输出不是 JSON：{msg}', { msg: (e as Error).message })))
       }
     })
+    // 子进程没读完就退出（起不来、超时被杀）时写 stdin 会报 EPIPE（Windows 上是 write EOF），
+    // 不接住会冒成面板进程的未处理异常把整个面板带崩；结果照常按退出码和输出算
+    child.stdin.on('error', () => {})
     child.stdin.end(JSON.stringify({ script, root, files }))
   })
 }
