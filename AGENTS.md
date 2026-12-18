@@ -15,5 +15,6 @@
 - 界面文案用 `t('中文原文')`，英文写进插件的 `locales/en.json`（`npm run check` 查漏翻）；发给 Agent 的提示词、注释不翻译。注释用中文，写「为什么」。
 - 上游代码的副本只改接入的地方，改动记在旁边的 `VENDORED.md`。
 - **UE 端的 C++（`ue/bridge/UELink/`）是 UEKit 插件库 [fixcode-h/UEKit](https://github.com/fixcode-h/UEKit) 里 UELink 发布版的副本**：C++ 改动去 UEKit 仓库的 `plugins/UELink` 做、发版，再 `node ue/scripts/sync-uelink.mjs [版本]` 换过来，不在这里改。
+- **大文件和长函数只许变小**（`scripts/check-structure.mjs`，`npm run check` 会跑，基线在 `scripts/structure-caps.json`）：文件不超过 1200 行、函数不超过 300 行，已经超过的不许再变长。碰到上限就按功能拆：把职责完整的一块挪进新文件 / 新函数，共享的变量放进显式的上下文对象传进去，不删注释、不合并行凑数。变好了跑 `node scripts/check-structure.mjs --update` 收紧基线，不手改基线放宽。测试、词典、`sdk/` 和带 `VENDORED.md` 的上游副本不算。
 - 凭据不进仓库。临时文件放 `.tmp/` 或系统临时目录。
 - 提交前：`npm run check && npm run build`（有照面板源码布局的插件时再加 `npm test`），用面板「链接本机目录」装 `dist/<id>` 试一遍；改了版本号就同时改 `plugin.json` 和 `plugins.json`。
