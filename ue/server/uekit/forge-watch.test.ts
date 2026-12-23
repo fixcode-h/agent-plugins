@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { after, before, test } from 'node:test'
 import type { PluginServerContext } from '../../../sdk/server.ts'
+import { hookPageClose } from '../page-subs/index.ts'
 import { setCtx } from '../util.ts'
 import { forgeWatch, stopForgeWatches } from './forge-watch.ts'
 
@@ -27,6 +28,7 @@ before(async () => {
       },
     },
   } as unknown as PluginServerContext)
+  hookPageClose()
 })
 
 after(async () => {
