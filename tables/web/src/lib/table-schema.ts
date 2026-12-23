@@ -19,6 +19,18 @@ const subscribe = (f: () => void) => {
 export const tableSchemaOf = (projectId: string) => cache.get(projectId)
 export const onTableSchema = subscribe
 
+/** 手上的几份都重读一遍（推送断过，断开期间枚举扫描可能改过结构文件）；读不到的留着原来的 */
+export async function rereadTableSchemas() {
+  await Promise.all(
+    [...cache.keys()].map((id) =>
+      tablesApi.schema(id).then(
+        (s) => putTableSchema(id, s),
+        () => undefined,
+      ),
+    ),
+  )
+}
+
 /** 直接换成这一份（已经保存过的，或者先显示、随后保存的） */
 export function putTableSchema(projectId: string, s: TableSchema) {
   cache.set(projectId, s)

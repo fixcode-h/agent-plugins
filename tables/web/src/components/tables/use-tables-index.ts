@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { TablesIndex } from '@shared/tables'
+import { onReconnect } from '../../../../../sdk/reconnect.ts'
 import {
   TABLES_LIST_EVENT,
   TABLES_PROGRESS_EVENT,
@@ -20,13 +21,15 @@ const STALE_MS = 60_000
  */
 export function useTablesIndex(projectId: string, shown: boolean) {
   const [index, setIndex] = useState<TablesIndex | null>(null)
+  const indexRef = useRef(index)
+  indexRef.current = index
   const [error, setError] = useState('')
   /** 服务端正在扫描表格目录的进度（第一次打开、后台重扫时推来）；扫完清掉 */
   const [progress, setProgress] = useState<TablesListProgress | null>(null)
   /** 上次读表格目录的时间：切回来时太久没读才再读一次（懒刷新） */
   const loadedAt = useRef(0)
   const reload = useCallback(
-    (fresh = false) => {
+    (fresh = false, quiet = false) => {
       setError('')
       loadedAt.current = Date.now()
       tablesApi
@@ -37,7 +40,9 @@ export function useTablesIndex(projectId: string, shown: boolean) {
         })
         .catch((e) => {
           setProgress(null)
-          setError((e as Error).message)
+          // 悄悄补取的没取到：手上的列表留着（报错会把整个列表换成一行字），下次切回来再取
+          if (quiet && indexRef.current) loadedAt.current = 0
+          else setError((e as Error).message)
         })
     },
     [projectId],
@@ -45,7 +50,7 @@ export function useTablesIndex(projectId: string, shown: boolean) {
   // 从别的页面切回来：页面状态都还在，不重新加载；离上次读目录超过 STALE_MS 才悄悄再取（不清空、不转圈，服务端后台重扫）
   const wasShown = useRef(shown)
   useEffect(() => {
-    if (shown && !wasShown.current && Date.now() - loadedAt.current > STALE_MS) reload()
+    if (shown && !wasShown.current && Date.now() - loadedAt.current > STALE_MS) reload(false, true)
     wasShown.current = shown
   }, [shown, reload])
   useEffect(() => {
@@ -53,8 +58,6 @@ export function useTablesIndex(projectId: string, shown: boolean) {
   }, [projectId, reload])
 
   // 后台扫完推来的增量：按列表的键认是不是这一份（别的项目、别的表格目录设置的不管）
-  const indexRef = useRef(index)
-  indexRef.current = index
   useEffect(() => {
     const events = tablesHost()?.events
     if (!events) return
@@ -73,11 +76,11 @@ export function useTablesIndex(projectId: string, shown: boolean) {
       const p = data as TablesListProgress
       if (p.key === indexRef.current?.key || p.projects.includes(projectId)) setProgress(p)
     })
-    // 断线重连：等着的推送可能丢了，还在「后台更新中」就重新取一次
-    let first = true
-    const offConn = events.onConnect(() => {
-      if (!first && indexRef.current?.scanning) reload()
-      first = false
+    // 断线重连：断开期间扫完的、别的页面新建了表格的推送都丢了，重新取一次（服务端先给手上的索引，不等重扫）；
+    // 没在看表格页就等切回来再取
+    const offConn = onReconnect(events, () => {
+      if (wasShown.current || indexRef.current?.scanning) reload(false, true)
+      else loadedAt.current = 0
     })
     return () => {
       offPush()
