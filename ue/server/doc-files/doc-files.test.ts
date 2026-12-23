@@ -154,26 +154,33 @@ test('改名：先签出再 p4 move，场景里的 name 和引用它的 call 跟
   assert.ok(statSync(at('common/登录@1.json')).mode & 0o200)
 })
 
-test('移动文件夹：库里的一起 p4 move，本地没进库的只挪文件；历史在 Saved 里不碰 P4', posix, async () => {
-  inDepot('common/a.json')
-  inDepot('common/b.json')
-  writeFileSync(at('common/local.json'), '{}')
-  const history = path.join(project, 'Saved', 'GameTest', 'history.json')
-  mkdirSync(path.dirname(history), { recursive: true })
-  writeFileSync(history, JSON.stringify({ scenarios: { 'common/a.json': [1] } }))
-  mkdirSync(at('lib'))
-  const r = await lib('move', { path: 'common', toDir: 'lib' })
-  assert.equal(r.p4, undefined)
-  assert.equal(r.history, 1)
-  assert.deepEqual(opened(), {
-    'common/a.json': 'move/delete',
-    'common/b.json': 'move/delete',
-    'lib/common/a.json': 'move/add',
-    'lib/common/b.json': 'move/add',
-  })
-  assert.ok(existsSync(at('lib/common/local.json')))
-  assert.equal(state().calls.filter((a) => a.some((x) => x.includes('Saved'))).length, 0)
-})
+test(
+  '移动文件夹：库里的一起 p4 move，本地没进库的只挪文件，刚删掉的不算没记上；历史在 Saved 里不碰 P4',
+  posix,
+  async () => {
+    inDepot('common/a.json')
+    inDepot('common/b.json')
+    inDepot('common/gone.json')
+    await lib('delete', { path: 'common/gone.json' })
+    writeFileSync(at('common/local.json'), '{}')
+    const history = path.join(project, 'Saved', 'GameTest', 'history.json')
+    mkdirSync(path.dirname(history), { recursive: true })
+    writeFileSync(history, JSON.stringify({ scenarios: { 'common/a.json': [1] } }))
+    mkdirSync(at('lib'))
+    const r = await lib('move', { path: 'common', toDir: 'lib' })
+    assert.equal(r.p4, undefined)
+    assert.equal(r.history, 1)
+    assert.deepEqual(opened(), {
+      'common/a.json': 'move/delete',
+      'common/b.json': 'move/delete',
+      'common/gone.json': 'delete',
+      'lib/common/a.json': 'move/add',
+      'lib/common/b.json': 'move/add',
+    })
+    assert.ok(existsSync(at('lib/common/local.json')))
+    assert.equal(state().calls.filter((a) => a.some((x) => x.includes('Saved'))).length, 0)
+  },
+)
 
 test('删除：库里的 p4 delete；签出过的留在原来的变更列表；刚新建的取消 add；改过名的删掉原来那个', posix, async () => {
   for (const f of ['a', 'b', 'c']) inDepot(`d/${f}.json`)

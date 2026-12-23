@@ -109,11 +109,11 @@ class P4 {
   async move(from: string, to: string, dir: boolean) {
     const failed = await this.cmd(['move', '-k', spec(from, dir)], [spec(to, dir)])
     if (!failed) return ''
-    // 没移成的还按原来的名字打开着
-    const left = (await this.known(from, dir)).files
-    if (!left.length) return failed
+    // 没移成的还按原来的名字打开着；一个都没有就是全移好了，p4 说的是文件夹里早就标了删除、本来就不用移的那些
+    const left = await this.known(from, dir)
+    if (left.error) return failed
     const bad: string[] = []
-    for (const f of left) {
+    for (const f of left.files) {
       const dest = dir ? path.join(to, path.relative(from, f.file)) : to
       bad.push(await this.drop([f]))
       // 新位置没打开的话会说「没打开」，不算错

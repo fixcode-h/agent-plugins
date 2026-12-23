@@ -47,7 +47,11 @@ if (verb === 'move') {
   const dir = from.endsWith('/...')
   for (const f of match(files[0])) {
     const o = opened[f]
-    if (!o || /delete/.test(o.action)) continue
+    if (!o) continue
+    if (/delete/.test(o.action)) {
+      refuse(`${depotOf(f)} - can't move (already opened for ${o.action})`)
+      continue
+    }
     const dest = dir ? to.slice(0, -4) + f.slice(from.length - 4) : to
     if (depot[dest] || opened[dest]) {
       refuse(`${depotOf(dest)} - can't move to an existing file`)
