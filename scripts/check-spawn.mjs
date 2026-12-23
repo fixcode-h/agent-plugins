@@ -1,7 +1,7 @@
 // 起进程必须接 error 事件：起不来时（没执行权限、要管理员权限、目录不在了、被杀毒软件拦下）Node 不抛异常，
 // 而是在子进程对象上发 'error'，没人接就成了未处理异常，整个面板退出、所有正在跑的对话一起断。
 // 2026-12-16 Lua GM 扫描、2026-12-23 启动编辑器 / Insights 各中过一次，所以写成检查。
-// 规则：各插件 server/ 里直接用 node:child_process 的 spawn，返回值要存进变量，并且同一段里 `变量.on('error'` / `once('error'`。
+// 规则：各插件 server/ 里直接用 node:child_process 的 spawn（含整个模块引进来写成 cp.spawn 的），返回值要存进变量，并且同一段里 `变量.on('error'` / `once('error'`。
 // UE 插件里起「不接输出的程序」用 ue/server/launch/start-process.ts 的 startProcess，不用自己接。
 // 确实在别处接了的，那一行写 spawn-ok 和原因
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
@@ -21,7 +21,8 @@ function unhandledSpawns(src) {
   const code = maskCode(src)
   const lines = src.split('\n')
   const out = []
-  for (const m of code.matchAll(new RegExp(`(?<![\\w.$])(${names.join('|')})\\s*\\(`, 'g'))) {
+  const call = names.map((n) => n.replace(/[.$]/g, '\\$&')).join('|')
+  for (const m of code.matchAll(new RegExp(`(?<![\\w.$])(${call})\\s*\\(`, 'g'))) {
     const line = code.slice(0, m.index).split('\n').length
     if (lines[line - 1].includes('spawn-ok')) continue
     const name = /([A-Za-z_$][\w$]*)\s*(?::\s*[\w<>[\]| ]+)?=\s*$/.exec(
@@ -39,7 +40,7 @@ function unhandledSpawns(src) {
   return out
 }
 
-/** 从 node:child_process 引进来的 spawn 在这份文件里叫什么（含 as 改名） */
+/** 从 node:child_process 引进来的 spawn 在这份文件里怎么写（含 as 改名、整个模块引进来的 cp.spawn） */
 function importedSpawn(src) {
   const out = []
   for (const m of src.matchAll(/import\s*(?:type\s*)?\{([^}]*)\}\s*from\s*['"](?:node:)?child_process['"]/g))
@@ -47,6 +48,8 @@ function importedSpawn(src) {
       const x = /^\s*spawn(?:\s+as\s+([\w$]+))?\s*$/.exec(part)
       if (x) out.push(x[1] ?? 'spawn')
     }
+  for (const m of src.matchAll(/import\s+(?:\*\s*as\s+)?([\w$]+)\s+from\s*['"](?:node:)?child_process['"]/g))
+    out.push(`${m[1]}.spawn`)
   return out
 }
 

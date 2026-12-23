@@ -74,40 +74,44 @@ test('插件关掉再打开：页面关闭后不再给它算、不再推', async
       engine: { dir: '', version: '5.4', association: '' },
       addedAt: '1',
     } as unknown as UeProject)
-    s.connect('c1')
-    const forge: string[] = []
-    assert.equal((await post(server, 'state/watch', { conn: 'c1' })).watching, true, name)
-    assert.equal((await post(server, 'logs/watch', { conn: 'c1' })).watching, true, name)
-    await post(server, 'ext/watch', { conn: 'c1' })
-    assert.equal(
-      (await forgeWatch('p1', cfgDir, { conn: 'c1', path: 'a.json' }, (_d, to) => forge.push(to))).watching,
-      true,
-    )
-    pushExt('p1', { event: 'probe' })
-    assert.ok(
-      s.pushed.some((x) => x.event === 'uekit' && x.to.includes('c1')),
-      name,
-    )
+    // 断言没过也要停掉：监听还开着，测试进程退不出去，CI 会一直等到超时
+    try {
+      s.connect('c1')
+      const forge: string[] = []
+      assert.equal((await post(server, 'state/watch', { conn: 'c1' })).watching, true, name)
+      assert.equal((await post(server, 'logs/watch', { conn: 'c1' })).watching, true, name)
+      await post(server, 'ext/watch', { conn: 'c1' })
+      assert.equal(
+        (await forgeWatch('p1', cfgDir, { conn: 'c1', path: 'a.json' }, (_d, to) => forge.push(to))).watching,
+        true,
+      )
+      pushExt('p1', { event: 'probe' })
+      assert.ok(
+        s.pushed.some((x) => x.event === 'uekit' && x.to.includes('c1')),
+        name,
+      )
 
-    s.disconnect('c1')
-    // 正在算的一次可能还没回来：等它落地再清空计数
-    await new Promise((r) => setTimeout(r, 300))
-    s.pushed.length = 0
-    pushExt('p1', { event: 'probe' })
-    await writeFile(path.join(cfgDir, 'a.json'), `{"n":"${name}"}`)
-    await mkdir(path.join(root, 'Saved', 'Logs'), { recursive: true })
-    await writeFile(path.join(root, 'Saved', 'Logs', 'Game.log'), name)
-    // 概况每 3 秒算一次：改一下名字，还在算的话这一拍一定会推
-    await saveProject({
-      ...p,
-      name,
-      engine: { dir: '', version: '5.4', association: '' },
-      addedAt: '1',
-    } as unknown as UeProject)
-    await new Promise((r) => setTimeout(r, 800))
-    assert.deepEqual(s.pushed, [], `${name}：页面关了还在推`)
-    assert.deepEqual(forge, [], `${name}：页面关了还在盯配置`)
-    server.stop?.()
-    s.revoke()
+      s.disconnect('c1')
+      // 正在算的一次可能还没回来：等它落地再清空计数
+      await new Promise((r) => setTimeout(r, 300))
+      s.pushed.length = 0
+      pushExt('p1', { event: 'probe' })
+      await writeFile(path.join(cfgDir, 'a.json'), `{"n":"${name}"}`)
+      await mkdir(path.join(root, 'Saved', 'Logs'), { recursive: true })
+      await writeFile(path.join(root, 'Saved', 'Logs', 'Game.log'), name)
+      // 概况每 3 秒算一次：改一下名字，还在算的话这一拍一定会推
+      await saveProject({
+        ...p,
+        name,
+        engine: { dir: '', version: '5.4', association: '' },
+        addedAt: '1',
+      } as unknown as UeProject)
+      await new Promise((r) => setTimeout(r, 800))
+      assert.deepEqual(s.pushed, [], `${name}：页面关了还在推`)
+      assert.deepEqual(forge, [], `${name}：页面关了还在盯配置`)
+    } finally {
+      server.stop?.()
+      s.revoke()
+    }
   }
 })
