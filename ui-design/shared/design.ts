@@ -607,42 +607,6 @@ export interface ReplyPart {
   tools: ToolUse[]
 }
 
-/** 收到一条输出事件，按顺序记进分段里（返回新的数组，页面轮询时能看出变化） */
-export function addToParts(
-  parts: ReplyPart[],
-  ev:
-    | { type: 'text'; text: string; delta?: boolean }
-    | { type: 'thinking'; text: string; delta?: boolean }
-    | { type: 'tool'; tool: ToolUse }
-    | { type: 'tool_update'; at: [number, number]; patch: Partial<ToolUse> },
-): ReplyPart[] {
-  const list = [...parts]
-  let cur = list.at(-1)
-  const fresh = () => {
-    cur = { text: '', tools: [] }
-    list.push(cur)
-    return cur
-  }
-  if (ev.type === 'thinking') {
-    const p = !cur || cur.text || cur.tools.length ? fresh() : { ...cur }
-    p.thinking = (ev.delta ? (p.thinking ?? '') + ev.text : ev.text).slice(-4000)
-    list[list.length - 1] = p
-  } else if (ev.type === 'tool') {
-    const p = !cur || cur.text ? fresh() : { ...cur }
-    p.tools = [...p.tools, ev.tool]
-    list[list.length - 1] = p
-  } else if (ev.type === 'text') {
-    const p = cur ? { ...cur } : fresh()
-    p.text = ev.delta ? p.text + ev.text : p.text ? `${p.text.trimEnd()}\n\n${ev.text}` : ev.text
-    list[list.length - 1] = p
-  } else {
-    const [pi, ti] = ev.at
-    const p = list[pi]
-    if (p?.tools[ti]) list[pi] = { ...p, tools: p.tools.map((x, k) => (k === ti ? { ...x, ...ev.patch } : x)) }
-  }
-  return list
-}
-
 /** 生成图片时每张图的进度 */
 export interface ImageJobItem {
   id: string
@@ -849,7 +813,7 @@ const UMG_NOTES = `## 插槽（Slot）和常用属性（名字和取值都和 UE
 type PromptProject = { prompts: ProjectPrompt[]; images: { name: string; prompt: string }[] }
 
 /** 给设计 AI 的提示词的几块：规则（intro、tools）新会话给一次，当前设计（state）和风格提醒每一轮都给 */
-function designPromptSections(d: Design, history: DesignMessage[], project?: PromptProject, styles: SavedStyle[] = []) {
+function designPromptSections(d: Design, project?: PromptProject, styles: SavedStyle[] = []) {
   const brief = project ? projectPromptBrief(project.prompts) : ''
   // 整体风格定了没有：只看这个设计自己选过没有（用户 2026-12-03：没给美术风格要先选）。
   // 项目里已有画风类提示词时也先问，只是把「沿用项目风格」排第一个选项
@@ -869,10 +833,6 @@ function designPromptSections(d: Design, history: DesignMessage[], project?: Pro
     DesignSize: c.DesignSize,
     Root: compactTree(c.Root),
   }))
-  const chat = history
-    .slice(-12)
-    .map((m) => `${m.role === 'user' ? '用户' : m.role === 'agent' ? '你' : '系统'}：${m.text}`)
-    .join('\n\n')
   const web = d.kind === 'web'
   const intro = `${
     web
@@ -946,32 +906,7 @@ ${presetCatalogText()}
 
 ## 回复
 所有修改都通过 design 工具完成，不要把整棵树写成 JSON 输出、不要写文件、不要运行命令。回复就是给用户看的几句${promptLangWord()}说明，不要输出 JSON 或代码块。`
-  return { intro, styleNote, state, tools, chat }
-}
-
-export function buildDesignPrompt(
-  d: Design,
-  history: DesignMessage[],
-  request: string,
-  annotations?: Annotation[],
-  /** 用户从画布 / 控件树引用过来的控件 */
-  refs: WidgetCitation[] = [],
-  project?: PromptProject,
-  /** 风格库里同类（游戏 / 网页）的风格：风格还没定时可以作为选项 */
-  styles: SavedStyle[] = [],
-  /** 原画：先出原画阶段（concept）还是照着确认的模板做（template） */
-  concept?: ConceptContext,
-) {
-  const p = designPromptSections(d, history, project, styles)
-  return `${p.intro}
-
-${p.styleNote}${p.state}
-${p.chat ? `\n## 之前的对话\n${p.chat}\n` : ''}
-## 用户这次的要求
-${request}
-${annotations?.length ? `\n${annotationText(annotations, d.designSize)}\n` : ''}
-${refs.length ? `\n${widgetCitationText(refs, d)}\n` : ''}
-${concept ? conceptSection(concept, d) : ''}${p.tools}`
+  return { intro, styleNote, state, tools }
 }
 
 /**
@@ -979,7 +914,7 @@ ${concept ? conceptSection(concept, d) : ''}${p.tools}`
  * 对话历史由 CLI 的会话自己记着，这里不再带
  */
 export function buildDesignHint(d: Design, project?: PromptProject) {
-  const p = designPromptSections(d, [], project)
+  const p = designPromptSections(d, project)
   return `${p.intro}\n\n${p.tools}`
 }
 
@@ -998,7 +933,7 @@ export function buildDesignTurnNote(
     extra?: string[]
   },
 ) {
-  const p = designPromptSections(d, [], o.project, o.styles)
+  const p = designPromptSections(d, o.project, o.styles)
   return [
     `${p.styleNote}${p.state}`,
     o.annotations?.length ? annotationText(o.annotations, d.designSize) : '',

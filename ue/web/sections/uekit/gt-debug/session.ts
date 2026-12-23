@@ -1,5 +1,5 @@
 import { walk, type GtScript } from '../../../../shared/gt-script/index.ts'
-import { stepKey } from '../gt-flow/layout.ts'
+import { stepKey } from '../gt-flow/step-key.ts'
 
 /**
  * 编辑页当前的调试会话：命令表（F9、运行到这里、展开调用……）、画布节点都从这里取，不经 CmdCtx 层层传。

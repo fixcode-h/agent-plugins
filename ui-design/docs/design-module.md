@@ -32,7 +32,7 @@
   1. `job.status === 'running'`、`job.phase === 'design'` 且有插话通道、`steer()` 成功：`recordMessage(..., 'steer')`，整条消息交给正在跑的这一轮。
   2. 还在跑但收不下（CLI 不支持插话、这一轮刚结束、正在出图等）：`recordMessage(..., 'held')`，同一条输入放进 `pendingTurns`，并补调一次 `drainTurns()`；这一轮结束后自动开下一轮。
   3. 已经没在跑（`starting` 也算在跑）：直接 `beginChat()`，按新的一轮处理。
-- 停止：`POST /designs/:id/stop` 清空 `pendingTurns`，把还没处理的那些消息的 `delivery` 改成 `lost`，界面提示重新发一次；正在 `starting` 窗口里（还没 `startJob`）时还要设置 `cancelled`。`beginChat()` 在存文件、存版本之后、`startJob()` 之前检查 `cancelled`，命中就不启动这一轮，并把这条消息的 `delivery` 改成 `lost`；`finally` 里清 `cancelled`、删占位 job，并补一次 `drainTurns()`，让停止期间新登记进 `pendingTurns` 的消息能接上，不会一直停在 `held`。
+- 停止：对话就是面板的对话（插件接口 23，面板 ADR 0096），停一轮由面板的对话停；不经 AI 的出图登记在这个对话上（`tasks.busy`），停对话时一起停。原来的 `POST /designs/:id/stop` 没有调用方，已删。
 - 界面显示：消息上的 `delivery` 是事实记录，取值为 `steer` / `held` / `next` / `lost`：`held` 是「结束后自动处理」，排队消息真正开始新一轮时改成 `next`（「按新的一轮处理」），用户点停止时还没处理的改成 `lost`。对话里用共享的 `deliveryText` 显示去了哪里，不再有页面自己维护的排队卡片。
 
 ## 关键文件
@@ -43,7 +43,7 @@
 | `server/design-mcp.ts`                     | 交给设计 AI 的 MCP 工具：控件增删改、组件、图片、动画、数据、`ask_user`、出原画、截图、检查   |
 | `server/design-capture.ts`                 | 页面截图请求和长轮询，这一轮结束时取消还在等的截图                                            |
 | `server/asks.ts`                           | 提问和审批会话，回答作为一条消息回到对话                                                      |
-| `shared/design.ts`                         | `Design`、`DesignMessage`、`DesignJob`、`DesignChatInput`、`buildDesignPrompt` 等结构和提示词 |
+| `shared/design.ts`                         | `Design`、`DesignMessage`、`DesignJob`、`DesignChatInput`、`buildDesignHint` 等结构和提示词  |
 | `shared/design-ops.ts`                     | 控件树的操作和校验                                                                            |
 | `shared/anim.ts`、`shared/design-data.ts`  | 动画、画板预览数据                                                                            |
 | `shared/umg.ts`                            | 导出 UE 的控件树格式                                                                          |
@@ -131,15 +131,15 @@
 ## 第 3 批：步骤和界面（2026-11-01）
 
 - 流程条（`web/src/components/design/StageSteps.tsx` + `web/src/lib/design-stages.ts`）：风格 → 原画 → 模板 → 界面 → 切图 → 导出，按设计里已有的东西推出完成 / 跳过 / 当前 / 进行中；点一步跳到对应面板，悬停看下一步做什么。以前只有「原画—界面」两步、没原画时不显示。
-- AI 改动列表与撤销（`shared/design-diff.ts` 的 `treeChanges`、`web/src/components/design/ChangeList.tsx`）：一轮结束时按控件 id 对比这一轮开始和结束的树，记在回复的 `changes` 上，点一条选中控件；回复还记下这一轮开始前自动存的版本 `undoVersion`，最后一条可以「撤销这一轮」（走恢复版本，恢复前又存一个版本）。
+- AI 改动列表与撤销（`shared/design-diff.ts` 的 `treeChanges`；改用面板的对话后回复下面不再列改动，`ChangeList.tsx` 已删，下面是当时的做法）：一轮结束时按控件 id 对比这一轮开始和结束的树，记在回复的 `changes` 上，点一条选中控件；回复还记下这一轮开始前自动存的版本 `undoVersion`，最后一条可以「撤销这一轮」（走恢复版本，恢复前又存一个版本）。
 - 窄屏：画布窄于 300px 时自动收起 AI 对话并提示一次（停稳 300ms 再判断，宽回 480 以上才重新生效）；动画面板高度 `min(260px, 36%)`；AI 改树时画布上显示「画布暂时只读」。
 - 画布：拖动 / 缩放时控件下面显示 x、y、宽 × 高；网格吸附（8px，右下角按钮，记在本机 `design-grid`，按住 Alt 不吸附）。
 - 逐块对比（`server/design-compare.ts`，工具 `compare_template`）：截一张当前画布，和确认的模板的同一块缩放到设计稿坐标后比亮度，返回相似度、对齐偏移（边缘图上先粗后细地搜，范围按区域大小 24～160px）、左右对照图和差异热力图；模板模式的提示词改成每搭完一块就对比一次。
 - 切图参考模板局部：`add_images` 每张可以写 `ref`（在模板里的位置，设计稿像素，存在 `DesignImage.ref`）；出图时从模板裁下这一块（`server/design-images.ts` 的 `templateCrop`），放在交给生图插件的参考图最前面。
-- 拆件（2026-12-03 取代版式区块，设计稿在项目文件 `designs/UI设计流程重设计-设计稿.md`）：模板确认后，按件表（`Design.parts`，`shared/parts/schema.ts`）的状态决定这一轮做什么（`server/parts/flow.ts` 的 `partsStageOf`）。**cut**：这张模板还没有件表时先出拆解图（拆解图来源注册表 `server/parts/sources.ts`，默认用对话框选的生图方式按大件 / 中件 / 图标各出一张，透明底（GPT 出不了透明才用纯绿底，用户 2026-12-03 定）、一格一件、不带字，附模板照画风；带不了参考图的生图方式不出，全部从原画抠），算好切块建议（`shared/parts/blocks.ts`），再起设计 AI（默认中档模型，用户换过模型按用户选的），只给 `parts_sheets`、`crop_parts`、`place_parts` 和看图、提问（`server/parts/tools.ts`）；去底（`blocks.ts` 的 `keySheet`：真透明不动，否则依次试绿色键、假透明的棋盘格、平底）、切件收边（`cut.ts`），对位先用还原的算法量出原画里的框再按 `partScore` 比、量不出的粗找（`place.ts`）；切完状态变 review，停下等用户。原画面板在模板上画件的框、下面一行列件（`PartsStrip.tsx`：要看的排前面），按钮「确认件，开始拼界面」「重新切件」「重出拆解图」走 `POST /:id/parts`。**build**：确认后的一轮多给 `build_from_parts`：件表转成还原的元素表（`shared/parts/build.ts`，件的 PNG 当图层），在设计副本上跑还原的切图、搭建、校验三步，控件树、切图、数据集交回这一轮的会话，设计本身不进「照原画还原」。之后（built）是平常的设计对话。件表同时写一份 `manifest.json` 到设计目录 `parts/<模板 id>/`。旧的 `propose_layout` 调用返回「改用拆件」，旧数据里的 `layout` 读文件时被丢掉。
+- 拆件（2026-12-03 取代版式区块，设计稿在项目文件 `designs/UI设计流程重设计-设计稿.md`；后来改成「部件清单 → 部件图 → 白模 → 生图」，不再切件、对位、按件表拼界面，`shared/parts/place.ts` 和 `build.ts` 已删，下面是当时的做法）：模板确认后，按件表（`Design.parts`，`shared/parts/schema.ts`）的状态决定这一轮做什么（`server/parts/flow.ts` 的 `partsStageOf`）。**cut**：这张模板还没有件表时先出拆解图（拆解图来源注册表 `server/parts/sources.ts`，默认用对话框选的生图方式按大件 / 中件 / 图标各出一张，透明底（GPT 出不了透明才用纯绿底，用户 2026-12-03 定）、一格一件、不带字，附模板照画风；带不了参考图的生图方式不出，全部从原画抠），算好切块建议（`shared/parts/blocks.ts`），再起设计 AI（默认中档模型，用户换过模型按用户选的），只给 `parts_sheets`、`crop_parts`、`place_parts` 和看图、提问（`server/parts/tools.ts`）；去底（`blocks.ts` 的 `keySheet`：真透明不动，否则依次试绿色键、假透明的棋盘格、平底）、切件收边（`cut.ts`），对位先用还原的算法量出原画里的框再按 `partScore` 比、量不出的粗找（`place.ts`）；切完状态变 review，停下等用户。原画面板在模板上画件的框、下面一行列件（`PartsStrip.tsx`：要看的排前面），按钮「确认件，开始拼界面」「重新切件」「重出拆解图」走 `POST /:id/parts`。**build**：确认后的一轮多给 `build_from_parts`：件表转成还原的元素表（`shared/parts/build.ts`，件的 PNG 当图层），在设计副本上跑还原的切图、搭建、校验三步，控件树、切图、数据集交回这一轮的会话，设计本身不进「照原画还原」。之后（built）是平常的设计对话。件表同时写一份 `manifest.json` 到设计目录 `parts/<模板 id>/`。旧的 `propose_layout` 调用返回「改用拆件」，旧数据里的 `layout` 读文件时被丢掉。
 - 原画阶段的工作区（2026-12-03，同一份设计稿第 3 期）：阶段视图注册表 `web/src/components/design/stages/registry.ts` 登记每个阶段要哪些区域，原画阶段不显示动画面板、「画板 / 数据」切换和控件树检查器，右侧换成原画面板 `stages/ConceptInspector.tsx`（生图来源、每轮几张、这张的描述、标注卡片和「按标注改这张」；正在看模板且有件表时多一页「拆件」`stages/PartsList.tsx`，按类型分组、筛要看的、选中看详情，和模板上的框一起高亮），宽度单独记（`design-concept`）。画布底只剩一句提示和缩略图条，末尾「再出 N 张」。
 - 原画直接出图：原画阶段对话框默认「AI」（`design-concept-mode`，可切「直出」；设计还没选美术风格时直出也先交给 AI 问风格），消息带 `direct`（`new` 出新的一组、`edit` 在正在看的那张上改），服务端不起设计 AI（`designs.ts` 的 `directConcepts`，出什么由 `shared/concept/direct.ts` 的 `directPlan` 算）。图上的标注换成相对坐标的局部意见：生图提供方有 `caps.edit`（GPT 生图）就在原图所在的对话里局部改（`design-web-image.ts` 的 `webEdit`），没有就把意见写进描述整张改；改图都接着原图的 `conversation`。带了附件、引用或风格的消息仍交给设计 AI。确认了模板后，原画面板上的「按标注改这张」「再出几张」照样直接出，模板保留。
-- 回归：`web/src/lib/design-stages.test.ts`、`shared/design-diff.test.ts`、`server/design-compare.test.ts`、`server/design-images.test.ts`（templateCrop）、`server/design-mcp.test.ts`（compare_template）、`server/parts/parts-mcp.test.ts`（拆件轮的工具、切件 → 对位 → 按件拼界面）、`shared/parts/parts.test.ts`（切块建议、切件、对位、件表转元素表）、`shared/design.test.ts`（拆件各轮的提示词）、`shared/concept/direct.test.ts`（直接出图的计划和标注落点）、`scripts/e2e/06-assist.mjs`（改动列表和撤销版本、模板流程）、`scripts/ui/04-design.mjs`。
+- 回归：`web/src/lib/design-stages.test.ts`、`shared/design-diff.test.ts`、`server/design-compare.test.ts`、`server/design-images.test.ts`（templateCrop）、`server/design-mcp.test.ts`（compare_template）、`server/parts/parts-mcp.test.ts`（拆件轮的工具、切件 → 对位 → 按件拼界面）、`shared/parts/parts.test.ts`（切块建议、切件）、`shared/design.test.ts`（拆件各轮的提示词）、`shared/concept/direct.test.ts`（直接出图的计划和标注落点）、`scripts/e2e/06-assist.mjs`（改动列表和撤销版本、模板流程）、`scripts/ui/04-design.mjs`。
 
 ## 剩余 P1（2026-11-01，审查第三批）
 
@@ -201,11 +201,11 @@
 - 带附件、标注、控件引用、风格的消息和纯文字走同一条补充通道：`steerText()` 把文字、附件、标注、原画标注、引用和风格说明拼给这一轮，`recordMessage()` 把原始输入记进对话。
 - 收不下时消息马上进对话并记 `delivery.how = 'held'`，由 `startJob` 结束时的 `drainTurns()` 自动开始下一轮，真正开始时改成 `next`；用户点停止则还没处理的这些消息记为 `lost`，需要重新发。
 - `beginChat()` 用进程内的 `starting` 占住设计并放一个占位 job：`save` / `addVersion` / `startJob` 之间的空档里 `/chat` 记进对话并排到这一轮结束后（`queued: true`）、`/steer` 记成待处理；`drainTurns()` 也先看 `starting`，没能开始新一轮时把消息放回队首、`delivery` 改回 `held`。
-- 原画张数和「每张几版」拆成两个设置：`DesignChatInput` 新增 `conceptCount`（1–4，默认 3，见 `shared/design.ts`），只给「先出原画」用；`count` 仍然只表示每张图生成几版。前端「原画」按钮右键菜单设置原画张数（`design-concept-count`，按设计用 `useScopedSetting` 记住，第一次打开沿用当前 `count`），底部下拉永远显示「每张 N 版」；服务端 `chat()` 把 `input.conceptCount` 传给 `openDesignSession` 的 `conceptCount`，也作为 `buildDesignPrompt` 的原画张数（`conceptSection` 的「这一轮出 N 张」，原来传 `input.count`）；`input.count` 只用在 `generateImages` 生成切图，两者不互相覆盖。演示版 `demo-design.ts` 的 `runConcepts` 也用它。
+- 原画张数和「每张几版」拆成两个设置：`DesignChatInput` 新增 `conceptCount`（1–4，默认 3，见 `shared/design.ts`），只给「先出原画」用；`count` 仍然只表示每张图生成几版。前端「原画」按钮右键菜单设置原画张数（`design-concept-count`，按设计用 `useScopedSetting` 记住，第一次打开沿用当前 `count`），底部下拉永远显示「每张 N 版」；服务端 `chat()` 把 `input.conceptCount` 传给 `openDesignSession` 的 `conceptCount`，也作为 `buildDesignTurnNote` 的原画张数（`conceptSection` 的「这一轮出 N 张」，原来传 `input.count`）；`input.count` 只用在 `generateImages` 生成切图，两者不互相覆盖。演示版 `demo-design.ts` 的 `runConcepts` 也用它。
 - 演示版 `web/src/lib/demo-design.ts` 同步：`steer` 分支、`pendingChats` 接续、`pushUser` 记 `delivery`、`flushPending()` 把排队的 `held` 改成 `next` 再开下一轮、`stop` 改 `lost`。
 - 插话时附件给的是上传目录里的绝对路径，不是这一轮工作目录里的副本；`delivery` 记的是服务端实际做成了什么，不能用界面本地队列冒充已送达。
 - 设计对话改用 Chat 模式同一套对话页壳（`web/src/components/chat/ConversationShell.tsx`）：原来 `DesignChat.tsx` 自己维护的 `useLayoutEffect` 贴底和 `<40px` 滚动判定删掉，统一用 `useStickToBottom`（只有用户真的往上滚才松开），并补上「回到底部」；消息区宽度/内边距和任务对话一致。
-- 输出样式与 Chat 对话统一（`DesignChat.tsx` 的 `ChatMessage` 传 `fold`）：以前只有任务对话传 `fold`，设计页整轮过程（思考 + 每次工具调用 + 中间的说明）一路平铺，滚动很长。`fold` 只控制过程段的折叠，设计页特有的「需要的图片：n 张」、`DesignAnalysisCard`、`CitationChips`、`StyleTag`、`DeliveryLine`、`AnswerMessage` 走 `ChatReply` 的 `children` 和用户消息分支，不进折叠；`task` / `latest` 设计页没有对应的数据（没有 `Task`、没有「尾部刚发出的用户消息」分段），不传不影响折叠（`foldStats` / `splitFolds` / `segOpen` 都不读它）。生成图片时 `genImages` / `generateImages` 一进来就把 `job.phase` 改成 `images` 并清空 `job.parts`（出原画时同理改成 `concepts`），而 `designing` 要求 `phase === 'design'`，所以 `LiveReply` 和折叠后的 `ChatMessage` 不会同时渲染同一轮。回归：`scripts/ui/04-design.mjs` 的「UI设计-过程折叠」「UI设计-展开过程」。
+- 输出样式与 Chat 对话统一（`DesignChat.tsx` 的 `ChatMessage` 传 `fold`）：以前只有任务对话传 `fold`，设计页整轮过程（思考 + 每次工具调用 + 中间的说明）一路平铺，滚动很长。`fold` 只控制过程段的折叠，设计页特有的「需要的图片：n 张」、`CitationChips`、`StyleTag`、`DeliveryLine`、`AnswerMessage` 走 `ChatReply` 的 `children` 和用户消息分支，不进折叠；`task` / `latest` 设计页没有对应的数据（没有 `Task`、没有「尾部刚发出的用户消息」分段），不传不影响折叠（`foldStats` / `splitFolds` / `segOpen` 都不读它）。生成图片时 `genImages` / `generateImages` 一进来就把 `job.phase` 改成 `images` 并清空 `job.parts`（出原画时同理改成 `concepts`），而 `designing` 要求 `phase === 'design'`，所以 `LiveReply` 和折叠后的 `ChatMessage` 不会同时渲染同一轮。回归：`scripts/ui/04-design.mjs` 的「UI设计-过程折叠」「UI设计-展开过程」。
 
 ## 原画标注的可见性与发送
 

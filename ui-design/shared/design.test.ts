@@ -18,7 +18,7 @@ import {
   emptyRoot,
   nextConceptId,
   versionSnapshot,
-  buildDesignPrompt,
+  buildDesignTurnNote,
   type Design,
 } from './design.ts'
 
@@ -225,7 +225,7 @@ test('模板确认后先拆件：切件轮只切件、对位，确认后的一�
     marks: [],
     parts: { stage, manifest },
   })
-  const white = buildDesignPrompt(d, [], '做', [], [], undefined, [], ctx('white'))
+  const white = buildDesignTurnNote(d, { concept: ctx('white') })
   assert.match(white, /白模：自己设计界面布局/)
   assert.match(white, /sheet-medium（零部件图，1024×1024/)
   assert.match(white, /先不挂图、不调 add_images/)
@@ -235,13 +235,13 @@ test('模板确认后先拆件：切件轮只切件、对位，确认后的一�
   assert.match(white, /大区块/)
   assert.match(white, /压到边框花纹/)
   assert.doesNotMatch(white, /propose_layout|crop_parts|build_from_parts/)
-  const images = buildDesignPrompt(d, [], '做', [], [], undefined, [], ctx('images'))
+  const images = buildDesignTurnNote(d, { concept: ctx('images') })
   assert.match(images, /每个部件都重画/)
   assert.match(images, /精确显示尺寸/)
   assert.match(images, /"blocks"/)
   assert.match(images, /state/)
   assert.doesNotMatch(images, /白模：照部件图/)
-  const built = buildDesignPrompt(d, [], '做', [], [], undefined, [], ctx('built'))
+  const built = buildDesignTurnNote(d, { concept: ctx('built') })
   assert.match(built, /白模和生图都做完了/)
 })
 
@@ -263,9 +263,9 @@ test('设计还没选美术风格时先问风格；项目里有画风时「沿�
     prompts: [{ id: 'p', category: 'style' as const, zh: '赛博朋克', en: 'cyberpunk', enabled: true }],
     images: [],
   }
-  const ask = buildDesignPrompt(d, [], '做一个背包', [], [], project)
+  const ask = buildDesignTurnNote(d, { project })
   assert.match(ask, /整体风格还没定/)
   assert.match(ask, /画风：赛博朋克.*沿用项目风格/)
-  const done = buildDesignPrompt({ ...d, style: 'same as the project art style' } as Design, [], '做', [], [], project)
+  const done = buildDesignTurnNote({ ...d, style: 'same as the project art style' } as Design, { project })
   assert.doesNotMatch(done, /整体风格还没定/)
 })

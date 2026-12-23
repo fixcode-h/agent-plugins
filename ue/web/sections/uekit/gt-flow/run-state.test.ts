@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { applyFlowEvent, applyJob, emptyRun, guardTotal } from './run-state.ts'
+import { applyFlowEvent, applyJob, emptyRun } from './run-state.ts'
 
 test('节点进出、循环换轮、守护次数', () => {
   let s = emptyRun()
@@ -34,7 +34,7 @@ test('gt.job 的守护次数为准；跑完收起运行态但留着结果', () =
   let s = applyFlowEvent(emptyRun(), { runId: 'r', phase: 'enter', id: 's1' })
   s = applyFlowEvent(s, { runId: 'r', phase: 'pause', id: 's1', vars: { a: 1 } })
   s = applyJob(s, { runId: 'r', busy: true, at: 's1', guards: { g1: 5, g2: 1200 } })
-  assert.equal(guardTotal(s), 1205)
+  assert.deepEqual(s.guards, { g1: 5, g2: 1200 })
   assert.equal(s.paused, true)
   s = applyJob(s, { runId: 'r', busy: false })
   assert.equal(s.active, false)

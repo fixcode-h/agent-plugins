@@ -1,5 +1,5 @@
 import { allSteps, type GtRef, type GtScript, type GtStep } from '../../../../shared/gt-script/index.ts'
-import { stepKey } from '../gt-flow/layout.ts'
+import { stepKey } from '../gt-flow/step-key.ts'
 
 /**
  * 「核对所有对象」要问 gt.resolve 的引用（测试页梳理 F2）：脚本「对象」里的每一项，加上步骤里内联写的引用。

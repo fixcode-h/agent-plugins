@@ -177,10 +177,6 @@ export type PartRef = z.infer<typeof PartRef>
 /** 对位分低于它的件标「要看」，界面上默认先列出来 */
 export const PARTS_MIN_SCORE = 0.6
 
-/** 这张模板的件已经确认（或已经拼好了）：不用再拆 */
-export const partsSettled = (p: PartsManifest | undefined, concept: string) =>
-  !!p && p.concept === concept && (p.status === 'confirmed' || p.status === 'built')
-
 /** 要用户看一眼的件：对位分低、没对上位置、从原画抠的 */
 export const partNeedsLook = (e: PartsElement) =>
   e.kind !== 'text' && (!e.box || (e.from === 'sheet' && (e.score ?? 0) < PARTS_MIN_SCORE))

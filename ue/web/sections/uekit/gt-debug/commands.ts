@@ -2,7 +2,7 @@ import { CircleDot, SkipForward, StepForward } from 'lucide-react'
 import { getAt, type GtPath, type GtStep } from '../../../../shared/gt-script/index.ts'
 import { t } from '../../../host.ts'
 import { registerCommand, type CmdCtx } from '../gt-edit/commands.ts'
-import { stepKey } from '../gt-flow/layout.ts'
+import { stepKey } from '../gt-flow/step-key.ts'
 import { breakpoints, setBreakpoints } from './breakpoints.ts'
 import { debugSession } from './session.ts'
 
