@@ -1,6 +1,8 @@
-import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir } from 'node:fs/promises'
 import path from 'node:path'
 import { SCHEMA_VERSION } from '../../../shared/gt-script/script.ts'
+import { removeDocPath } from '../../doc-files/move.ts'
+import { editingDoc, writeDocFile } from '../../doc-files/write.ts'
 import { t } from '../../util.ts'
 import { callHits, fileKey } from './call-refs.ts'
 import { exists, isDir, libPath, slash, stemOf, walkDirs, walkJson } from './files.ts'
@@ -44,11 +46,10 @@ export async function makeFolder(projectRoot: string, a: LibArgs) {
 export async function createScript(projectRoot: string, a: LibArgs) {
   const name = (a.name ?? '').trim()
   const to = await freshTarget(projectRoot, a, `${stemOf(name)}.json`)
-  await mkdir(path.dirname(to.abs), { recursive: true })
   // 带了内容（乱点「存成脚本」）就用它，名字、kind、版本以这里为准（免得和文件名对不上），排在最前面
   const { kind: _kind, schemaVersion: _ver, name: _name, ...body } = a.doc ?? {}
   const doc = { kind: 'gametest-scenario', schemaVersion: SCHEMA_VERSION, name, tags: [], steps: [], ...body }
-  await writeFile(to.abs, JSON.stringify(doc, null, '\t') + '\n', 'utf8')
+  await writeDocFile(to.abs, JSON.stringify(doc, null, '\t') + '\n')
   touchIndexed([to.abs])
   return { path: to.rel }
 }
@@ -91,11 +92,11 @@ export async function deleteEntry(projectRoot: string, a: LibArgs) {
   if (!f.rel) throw new Error(t('不能删场景根本身'))
   const dir = await isDir(f.abs)
   if (!dir && !/\.json$/i.test(f.abs)) throw new Error(t('只能删文件夹和 .json 脚本：{p}', { p: f.rel }))
-  await rm(f.abs, { recursive: dir }).catch(() => {
+  const p4 = await editingDoc(f.abs, () => removeDocPath(f.abs)).catch(() => {
     throw new Error(t('删不掉 {p}：不存在或被占用', { p: f.rel }))
   })
   // 整理过的脚本留着的原录制备份（gt-tidy.ts 的 <文件>.json.bak）跟着删，不留孤儿
-  if (!dir) await rm(`${f.abs}.bak`, { force: true })
+  if (!dir && (await exists(`${f.abs}.bak`))) await removeDocPath(`${f.abs}.bak`).catch(() => undefined)
   touchIndexed([f.abs])
-  return { path: f.rel }
+  return { path: f.rel, ...(p4 ? { p4 } : {}) }
 }

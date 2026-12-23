@@ -85,7 +85,7 @@ export function LuaErrors() {
               e={cur}
               root={root}
               onOpen={(file) => open(file, root)}
-              onChat={chat.available ? () => chat.send(chatText(cur)) : undefined}
+              onChat={() => chat.send(chatText(cur))}
               onCopy={() => void navigator.clipboard.writeText(chatText(cur)).then(() => toast.success(t('已复制')))}
             />
           )}
@@ -119,7 +119,7 @@ function ErrorDetail({
   e: LuaError
   root?: string
   onOpen: (file: string) => void
-  onChat?: () => void
+  onChat: () => void
   onCopy: () => void
 }) {
   const { project } = useUe()
@@ -153,11 +153,9 @@ function ErrorDetail({
         <ui.Button size="sm" variant="secondary" onClick={onCopy}>
           <Copy className="ue:h-3.5 ue:w-3.5" /> {t('复制')}
         </ui.Button>
-        {onChat && (
-          <ui.Button size="sm" onClick={onChat}>
-            <Bot className="ue:h-3.5 ue:w-3.5" /> {t('交给 Agent 修')}
-          </ui.Button>
-        )}
+        <ui.Button size="sm" onClick={onChat}>
+          <Bot className="ue:h-3.5 ue:w-3.5" /> {t('交给 Agent 修')}
+        </ui.Button>
       </div>
 
       {snip && at && (

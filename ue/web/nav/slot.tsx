@@ -4,7 +4,7 @@ import { h } from '../host.ts'
 
 /**
  * 二级面板里「这一页自己的导航」的插槽（设计稿 designs/UE页左侧导航重设计-设计稿.md 方案 B）：
- * 分区页面用 <SubNav> 把自己的页签 / 筛选放进左边二级面板；面板太旧没有图标轨、或二级面板收起时，
+ * 分区页面用 <SubNav> 把自己的页签 / 筛选放进左边二级面板；二级面板收起时，
  * 插槽不在，照旧画 fallback（原来页里的分段切换），页面不用管左栏是什么样
  */
 interface Slot {
@@ -89,7 +89,7 @@ export function SubRows<T extends string>({
 
 /**
  * 页面左边那一整栏（列表、树）：宽屏放进左边二级面板（用户 2026-11-18 定：列表和二级面板并到一起），
- * 面板太旧或二级面板收起时照旧画页里的那一栏（fallback 里自己带卡片和拖动条）。
+ * 二级面板收起时照旧画页里的那一栏（fallback 里自己带卡片和拖动条）。
  * body(true) 是放进二级面板时的样子：去掉卡片，占满面板
  */
 export function DockCol({ body, fallback }: { body: (docked: boolean) => ReactNode; fallback: ReactNode }) {

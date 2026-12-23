@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { McpResult, PluginServerContext } from '../../sdk/server.ts'
 
@@ -97,12 +97,37 @@ export async function readJsonLoose<T>(file: string, fallback: T): Promise<T> {
   }
 }
 
-/** 先写临时文件再改名：写到一半进程退出也不会留下半个 JSON */
-export async function writeJson(file: string, data: unknown) {
+/**
+ * 先写临时文件再改名：写到一半进程退出也不会留下半个文件。只给本机用的（插件数据目录、Saved）写；
+ * 项目文档根里团队共用的文件走 doc-files/write.ts（P4 要先签出）
+ */
+export async function writeText(file: string, text: string) {
   await mkdir(path.dirname(file), { recursive: true })
-  const tmp = `${file}.${process.pid}.tmp`
-  await writeFile(tmp, JSON.stringify(data, null, 2) + '\n')
-  await rename(tmp, file)
+  // 带随机后缀：两处同时写同一个文件时不会用上同一个临时文件
+  const tmp = `${file}.${process.pid}.${uid()}.tmp`
+  await writeFile(tmp, text)
+  await rename(tmp, file).catch(async (e) => {
+    await rm(tmp, { force: true })
+    throw e
+  })
+}
+export const writeJson = (file: string, data: unknown) => writeText(file, JSON.stringify(data, null, 2) + '\n')
+
+/**
+ * 按 key 排队：同一个 key 的一件做完再做下一件，不同 key 互不等。前一件失败不影响后一件。
+ * 给「读—改—写」用：两次几乎同时来时各读各的，后写的会把先写的盖掉
+ */
+export function keyedQueue() {
+  const last = new Map<string, Promise<unknown>>()
+  return <T>(key: string, fn: () => Promise<T>): Promise<T> => {
+    const run = (last.get(key) ?? Promise.resolve()).then(fn, fn)
+    const tail: Promise<unknown> = run
+      .catch(() => undefined)
+      // 后面没人排了就把这一格去掉，表里不攒用过的 key
+      .then(() => (last.get(key) === tail ? last.delete(key) : undefined))
+    last.set(key, tail)
+    return run
+  }
 }
 
 /** 跑一个命令拿输出：不经过 shell，超时按失败算 */

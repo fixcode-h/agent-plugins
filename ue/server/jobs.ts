@@ -27,7 +27,7 @@ const MAX_LOG = 4000
 
 /**
  * 同一条作业也登记到面板的后台作业表（面板 ADR 0075）：侧栏底部看得到「在编译 / 在安装」，能看日志、能取消。
- * UE 页自己的作业条照旧读这里的表（日志、编译进程识别都靠它）；面板那份只是镜像，加载不到（旧面板）就不登记
+ * UE 页自己的作业条照旧读这里的表（日志、编译进程识别都靠它）；面板那份只是镜像，加载不到（单测直接 node --test）就不登记
  */
 type PanelJob = import('@panel/server/jobs/registry').JobHandle
 const panelJobs = new Map<string, Promise<PanelJob | undefined>>() // 模块状态：运行时，作业结束就删

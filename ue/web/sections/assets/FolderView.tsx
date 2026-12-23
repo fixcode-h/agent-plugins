@@ -116,11 +116,9 @@ export function FolderView({
         actions={
           <>
             <ui.IconButton icon={Copy} label={t('复制路径')} size="sm" onClick={() => copyText(path)} />
-            {chat.available && (
-              <ui.Button size="sm" variant="secondary" disabled={!data} onClick={send}>
-                <MessageSquare className="ue:h-3.5 ue:w-3.5" /> {t('发给对话')}
-              </ui.Button>
-            )}
+            <ui.Button size="sm" variant="secondary" disabled={!data} onClick={send}>
+              <MessageSquare className="ue:h-3.5 ue:w-3.5" /> {t('发给对话')}
+            </ui.Button>
           </>
         }
       />

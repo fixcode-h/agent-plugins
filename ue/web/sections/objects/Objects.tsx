@@ -56,7 +56,7 @@ export function Objects() {
         <NotRunning icon={Box} what={t('对象要在运行中的编辑器或游戏里找；资源在「资源」里看。')} />
       ) : (
         <div className={SPLIT_ROW}>
-          {/* 浏览栏整栏放进左边二级面板（用户 2026-11-18 定）；面板太旧或二级面板收起时照旧是页里左边一栏 */}
+          {/* 浏览栏整栏放进左边二级面板（用户 2026-11-18 定）；二级面板收起时照旧是页里左边一栏 */}
           <SubNav
             wide
             fallback={

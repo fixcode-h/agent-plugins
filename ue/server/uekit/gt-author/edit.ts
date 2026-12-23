@@ -5,7 +5,6 @@ import { applyEditOps } from '../../../shared/gt-script/edit-ops.ts'
 import { scaffoldScript, type ScaffoldInput } from '../../../shared/gt-script/scaffold.ts'
 import { serialize, tidyScript } from '../../../shared/gt-script/script.ts'
 import type { GtScript } from '../../../shared/gt-script/types.ts'
-import { p4EditFiles } from '../../p4-checkout.ts'
 import { expandScriptText } from '../gt-expand/registry.ts'
 import { scenarioAction } from '../gt-files.ts'
 import { scenarioRoot } from '../gt-disk.ts'
@@ -16,7 +15,7 @@ import { gtValidate, type Op } from './tool-actions.ts'
 /**
  * ue_gametest action=edit（碰杯复盘 U4）：按步骤 id 改场景文件——插入、换掉、改参数、删、挪，改完先校验，有错就不写。
  * 那次 Agent 为改一个参数整份重写场景 9 次，两次写丢了别人的步骤，写完也没校验就跑，红了才发现拼错字段。
- * 写盘走 GameTest 页存盘同一条路（scenarioAction save：展开 GM、检查期间有没有人改过），P4 先签出。
+ * 写盘走 GameTest 页存盘同一条路（scenarioAction save：展开 GM、检查期间有没有人改过、P4 先签出）。
  */
 type A = Record<string, unknown>
 
@@ -24,7 +23,7 @@ type A = Record<string, unknown>
 const MAX_ISSUES = 12
 
 /**
- * 写回场景文件：走 GameTest 页存盘同一条路（展开 GM、检查期间有没有人改过），P4 先签出。
+ * 写回场景文件：走 GameTest 页存盘同一条路（展开 GM、检查期间有没有人改过、P4 先签出）。
  * edit 和 validate fix=true 共用
  */
 export async function writeScenario(
@@ -34,8 +33,6 @@ export async function writeScenario(
   before: string,
   next: GtScript,
 ) {
-  // P4 签出失败不挡写入（文件不在库里、没装 p4 都是正常的），写不进去时 save 自己会报
-  await p4EditFiles(ctx.project.root, [f.abs]).catch(() => undefined)
   await scenarioAction(
     ctx.project.root,
     { root, path: f.rel, action: 'save', text: serialize(next), expectText: before },

@@ -25,7 +25,6 @@ export function ForgeEmpty({
   onReveal,
   onAssets,
   onNew,
-  canAi,
   createError,
 }: {
   kind: ForgeEmptyKind
@@ -34,7 +33,6 @@ export function ForgeEmpty({
   onReveal: () => void
   onAssets: () => void
   onNew: (mode: ForgeNewMode) => void
-  canAi: boolean
   /** 配置根自动建失败的原因 */
   createError?: string
 }) {
@@ -81,12 +79,10 @@ export function ForgeEmpty({
                 <FilePlus2 className="ue:h-3.5 ue:w-3.5" />
                 {t('从模板新建')}
               </ui.Button>
-              {canAi && (
-                <ui.Button size="sm" variant="secondary" onClick={() => onNew('ai')}>
-                  <Sparkles className="ue:h-3.5 ue:w-3.5" />
-                  {t('让 AI 写')}
-                </ui.Button>
-              )}
+              <ui.Button size="sm" variant="secondary" onClick={() => onNew('ai')}>
+                <Sparkles className="ue:h-3.5 ue:w-3.5" />
+                {t('让 AI 写')}
+              </ui.Button>
               {!compact && (
                 <ui.Button size="sm" variant="secondary" onClick={onReveal}>
                   <FolderOpen className="ue:h-3.5 ue:w-3.5" />

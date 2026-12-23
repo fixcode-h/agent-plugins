@@ -23,6 +23,7 @@ import { luaRoute } from './lua/api.ts'
 import { precheck } from './precheck.ts'
 import { luaDebugRoute } from './lua-debug/api.ts'
 import { DEFAULT_PERMS, getProject, listProjects, patchProject, removeProject, saveProject } from './registry.ts'
+import { editingDoc } from './doc-files/write.ts'
 import { objLibFile, writeObjLib } from './obj-lib/store.ts'
 import {
   GM_EVENT,
@@ -259,7 +260,10 @@ export async function handle(req: Request): Promise<Response> {
       case 'POST gtlua':
         return json(await writeLuaFns(project, b))
       case 'POST objlib': {
-        const lib = await writeObjLib(project, gmFile(project), b as Parameters<typeof writeObjLib>[2])
+        // 和存 gm.json 排同一个队：那边也会写对象列表
+        const lib = await editingDoc(gmFile(project), () =>
+          writeObjLib(project, gmFile(project), b as Parameters<typeof writeObjLib>[2]),
+        )
         c().pages?.push(GM_EVENT, { project: project.id })
         return json(lib)
       }

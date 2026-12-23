@@ -9,7 +9,7 @@ import { indexedTree, projectFileIndex } from '../file-index.ts'
  * 增量：每个目录记下修改时间和直接子项，再扫时目录的修改时间没变就用记着的子项，只重读变了的目录
  * （增删改名都会改所在目录的修改时间；资源内容改了文件名不变，对索引没影响）。几千个目录一次 stat 很快，不用盯文件变化。
  *
- * 面板有项目文件索引（插件接口 16）时先用它（scanVia），这里的逐目录扫描只给旧面板和不在索引里的目录用
+ * 面板有项目文件索引（插件接口 16）时先用它（scanVia），这里的逐目录扫描只给关了索引的项目和不在索引里的目录用
  */
 
 /** World Partition 一个 Actor 一个文件的目录：成千上万个哈希名，搜不到有用的东西（和 UEToVS 的 AssetLister 一致） */
@@ -52,7 +52,7 @@ export class DiskScanner {
   private indexedSig = ''
 
   /**
-   * 先问面板的项目文件索引（面板插件接口 16）：索引里有的根直接取，不在索引里的（旧面板、排除目录、关了索引）照旧扫磁盘
+   * 先问面板的项目文件索引（面板插件接口 16）：索引里有的根直接取，不在索引里的（排除目录、关了索引）照旧扫磁盘
    */
   async scanVia(projectId: string, roots: string[]) {
     const idx = await projectFileIndex(projectId)

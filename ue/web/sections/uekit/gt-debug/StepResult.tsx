@@ -111,7 +111,7 @@ export function StepResult({
         <p className="ue:whitespace-pre-wrap ue:break-words ue:text-footnote ue:text-danger">{res.message}</p>
       )}
       {/* 带上失败证据和这一步，用「游戏测试」角色开对话判断是游戏问题还是脚本问题 */}
-      {!res.ok && !res.pending && ctx.path && agent.available && (
+      {!res.ok && !res.pending && ctx.path && (
         <ui.Button size="sm" variant="secondary" className="ue:w-fit" onClick={lookAgent}>
           <Sparkles className="ue:h-3.5 ue:w-3.5" /> {t('让 Agent 看')}
         </ui.Button>

@@ -93,7 +93,7 @@ function SelfTestButton({ view, live }: CardToolProps) {
           title={t('GameTest 自测')}
           footer={
             <>
-              {done && agent.available && !allPassed && (
+              {done && !allPassed && (
                 <ui.Button size="sm" variant="secondary" onClick={() => agent.start(selfTestPrompt(batch, version))}>
                   <Sparkles className="ue:h-3.5 ue:w-3.5" /> {t('让 Agent 看')}
                 </ui.Button>

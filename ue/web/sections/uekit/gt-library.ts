@@ -30,6 +30,8 @@ export interface MoveDone {
   refs: number
   files: number
   history: number
+  /** 磁盘上改好了、P4 没记上的原因 */
+  p4?: string
 }
 
 export const libOp = <T>(project: string, root: string, action: string, args: Record<string, unknown> = {}) =>

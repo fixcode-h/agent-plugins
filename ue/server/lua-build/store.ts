@@ -1,7 +1,8 @@
 import { existsSync } from 'node:fs'
 import { ueDocFile } from '../doc-root.ts'
 import type { LuaBuildConfig, UeProject } from '../types.ts'
-import { readJson, writeJson } from '../util.ts'
+import { writeDocJson } from '../doc-files/write.ts'
+import { readJson } from '../util.ts'
 
 /**
  * Lua 编译设置分两处存（用户 2026-11-21）：
@@ -79,7 +80,7 @@ export async function mergeLuaBuild(p: UeProject): Promise<{ luaBuild?: Partial<
   const strip = Object.keys(raw).some((k) => k !== 'autoReload' && k !== 'editor')
   if (strip && !existsSync(file.read)) {
     const carry = { ...legacyOf(raw), ...sharedPart(p.luaBuild) }
-    if (Object.keys(carry).length) await writeJson(file.write, carry)
+    if (Object.keys(carry).length) await writeDocJson(file.write, carry)
   }
   const raw2 = await readSharedLuaBuild(p).catch(() => undefined)
   const merged = { ...localPart(p.luaBuild), ...sharedPart(raw2) }
@@ -95,5 +96,5 @@ export async function saveSharedLuaBuild(p: P, next: SharedLuaBuild, changed: bo
   // 先读通现有的再写：坏文件（合并冲突）里可能是同事刚选好的工具，抛错让用户先修
   const old = await legacyLuaBuild(p)
   const keep = next.fullTool && next.incrementalTool ? {} : (old ?? {})
-  await writeJson(luaBuildFile(p).write, { ...keep, ...sharedPart(next) })
+  await writeDocJson(luaBuildFile(p).write, { ...keep, ...sharedPart(next) })
 }

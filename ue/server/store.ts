@@ -4,7 +4,8 @@ import { GmStore as GmSchema, isOldGm, parseGm, type GmStore } from '../shared/g
 import { docsRoot, legacyDocsRoot } from './doc-root.ts'
 import { readObjLib, writeObjLib } from './obj-lib/store.ts'
 import type { UeProject } from './types.ts'
-import { badVersion, c, readJson, readJsonLoose, shaped, writeJson } from './util.ts'
+import { editingDoc, writeDocJson } from './doc-files/write.ts'
+import { badVersion, c, keyedQueue, readJson, readJsonLoose, shaped, writeJson } from './util.ts'
 
 /**
  * GM 的东西（gm.json v2：宏、表格关联、对象列表、自定义 GM、模块、常用，契约见 shared/gm/schema.ts）：
@@ -49,7 +50,7 @@ async function adoptOldGm(p: P, file: string) {
   if (!old) return
   // 旧文件坏了要报出来：当成没有的话，下一次保存就在新位置存了一份空的，以前的宏再也搬不过来
   const next = await readGmFile(old)
-  await writeJson(file, next).then(
+  await writeDocJson(file, next).then(
     () => c().log?.info('UE：gm.json 搬到项目文档根', { project: p.id, from: old, to: file }),
     (e: Error) => c().log?.warn('UE：旧 gm.json 没搬过来', { error: e.message }),
   )
@@ -73,9 +74,9 @@ export async function readGm(p: P): Promise<GmStore> {
   const gm = gmOf(raw, file)
   // 没有版本号的旧格式一次性升级成 v2 写回（只在本机的那种没有「搬家」那一步）；空文件没东西可升，不动它
   if (isOldGm(raw) && Object.keys(raw).length) {
-    await writeJson(file, gm).then(
+    await writeDocJson(file, gm).then(
       () => c().log?.info('UE：旧格式的 gm.json 已升级', { project: p.id, file }),
-      // 文件只读（P4 没签出）：这次照样能看，下次读到再升
+      // 存不进去（只读又签出不了）：这次照样能看，下次读到再升
       (e: Error) => c().log?.warn('UE：旧格式的 gm.json 没升级成', { file, error: e.message }),
     )
   }
@@ -87,14 +88,16 @@ export async function readGm(p: P): Promise<GmStore> {
  * 写之前按契约校验（网页整份传上来的、Agent 拼的都过一遍）：对象列表写进 objects.json，其余写 gm.json；
  * 写完推 gm 事件让打开着的 GM 页、测试页刷新。
  * 先把两份现有的都读通再写任何一份：读不通（合并冲突、更新的插件存的）就拒绝，不拿页面上的旧内容盖掉团队的文件，
- * 也不留下写了一半（一份新一份旧）的状态
+ * 也不留下写了一半（一份新一份旧）的状态。两次保存挨得近时排队，先来的先写完，不会反过来把新的盖成旧的
  */
-export async function writeGm(p: P, data: unknown) {
+export const writeGm = (p: P, data: unknown) => editingDoc(gmFile(p), () => writeGmNow(p, data))
+
+async function writeGmNow(p: P, data: unknown) {
   const next = GmSchema.parse(data)
   await readGm(p)
   const { objects, objFolders, ...rest } = next
   await writeObjLib(p, gmFile(p), { objects, objFolders })
-  await writeJson(gmFile(p), rest)
+  await writeDocJson(gmFile(p), rest)
   c().pages?.push(GM_EVENT, { project: p.id })
   return next
 }
@@ -140,15 +143,7 @@ export async function readLocal(id: string): Promise<LocalState> {
  * 同一个项目的本机状态一次只改一处：两次执行几乎同时回来时（宏、右键连点），各自「读—改—写」会互相盖掉（B3）。
  * 按项目排队，前一个写完再读下一个
  */
-const queues = new Map<string, Promise<unknown>>()
-function serial<T>(id: string, fn: () => Promise<T>): Promise<T> {
-  const run = (queues.get(id) ?? Promise.resolve()).then(fn, fn)
-  queues.set(
-    id,
-    run.catch(() => undefined),
-  )
-  return run
-}
+const serial = keyedQueue()
 
 export const patchLocal = (id: string, patch: Partial<LocalState>) => serial(id, () => patchLocalNow(id, patch))
 
@@ -164,7 +159,7 @@ async function patchLocalNow(id: string, patch: Partial<LocalState>) {
   next.console = next.console.slice(-200)
   next.recent = next.recent.slice(0, 12)
   next.folders = (next.folders ?? []).slice(0, 50)
-  await writeJson(localFile(id), next)
+  await writeJson(localFile(id), next) // doc-write-ok: 本机状态在插件数据目录
   return next
 }
 export const pushConsoleHistory = (id: string, cmd: string) =>

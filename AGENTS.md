@@ -13,6 +13,7 @@
 - **插件不往各 Agent（CLI）自己的目录写东西**（面板 ADR 0104，用户 2026-12-16：面板的内容只有面板启动的 Agent 用得到，面板外直接用 Codex / Claude Code 完全不受影响）：技能放插件包的 `skills/`（面板原地读、每轮带给 Agent），MCP 服务在清单里声明（面板启动时带），要装到面板外的 CLI 只走面板的入口（共用的「安装到 Agent」弹窗、SDK 的 `installCliMcp`，都是用户点了才装、面板记账）。源码里不写死 `~/.claude`、`~/.codex`、`~/.agents/skills` 这类目录，`npm run check` 会拦（`scripts/check-outside.mjs`）。
 - **起外部进程必须接 `error` 事件**：起不来（没执行权限、要管理员权限、目录不在了、被杀毒软件拦下）时 Node 不抛异常，没人接的 `error` 会让整个面板退出、正在跑的对话全断。UE 插件里起不接输出的程序用 `ue/server/launch/start-process.ts` 的 `startProcess`（等起来了再返回，起不来抛「原因 + 怎么办」），别的 `spawn` 自己接 `child.on('error', …)`；`npm run check` 会拦（`scripts/check-spawn.mjs`）。
 - **用户的 JSON 文件读不出来要报错，不能当成空的**：放在项目里、团队共用的文件会有 git 合并冲突，当成空的读，下一次保存就把整份盖掉。UE 插件用 `ue/server/util.ts` 的 `readJson`（只有文件不存在才给默认值，坏了抛「哪个文件坏了、先修好」）；写之前先把现有的读通，读不通就不写；带版本号的，版本不认识也报错（`badVersion`）。只有本机缓存、运行状态、别的程序写的名片用 `readJsonLoose`。新加一种共用文件就在 `ue/server/json-stores.test.ts` 的 `STORES` 里加一行。
+- **UE 插件写项目文档根（GameTest 脚本、AssetForge 配置、GM、收藏……）只走 `ue/server/doc-files/`**：P4 里没签出的文件是只读的，直接 `writeFile` 会存不进去、新文件也不进变更列表。存盘用 `writeDocFile` / `writeDocJson`，读出来改了再写回的套一层 `editingDoc`，改名、删除用 `moveDocPath` / `removeDocPath`；写的确实是本机文件时行尾写 `doc-write-ok`。`npm run check` 会拦（`scripts/check-doc-write.mjs`）。
 - 网页部分的 Tailwind 类名一律带插件自己的前缀（`index.css` 里 `prefix(…)`，例如 `bl:flex`）：不带前缀时插件样式里的 `.flex-col` 会盖掉面板的 `md:flex-row`，面板整页布局乱掉。
 - 界面文案用 `t('中文原文')`，英文写进插件的 `locales/en.json`（`npm run check` 查漏翻）；发给 Agent 的提示词、注释不翻译。注释用中文，写「为什么」。
 - 上游代码的副本只改接入的地方，改动记在旁边的 `VENDORED.md`。

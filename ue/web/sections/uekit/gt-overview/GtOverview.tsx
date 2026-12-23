@@ -1,7 +1,23 @@
-import { CalendarClock, CircleCheck, CircleX, Clock, Grid3x3, Loader2, Play, RefreshCw, Shuffle, CircleAlert } from 'lucide-react'
+import {
+  CalendarClock,
+  CircleCheck,
+  CircleX,
+  Clock,
+  Grid3x3,
+  Loader2,
+  Play,
+  RefreshCw,
+  Shuffle,
+  CircleAlert,
+} from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { GtCoverage } from '../../../../shared/gt-stats/coverage.ts'
-import { MATRIX_COLS, type GtAgentError, type GtOverview as Data, type GtOverviewLine } from '../../../../shared/gt-stats/overview.ts'
+import {
+  MATRIX_COLS,
+  type GtAgentError,
+  type GtOverview as Data,
+  type GtOverviewLine,
+} from '../../../../shared/gt-stats/overview.ts'
 import { ppost } from '../../../api.ts'
 import { h, t } from '../../../host.ts'
 import { useGtAgentChat } from '../gt-author/useGtAgentChat.tsx'
@@ -65,7 +81,10 @@ export function GtOverview({
     let off = false
     setCovBusy(true)
     ppost<GtCoverage & { notes?: string[] }>(project, 'ext/gt/coverage', {})
-      .then((r) => !off && setCov(r), () => undefined)
+      .then(
+        (r) => !off && setCov(r),
+        () => undefined,
+      )
       .finally(() => !off && setCovBusy(false))
     return () => {
       off = true
@@ -135,7 +154,12 @@ export function GtOverview({
         )}
         <ui.IconButton icon={RefreshCw} size="sm" label={t('刷新')} onClick={() => setN((x) => x + 1)} />
         {onRunTag && (
-          <ui.Button size="sm" disabled={!live} onClick={() => onRunTag(tag)} title={live ? undefined : t('编辑器没连上')}>
+          <ui.Button
+            size="sm"
+            disabled={!live}
+            onClick={() => onRunTag(tag)}
+            title={live ? undefined : t('编辑器没连上')}
+          >
             <Play className="ue:h-3.5 ue:w-3.5" />
             {t('现在跑一轮')}
           </ui.Button>
@@ -210,12 +234,8 @@ export function GtOverview({
               )}
             </Card>
             <div className="ue:flex ue:min-w-0 ue:flex-col ue:gap-3">
-              <NewBroken lines={broken} onOpen={onOpen} onAsk={agent.available ? ask : undefined} />
-              <AgentErrors
-                stats={data.agent}
-                suggest={data.suggest}
-                onSuggest={agent.available ? (p) => agent.start(p) : undefined}
-              />
+              <NewBroken lines={broken} onOpen={onOpen} onAsk={ask} />
+              <AgentErrors stats={data.agent} suggest={data.suggest} onSuggest={agent.start} />
             </div>
           </div>
           <Coverage cov={cov} loading={covBusy} />

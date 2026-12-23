@@ -20,7 +20,7 @@ export interface BuildSnap {
   config: LuaBuildConfig
   /** 团队共用的那份设置写在哪（项目文档根的 AgentPanel/UE/lua-build.json） */
   sharedFile?: string
-  /** 两个按钮能选的项目工具（/createtool 做的）；error 是读不到（面板太旧之类） */
+  /** 两个按钮能选的项目工具（/createtool 做的）；error 是读不到（目录没权限之类） */
   tools?: { tools: ToolBrief[]; broken: { file: string; error: string }[]; dir?: string; error?: string }
   /** 以前配过的两条命令行：不再执行，提示做成工具时带上 */
   legacy?: LegacyLuaBuild

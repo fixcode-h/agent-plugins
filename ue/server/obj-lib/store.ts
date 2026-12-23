@@ -3,7 +3,8 @@ import path from 'node:path'
 import { emptyObjLib, OBJ_LIB_VERSION, ObjLib, parseObjLib, type ObjLib as Lib } from '../../shared/obj-lib/schema.ts'
 import { docsRoot } from '../doc-root.ts'
 import type { UeProject } from '../types.ts'
-import { badVersion, c, readJson, shaped, writeJson } from '../util.ts'
+import { writeDocJson } from '../doc-files/write.ts'
+import { badVersion, c, readJson, shaped } from '../util.ts'
 
 type P = Pick<UeProject, 'id' | 'root' | 'gmStore'>
 
@@ -30,9 +31,9 @@ export async function readObjLib(p: P, gmFile: string, gmRaw?: unknown): Promise
   const lib = shaped(gmFile, () =>
     ObjLib.parse({ version: OBJ_LIB_VERSION, objects: raw.objects ?? [], objFolders: raw.objFolders ?? [] }),
   )
-  await writeJson(file, lib)
+  await writeDocJson(file, lib)
   const { objects: _o, objFolders: _f, ...rest } = raw
-  await writeJson(gmFile, rest)
+  await writeDocJson(gmFile, rest)
   c().log?.info('UE：对象列表从 gm.json 搬到 objects.json', { project: p.id, file, objects: lib.objects.length })
   return lib
 }
@@ -45,6 +46,6 @@ export async function readObjLib(p: P, gmFile: string, gmRaw?: unknown): Promise
 export async function writeObjLib(p: P, gmFile: string, data: Pick<Lib, 'objects' | 'objFolders'>) {
   const next = ObjLib.parse({ version: OBJ_LIB_VERSION, ...data })
   const cur = await readObjLib(p, gmFile)
-  if (JSON.stringify(cur) !== JSON.stringify(next)) await writeJson(objLibFile(p), next)
+  if (JSON.stringify(cur) !== JSON.stringify(next)) await writeDocJson(objLibFile(p), next)
   return next
 }

@@ -70,7 +70,7 @@ export function RevActions({
   }
   return (
     <>
-      {chat.available && diff && (
+      {diff && (
         <ui.Button size="sm" variant="secondary" disabled={busy} onClick={explain}>
           <MessageSquareText className="ue:h-3.5 ue:w-3.5" /> {t('让 Agent 解释')}
         </ui.Button>

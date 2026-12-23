@@ -33,13 +33,14 @@ export async function readEvents(project: string): Promise<GtAgentEvent[]> {
 export async function addEvent(project: string, e: GtAgentEvent) {
   try {
     await mkdir(path.dirname(file(project)), { recursive: true })
-    await appendFile(file(project), JSON.stringify(e) + '\n')
+    await appendFile(file(project), JSON.stringify(e) + '\n') // doc-write-ok: 统计在插件数据目录
     // 追加是常态；攒够一批再读一遍裁掉过期和超量的
     const n = (added.get(project) ?? 0) + 1
     added.set(project, n)
     if (n % 200 === 0) {
       const all = (await readEvents(project)).slice(-MAX_EVENTS)
-      await writeFile(file(project), all.map((x) => JSON.stringify(x)).join('\n') + (all.length ? '\n' : ''))
+      const text = all.map((x) => JSON.stringify(x)).join('\n') + (all.length ? '\n' : '')
+      await writeFile(file(project), text) // doc-write-ok: 同上
     }
   } catch {
     // 统计写不进去不影响 Agent 调工具

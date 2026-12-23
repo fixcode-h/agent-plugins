@@ -30,7 +30,7 @@ const num = (v: unknown, def: number, lo: number, hi: number) => {
   return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : def
 }
 
-/** 读插件参数；读不到（设置里的组件示例、旧面板）用默认值 */
+/** 读插件参数；读不到（设置里的组件示例）用默认值 */
 export function shareTone(): ShareTone {
   let c: Record<string, unknown> = {}
   try {

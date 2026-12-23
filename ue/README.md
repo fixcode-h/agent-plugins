@@ -9,7 +9,7 @@
   - GM 页把项目的 C++ GM 和 Lua GM 放在一起：引擎自带的调试命令默认不显示，同名分组合并，按名字、说明、参数搜；有收藏（连参数）、最近执行、宏（可以混 C++、Lua 和控制台命令）。Lua GM 由项目里的扫描脚本列出（第一次让 AI 读 GM 文件写成脚本，存在项目文档根的 `AgentPanel/UE/lua-gm-scan.mjs`，和资源页收藏同一个位置；文档根和面板「文档」角色同一个，P4 / SVN 项目是各分支共用的那份 ProjectDoc/docs，写一次各分支直接复用），GM 文件变了自动重扫；参数能关联表格的列，装了表格插件时下拉里按 Id 或名字搜。
   - 添加项目的弹窗。
   - 对话右栏的「UE」页签。
-  - `.uasset` 的查看窗口（面板 SDK 的 `fileViewers`，`web/AssetFile.tsx`）：对话里的文件标记、文件浏览页点 `.uasset` 时弹出，DataTable 显示成表格，DataAsset 等显示属性，蓝图多一页大纲和图表伪代码，都有「摘要与引用」；只看不改，底栏可以跳到资源分区去改。旧面板没有这个扩展点，照旧交给系统打开。
+  - `.uasset` 的查看窗口（面板 SDK 的 `fileViewers`，`web/AssetFile.tsx`）：对话里的文件标记、文件浏览页点 `.uasset` 时弹出，DataTable 显示成表格，DataAsset 等显示属性，蓝图多一页大纲和图表伪代码，都有「摘要与引用」；只看不改，底栏可以跳到资源分区去改。
   - Agent 工具。
 - **UE 端插件 UELink**（`bridge/UELink/`，C++，UEKit 插件库 [fixcode-h/UEKit](https://github.com/fixcode-h/UEKit) 里 UELink 发布版的副本，见 `bridge/VENDORED.md`）。安装时和插件库里 UELink 的最新正式版取高的，复制到 `<项目>/Plugins/UELink/`，并清掉旧的 `AgentPanelBridge`、`UEToVSLink`；更新源可在插件参数「UELink 更新源」里换成内网镜像或本机目录。
   - 进程里起一个只听 127.0.0.1 的 HTTP 服务，名片写在 `Saved/AgentPanel/instances/<PID>.json`。
@@ -30,6 +30,14 @@ UnLua 由项目自己带，面板不安装。桥接编译时检测 `<项目>/Plu
 - 只有「拿到 lua_State」和 UnLua 版本有关：UELink 的 `UELinkCore.Build.cs` 扫 UnLua 头文件里有 `GetEnv(UObject*)`、`GetEnv()` 还是 `UnLua::GetState()`。改过的分支这几个都没有时，在项目模块里调 `FAgentPanelLua::SetStateProvider` 提供。
 
 设计见面板仓库的 UE 插件设计文档，面板侧的扩展点是插件接口 2（ADR 0059）。
+
+## 项目文档根里的文件怎么存
+
+收藏、对象库、GM 和 Lua 片段、GameTest 脚本、AssetForge 配置这些团队共用的文件在项目文档根里，服务端写它们只走 `server/doc-files/`（`npm run check` 会拦直接写的，`scripts/check-doc-write.mjs`）：
+
+- 存盘（`write.ts` 的 `writeDocFile` / `writeDocJson`）用面板的统一写入口：原子写；在 P4 工作区里先签出，新文件 `p4 add`，都进默认变更列表、不提交；内容没变的不写也不签出；删掉或改名走以后又有了同名文件的，记成对它的改动，提交时不会被当成删除。P4 连不上时照样存；文件是只读的又签不出来时报错写清是哪个文件、怎么办。读出来改一处再写回的套一层 `editingDoc`，同一个文件排队改，连着点两下不会丢前一次的。
+- 改名、移动、删除（`move.ts` 的 `moveDocPath` / `removeDocPath`）磁盘上照做，再在 P4 里记成 move / delete；已经打开着的留在原来的变更列表。P4 没记上时磁盘上的改动保留，页面提示原因。
+- 设置选「只在本机」时放在插件数据目录里的那几份、`Saved` 下的报告和截图不归版本管理，直接写。
 
 ## 性能和内存分析
 

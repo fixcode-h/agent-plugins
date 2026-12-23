@@ -14,7 +14,7 @@ import { upgradesOf, useExtStatus } from './ext-data.ts'
  */
 export function useOverviewData(
   ue: Pick<UeCtx, 'project' | 'state' | 'badges' | 'go' | 'reloadBadges'>,
-  toChat?: (text: string) => void,
+  toChat: (text: string) => void,
 ) {
   const { project, state, badges, go, reloadBadges } = ue
   const { toast } = h()

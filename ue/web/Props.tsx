@@ -116,8 +116,7 @@ export function Props({
   })
   // Actor：细节面板最上面是根组件的变换（UE 一样）
   const rootComp = props.find((p) => p.name === 'RootComponent' && typeof p.value === 'string' && p.value)?.value as
-    | string
-    | undefined
+    string | undefined
 
   const server = inst?.worlds.find((w) => w.netMode === 'ListenServer' || w.netMode === 'DedicatedServer')
 
@@ -185,7 +184,7 @@ export function Props({
               onClick={() => void navigator.clipboard.writeText(path).then(() => toast.success(t('已复制')))}
             />
           )}
-          {!bar && chat.available && (
+          {!bar && (
             <ui.Button
               size="sm"
               variant="secondary"

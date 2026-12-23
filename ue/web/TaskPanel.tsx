@@ -37,9 +37,9 @@ function Loaded({ taskId }: { taskId: string }) {
   const ue = useUe()
   const { project } = ue
   const { hooks } = h()
-  // 「发给对话」直接放进这个对话的输入框，不弹「发给哪个对话」；钩子有没有在面板加载后不会变，条件调用不打乱钩子顺序
-  const toChat = (hooks.useToChat ?? (() => undefined))()
-  const send = toChat ? (text: string) => toChat({ projectId: project.id, taskId, text }) : undefined
+  // 「发给对话」直接放进这个对话的输入框，不弹「发给哪个对话」
+  const toChat = hooks.useToChat!()
+  const send = (text: string) => toChat({ projectId: project.id, taskId, text })
   const data = useOverviewData(ue, send)
   const layout = useLayout().filter((p) => p.on)
   const boxRef = useRef<HTMLDivElement>(null)

@@ -128,6 +128,3 @@ export function applyJob(s: FlowRunState, j: GtJobFlowPart): FlowRunState {
     guardActive: busy ? base.guardActive : undefined,
   }
 }
-
-/** 守护栏标题上的总次数 */
-export const guardTotal = (s: FlowRunState) => Object.values(s.guards).reduce((n, v) => n + (v > 0 ? v : 0), 0)
