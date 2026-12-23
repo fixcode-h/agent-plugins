@@ -1,5 +1,7 @@
-import { copyFile, open, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { open, readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
+import { moveDocPath, removeDocPath } from '../doc-files/move.ts'
+import { editingDoc, writeDocFile } from '../doc-files/write.ts'
 import { BridgeError } from '../instances.ts'
 import { revealInFolder } from '../reveal.ts'
 import { t } from '../util.ts'
@@ -81,7 +83,7 @@ function stemOf(name: string) {
  * 只改顶层的 name，步骤原样保留
  */
 async function writeWithName(abs: string, doc: Record<string, unknown>, name: string) {
-  await writeFile(abs, JSON.stringify({ ...doc, name }, null, '\t') + '\n', 'utf8')
+  await writeDocFile(abs, JSON.stringify({ ...doc, name }, null, '\t') + '\n')
 }
 
 /**
@@ -117,20 +119,25 @@ async function replaceSteps(abs: string, rel: string, doc: Record<string, unknow
   )
     throw new BridgeError(t('场景文件在这期间被改过（{p}），刷新后再试', { p: rel }))
   steps.splice(index, expect.length, ...next)
-  await writeFile(abs, JSON.stringify({ ...out, schemaVersion: Math.max(version, 2) }, null, '\t') + '\n', 'utf8')
+  await writeDocFile(abs, JSON.stringify({ ...out, schemaVersion: Math.max(version, 2) }, null, '\t') + '\n')
   return { path: rel, steps: Array.isArray(out.steps) ? out.steps.length : 0 }
+}
+
+/** 存盘前按 GM 库、函数库重新展开（gt-expand/） */
+type ExpandText = (text: string) => Promise<{ text: string; issues: unknown[] }>
+interface ScenarioArgs {
+  root?: unknown
+  path?: unknown
+  action?: unknown
+  name?: unknown
+  [k: string]: unknown
 }
 
 /**
  * 编辑页存盘（GameTest 脚本 v3）：整份原文写回。expectText 是编辑页打开时读到的原文：文件在这期间被重新录制、
  * Agent 或别人改过就对不上，报错让用户重新打开，不覆盖别人的改动。写之前确认是合法的 JSON 对象
  */
-async function saveScript(
-  abs: string,
-  rel: string,
-  b: Record<string, unknown>,
-  expand?: (text: string) => Promise<{ text: string; issues: unknown[] }>,
-) {
+async function saveScript(abs: string, rel: string, b: Record<string, unknown>, expand?: ExpandText) {
   const given = typeof b.text === 'string' ? b.text : ''
   try {
     const v = JSON.parse(given) as unknown
@@ -146,7 +153,7 @@ async function saveScript(
   )
   if (typeof b.expectText === 'string' && now !== undefined && now !== b.expectText)
     throw new BridgeError(t('场景文件在这期间被改过（{p}），重新打开后再改', { p: rel }))
-  await writeFile(abs, text, 'utf8')
+  await writeDocFile(abs, text)
   return { path: rel, text, ...(issues.length ? { gmIssues: issues } : {}) }
 }
 
@@ -155,11 +162,7 @@ async function saveScript(
  * 步骤的「转成控件步骤」（replace）。
  * 删除前网页已经弹窗确认过；同一个目录里重名时报错，不覆盖
  */
-export async function scenarioAction(
-  projectRoot: string,
-  b: { root?: unknown; path?: unknown; action?: unknown; name?: unknown; [k: string]: unknown },
-  expand?: (text: string) => Promise<{ text: string; issues: unknown[] }>,
-) {
+export async function scenarioAction(projectRoot: string, b: ScenarioArgs, expand?: ExpandText) {
   const action = String(b.action ?? '')
   const f = scenarioFile(projectRoot, String(b.root ?? ''), String(b.path ?? ''), action === 'reveal')
   if (action === 'reveal') {
@@ -174,12 +177,22 @@ export async function scenarioAction(
     })
     return { path: f.rel, text: text.replace(/^\uFEFF/, '') }
   }
+  // 对着同一个文件的改动一件件来：都是读出来、核对、写回去，写之前要等 P4 签出，挨得近的两次会互相盖掉
+  return editingDoc(f.abs, () => changeScenario(action, f, b, expand))
+}
+
+async function changeScenario(
+  action: string,
+  f: { abs: string; rel: string; rootAbs: string },
+  b: ScenarioArgs,
+  expand?: ExpandText,
+) {
   if (action === 'save') return saveScript(f.abs, f.rel, b, expand)
   if (action === 'delete') {
-    await rm(f.abs).catch(() => {
+    const p4 = await removeDocPath(f.abs).catch(() => {
       throw new BridgeError(t('删不掉 {p}：文件不存在或被占用', { p: f.rel }))
     })
-    return { path: f.rel }
+    return { path: f.rel, ...(p4 ? { p4 } : {}) }
   }
   const doc = await readDoc(f.abs, f.rel)
   if (action === 'replace') return replaceSteps(f.abs, f.rel, doc, b)
@@ -191,9 +204,9 @@ export async function scenarioAction(
     const to = path.join(dir, `${stemOf(name)}.json`)
     if (to.toLowerCase() !== f.abs.toLowerCase() && (await exists(to)))
       throw new BridgeError(t('同一个目录里已经有 {p}，换个名字', { p: toRel(to) }))
-    await writeWithName(f.abs, doc, name)
-    if (to !== f.abs) await rename(f.abs, to)
-    return { path: toRel(to) }
+    const p4 = to !== f.abs ? await moveDocPath(f.abs, to) : undefined
+    await writeWithName(to, doc, name)
+    return { path: toRel(to), ...(p4 ? { p4 } : {}) }
   }
   if (action === 'duplicate') {
     const base = typeof doc.name === 'string' && doc.name ? doc.name : path.basename(f.abs, '.json')
@@ -205,7 +218,6 @@ export async function scenarioAction(
       name = t('{name} 副本 {n}', { name: base, n })
       to = path.join(dir, `${stemOf(name)}.json`)
     }
-    await copyFile(f.abs, to)
     await writeWithName(to, doc, name)
     return { path: toRel(to) }
   }

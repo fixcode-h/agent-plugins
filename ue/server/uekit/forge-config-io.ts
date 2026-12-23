@@ -1,5 +1,6 @@
-import { readdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { readdir, readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
+import { writeDocFile } from '../doc-files/write.ts'
 import { BridgeError } from '../instances.ts'
 import { t } from '../util.ts'
 import { insideProject } from './gt-files.ts'
@@ -49,7 +50,7 @@ export async function forgeSaveConfig(
   // 打开编辑后文件又被别人存过：不覆盖，让用户先看新内容
   if (b.mtime && st.mtime.toISOString() !== String(b.mtime))
     throw new BridgeError(t('这份配置在你编辑时被改过了（编辑器或 Agent 存过盘）：先放弃修改看新内容，再重新编辑'))
-  await writeFile(f.abs, b.text, 'utf8')
+  await writeDocFile(f.abs, b.text)
   const after = await stat(f.abs)
   return { path: f.rel, mtime: after.mtime.toISOString() }
 }

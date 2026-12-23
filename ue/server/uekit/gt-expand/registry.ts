@@ -1,8 +1,9 @@
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { hasAction } from '../../../shared/gt-script/expand/map-action.ts'
 import { serialize } from '../../../shared/gt-script/script.ts'
 import type { GtScript } from '../../../shared/gt-script/types.ts'
+import { writeDocFile } from '../../doc-files/write.ts'
 import type { UeProject } from '../../types.ts'
 import { JsonFileError } from '../../util.ts'
 import { scenarioRoot } from '../gt-disk.ts'
@@ -80,7 +81,7 @@ export async function refreshBeforeRun(p: UeProject, args: Record<string, unknow
     const text = await readFile(abs, 'utf8').catch(() => '')
     if (!wanted(text).length) continue
     const r = await expandScriptText(p, text.replace(/^﻿/, '')).catch(() => undefined)
-    if (r && r.text !== text) await writeFile(abs, r.text, 'utf8').catch(() => undefined)
+    if (r && r.text !== text) await writeDocFile(abs, r.text).catch(() => undefined)
   }
 }
 

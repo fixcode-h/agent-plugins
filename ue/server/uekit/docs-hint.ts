@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs'
-import { cp, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { copyIntoDocs } from '../doc-files/move.ts'
 import { hintFile, legacyDocsRoot } from './docs-sub.ts'
 import { forgeRootFromSetting } from './forge-disk.ts'
 import { gtRootsFromSetting } from './gt-disk.ts'
@@ -36,17 +37,17 @@ export async function syncDocsHint(root: string, docsRoot: string) {
       const key = `${path.resolve(from)} → ${path.resolve(to)}`
       if (pinned[name] || !existsSync(from) || done[key]) continue
       // 新位置已经有这个目录（别的分支先搬过）也要并进来：同名文件不覆盖，只补没有的，免得这个分支的配置、场景留在旧位置看不见
-      await cp(from, to, { recursive: true, force: false, errorOnExist: false })
+      await copyIntoDocs(from, to)
       done[key] = new Date().toISOString()
       moved.push(key)
     }
-    if (moved.length) await writeFile(markFile, JSON.stringify(done, null, 2))
+    if (moved.length) await writeFile(markFile, JSON.stringify(done, null, 2)) // doc-write-ok: 记号在 Saved
   }
   const file = hintFile(root)
   const want = `${path.resolve(docsRoot)}\n`
   if ((await readFile(file, 'utf8').catch(() => '')) !== want) {
     await mkdir(path.dirname(file), { recursive: true })
-    await writeFile(file, want)
+    await writeFile(file, want) // doc-write-ok: 提示文件在 Saved
   }
   return moved
 }

@@ -88,9 +88,9 @@ export async function baselineAction(root: string, b: Body) {
     const from = insideProject(root, fromRel)
     if (!(await stat(from).catch(() => undefined))) throw new Error(t('这次的截图已经不在了：{p}', { p: fromRel }))
     await mkdir(path.dirname(abs), { recursive: true })
-    await copyFile(from, abs)
+    await copyFile(from, abs) // doc-write-ok: 基线在 Saved
     const entry: BaselineLogEntry = { at: new Date().toISOString(), ok: true, accepted: true, current: fromRel }
-    await appendFile(logFileOf(abs), JSON.stringify(entry) + '\n')
+    await appendFile(logFileOf(abs), JSON.stringify(entry) + '\n') // doc-write-ok: 同上
     return { ok: true, baseline: path.relative(root, abs).replace(/\\/g, '/') }
   }
   throw new Error(t('不认识的基线操作：{a}', { a: action }))

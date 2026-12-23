@@ -2,7 +2,8 @@ import { existsSync } from 'node:fs'
 import { ueDocFile } from './doc-root.ts'
 import { patchLocal, readLocal } from './store.ts'
 import type { UeProject } from './types.ts'
-import { readJson, t, writeJson } from './util.ts'
+import { editingDoc, writeDocJson } from './doc-files/write.ts'
+import { readJson, t } from './util.ts'
 
 /**
  * 资源页收藏的文件夹：存在项目文档根里，可以提交、团队共用；以前存在插件数据目录（store.ts 的 local.folders），第一次读时搬过来。
@@ -37,7 +38,7 @@ export async function readFavs(p: UeProject): Promise<{ folders: string[]; file:
   // 一次性搬家：以前存在插件数据目录里的收藏写进项目，旧的清掉
   const old = (await readLocal(p.id)).folders ?? []
   if (old.length) {
-    await writeJson(file, { folders: clean(old) } satisfies FavFile)
+    await writeDocJson(file, { folders: clean(old) } satisfies FavFile)
     await patchLocal(p.id, { folders: [] })
   }
   return { folders: clean(old), file }
@@ -47,7 +48,10 @@ export async function readFavs(p: UeProject): Promise<{ folders: string[]; file:
  * 改收藏：按动作改而不是整份覆盖，文件是团队共用的，别人刚加的不被网页上的旧列表盖掉。
  * add 加到末尾；remove 删掉；move 把 path 挪到 to 的位置（拖动排序 / 上移下移）
  */
-export async function editFavs(p: UeProject, b: { action?: unknown; path?: unknown; to?: unknown }) {
+export const editFavs = (p: UeProject, b: { action?: unknown; path?: unknown; to?: unknown }) =>
+  editingDoc(favFile(p), () => editFavsNow(p, b))
+
+async function editFavsNow(p: UeProject, b: { action?: unknown; path?: unknown; to?: unknown }) {
   const { folders, file } = await readFavs(p)
   const at = String(b.path ?? '')
   let next = folders.filter((x) => x !== at)
@@ -57,6 +61,6 @@ export async function editFavs(p: UeProject, b: { action?: unknown; path?: unkno
     next = [...next.slice(0, to), at, ...next.slice(to)]
   } else if (b.action !== 'remove') throw new Error(t('不认识的操作：{a}', { a: String(b.action) }))
   const out = clean(next)
-  await writeJson(file, { folders: out } satisfies FavFile)
+  await writeDocJson(file, { folders: out } satisfies FavFile)
   return { folders: out, file }
 }

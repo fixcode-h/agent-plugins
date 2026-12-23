@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import {
   findSections,
@@ -10,6 +10,7 @@ import {
   resolveInclude,
   sectionText,
 } from '../../shared/forge-doc/index.ts'
+import { writeDocFile } from '../doc-files/write.ts'
 import { forgeConfigRoot } from './forge-disk.ts'
 
 /**
@@ -82,7 +83,7 @@ export async function forgeSection(projectRoot: string, a: Record<string, unknow
     }
     // 主文件写回时按段排好（设计稿 4.3.1）；片段文件只有 fragment 和这一段，不用排
     if (file === config) next = orderSections(next, ids)
-    if (next !== text) await writeFile(abs, next, 'utf8')
+    if (next !== text) await writeDocFile(abs, next)
     const after = findSections(next, file === config ? ids : [want]).find((s) => s.id === want)
     return {
       config,

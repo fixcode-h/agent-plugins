@@ -5962,5 +5962,7 @@
   "复制文件清单": "Copy file list",
   "收起其他分组": "Collapse other groups",
   "资源 · 版本管理": "Assets · Source control",
-  "关卡只能比文件里的版本：「编辑器里的」那份读不了，先保存关卡再比「磁盘上的」": "Levels can only be compared from files: the in-editor copy can't be read. Save the level, then compare \"On disk\""
+  "关卡只能比文件里的版本：「编辑器里的」那份读不了，先保存关卡再比「磁盘上的」": "Levels can only be compared from files: the in-editor copy can't be read. Save the level, then compare \"On disk\"",
+  "存不了 {file}：文件是只读的，或者正被别的程序占用。用 Perforce 的先在 P4V 里签出它再存（{why}）": "Can't save {file}: it's read-only or in use by another program. If you use Perforce, check it out in P4V first, then save again ({why})",
+  "磁盘上已经改好，但 P4 里没记上，要自己在 P4V 里处理：{why}": "Changed on disk, but Perforce didn't record it. Fix it up in P4V: {why}"
 }

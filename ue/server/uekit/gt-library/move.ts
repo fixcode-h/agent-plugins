@@ -1,6 +1,7 @@
-import { mkdir, rename } from 'node:fs/promises'
+import { mkdir } from 'node:fs/promises'
 import path from 'node:path'
-import { t } from '../../util.ts'
+import { moveDocPath } from '../../doc-files/move.ts'
+import { t, writeText } from '../../util.ts'
 import { within } from '../gt-paths.ts'
 import { outputRoot } from '../gt-disk.ts'
 import { remapCall, remapPath, rewriteCalls, type PathMove } from './call-refs.ts'
@@ -99,7 +100,7 @@ async function moveHistory(projectRoot: string, moves: PathMove[]) {
   }
   if (!n) return 0
   ;(f.doc as { scenarios: unknown }).scenarios = next
-  await writeJsonFile(file, f)
+  await writeJsonFile(file, f, writeText) // doc-write-ok: 历史在 Saved
   return n
 }
 
@@ -107,14 +108,15 @@ async function moveHistory(projectRoot: string, moves: PathMove[]) {
 export async function moveEntry(projectRoot: string, a: LibArgs) {
   const r = await resolveMove(projectRoot, a)
   if (same(r)) return { path: r.to.rel, refs: 0, files: 0, history: 0 }
+  let p4: string | undefined
   if (r.from.abs !== r.to.abs) {
     await mkdir(path.dirname(r.to.abs), { recursive: true })
-    await rename(r.from.abs, r.to.abs).catch((e: Error) => {
+    p4 = await moveDocPath(r.from.abs, r.to.abs).catch((e: Error) => {
       throw new Error(t('移动失败：{p}（{e}）', { p: r.from.rel, e: e.message }))
     })
     // 「AI 整理」留的原录制备份（<文件>.json.bak）跟着脚本走；文件夹里的本来就一起挪了
     if (!r.dir && (await exists(`${r.from.abs}.bak`)) && !(await exists(`${r.to.abs}.bak`)))
-      await rename(`${r.from.abs}.bak`, `${r.to.abs}.bak`).catch(() => undefined)
+      await moveDocPath(`${r.from.abs}.bak`, `${r.to.abs}.bak`).catch(() => undefined)
     touchIndexed([r.from.abs, r.to.abs])
   }
   if (r.name !== undefined) {
@@ -136,5 +138,5 @@ export async function moveEntry(projectRoot: string, a: LibArgs) {
     files++
   }
   const history = await moveHistory(projectRoot, r.moves).catch(() => 0)
-  return { path: r.to.rel, refs, files, history }
+  return { path: r.to.rel, refs, files, history, ...(p4 ? { p4 } : {}) }
 }

@@ -1,7 +1,8 @@
 import { existsSync } from 'node:fs'
-import { copyFile, mkdir } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { UeProject } from './types.ts'
+import { writeDocFile } from './doc-files/write.ts'
 import { syncDocsHint } from './uekit/docs-hint.ts'
 import { legacyDocsRoot } from './uekit/docs-sub.ts'
 import { c } from './util.ts'
@@ -108,7 +109,6 @@ export async function adoptProjectStore(p: P) {
   if (path.resolve(from) === path.resolve(to)) return
   for (const name of PROJECT_STORE_FILES) {
     if (!existsSync(path.join(from, name))) continue
-    await mkdir(to, { recursive: true })
-    await copyFile(path.join(from, name), path.join(to, name))
+    await writeDocFile(path.join(to, name), await readFile(path.join(from, name), 'utf8'))
   }
 }

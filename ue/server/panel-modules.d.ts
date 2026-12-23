@@ -239,6 +239,8 @@ declare module '@panel/server/vcs/p4-plan' {
     stale: P4Stale[]
     error?: string
   }
+  /** 说明文件不归这个 client 管的报错（不在视图里、不在工作区根下）：跳过，不算出错 */
+  export const P4_NOT_OURS: RegExp
   export function p4WritePlan(run: P4Run, files: string[], exists?: (f: string) => boolean): Promise<P4WritePlan>
   export function p4Open(run: P4Run, verb: 'edit' | 'add', files: string[]): Promise<string | undefined>
 }
@@ -246,6 +248,8 @@ declare module '@panel/server/vcs/p4-plan' {
 /** 在目录里跑 p4（走版本管理服务的统一入口） */
 declare module '@panel/server/p4-split' {
   export function p4Runner(cwd: string): import('@panel/server/vcs/p4-plan').P4Run
+  /** p4 -ztag 的输出拆成一条条记录 */
+  export function parseZtag(out: string): Record<string, string>[]
 }
 
 /** 文件监听：盯几个文件的内容改动（共用目录监听、停手 300 毫秒、比修改时间，面板 ADR 0074） */

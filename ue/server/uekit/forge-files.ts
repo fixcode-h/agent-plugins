@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
-import { mkdir, stat, writeFile } from 'node:fs/promises'
+import { mkdir, stat } from 'node:fs/promises'
 import path from 'node:path'
+import { writeDocFile } from '../doc-files/write.ts'
 import { BridgeError } from '../instances.ts'
 import { revealInFolder } from '../reveal.ts'
 import { t } from '../util.ts'
@@ -64,15 +65,11 @@ export async function forgeCreateConfig(projectRoot: string, b: { root?: unknown
   await mkdir(path.dirname(abs), { recursive: true })
   const text = typeof b.text === 'string' ? b.text : ''
   const out: { path: string; exists?: boolean } = { path: rel.replace(/\\/g, '/') }
-  if (!text) return { ...out, exists: !!(await stat(abs).catch(() => undefined)) }
-  try {
-    // wx：已经有这个文件就失败，不悄悄覆盖别人的配置
-    await writeFile(abs, text, { encoding: 'utf8', flag: 'wx' })
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'EEXIST')
-      throw new BridgeError(t('已经有这份配置了：{p}，换个资产路径或名字', { p: out.path }))
-    throw e
-  }
+  const has = !!(await stat(abs).catch(() => undefined))
+  if (!text) return { ...out, exists: has }
+  // 已经有这个文件就不写，不悄悄覆盖别人的配置
+  if (has) throw new BridgeError(t('已经有这份配置了：{p}，换个资产路径或名字', { p: out.path }))
+  await writeDocFile(abs, text)
   return out
 }
 

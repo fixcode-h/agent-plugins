@@ -10,7 +10,8 @@ import { luaFnIssues } from '../../../shared/gt-script/luafn/check.ts'
 import { docsRoot } from '../../doc-root.ts'
 import { GM_EVENT } from '../../store.ts'
 import type { UeProject } from '../../types.ts'
-import { badVersion, c, JsonFileError, readJson, t, writeJson } from '../../util.ts'
+import { writeDocJson } from '../../doc-files/write.ts'
+import { badVersion, c, JsonFileError, readJson, t } from '../../util.ts'
 
 /**
  * GameTest 的 Lua 函数库（shared/gt-script/luafn/schema.ts）：和 gm.json、objects.json 放在一起（用户 2026-11-28：
@@ -65,7 +66,7 @@ export async function writeLuaFns(p: P, data: unknown) {
   }
   if (bad.length) throw new Error(`函数库没存：${bad.join('；')}`)
   next.fns.sort((a, b) => a.name.localeCompare(b.name))
-  await writeJson(luaFnFile(p), next)
+  await writeDocJson(luaFnFile(p), next)
   c().pages?.push(GM_EVENT, { project: p.id })
   return next
 }

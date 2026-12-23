@@ -1,7 +1,8 @@
 import { ueDocFile } from '../doc-root.ts'
 import type { UeProject } from '../types.ts'
 import { readSharedLuaBuild } from '../lua-build/store.ts'
-import { c, readJson, writeJson } from '../util.ts'
+import { writeDocJson } from '../doc-files/write.ts'
+import { c, readJson } from '../util.ts'
 
 /**
  * Lua 设置（「权限与设置 → Lua」，用户 2026-11-21：Lua 相关的都放 UE 插件设置里，扩展到整个 UE 插件）。
@@ -63,7 +64,7 @@ export async function saveLuaSettings(p: P, raw: unknown): Promise<LuaSettings> 
   const next = normalizeLuaSettings(raw)
   // 现有的读不通（合并冲突）就抛错不写：整份覆盖会丢掉同事填的
   await readLuaSettings(p)
-  await writeJson(luaSettingsFile(p).write, next)
+  await writeDocJson(luaSettingsFile(p).write, next)
   // 已经连着的进程下次调 Lua / GameTest 操作时重新下发
   pushed.clear()
   return next

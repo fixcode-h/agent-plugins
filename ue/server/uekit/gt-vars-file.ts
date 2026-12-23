@@ -1,5 +1,6 @@
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import path from 'node:path'
+import { editingDoc, writeDocFile } from '../doc-files/write.ts'
 import { t } from '../util.ts'
 import { insideProject } from './gt-paths.ts'
 
@@ -12,6 +13,11 @@ const FILE = '_vars.json'
 export async function readAliases(projectRoot: string, scenarioRoot: string, b: Record<string, unknown>) {
   if (!scenarioRoot) throw new Error(t('不知道场景根在哪：先刷新 GameTest 页'))
   const file = path.join(insideProject(projectRoot, scenarioRoot), FILE)
+  const vars = await editingDoc(file, () => aliasesOn(file, b))
+  return { path: path.join(scenarioRoot, FILE).replace(/\\/g, '/'), vars }
+}
+
+async function aliasesOn(file: string, b: Record<string, unknown>) {
   const text = await readFile(file, 'utf8').catch(() => '')
   let vars: Record<string, unknown> = {}
   if (text.trim())
@@ -28,7 +34,7 @@ export async function readAliases(projectRoot: string, scenarioRoot: string, b: 
       if (!b.check || typeof b.check !== 'object') throw new Error(t('缺少要存的条件'))
       vars = { ...vars, [name]: b.check }
     } else delete vars[name]
-    await writeFile(file, JSON.stringify(vars, null, '\t') + '\n', 'utf8')
+    await writeDocFile(file, JSON.stringify(vars, null, '\t') + '\n')
   }
-  return { path: path.join(scenarioRoot, FILE).replace(/\\/g, '/'), vars }
+  return vars
 }

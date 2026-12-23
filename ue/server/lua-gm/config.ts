@@ -1,9 +1,10 @@
 import { existsSync } from 'node:fs'
-import { copyFile, mkdir, readdir } from 'node:fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { docsRoot, legacyDocsRoot } from '../doc-root.ts'
 import type { UeProject } from '../types.ts'
-import { readJson, writeJson } from '../util.ts'
+import { editingDoc, writeDocFile, writeDocJson } from '../doc-files/write.ts'
+import { readJson } from '../util.ts'
 import { indexedTree } from '../file-index.ts'
 import type { LuaGmBinding, LuaGmConfig } from './types.ts'
 
@@ -51,8 +52,7 @@ export async function adoptOld(p: P) {
       const from = path.join(old, name)
       const to = path.join(dir, name)
       if (existsSync(to) || !existsSync(from)) continue
-      await mkdir(dir, { recursive: true })
-      await copyFile(from, to)
+      await writeDocFile(to, await readFile(from, 'utf8'))
     }
   }
 }
@@ -71,10 +71,12 @@ export async function readConfig(p: P): Promise<LuaGmConfig> {
 }
 
 /** 改设置：files 整份换；bindings 按键合并（团队共用的文件，别人刚改的其它关联不被盖掉），值 undefined 表示删掉这条改动 */
-export async function patchConfig(
-  p: P,
-  b: { files?: unknown; binding?: { key?: unknown; value?: LuaGmBinding | null } },
-): Promise<LuaGmConfig> {
+type ConfigPatch = { files?: unknown; binding?: { key?: unknown; value?: LuaGmBinding | null } }
+
+export const patchConfig = (p: P, b: ConfigPatch) =>
+  editingDoc(path.join(storeDir(p), CONFIG_NAME), () => patchConfigNow(p, b))
+
+async function patchConfigNow(p: P, b: ConfigPatch): Promise<LuaGmConfig> {
   const cur = { ...EMPTY, ...(await readConfig(p)) }
   if (Array.isArray(b.files))
     cur.files = [
@@ -96,7 +98,7 @@ export async function patchConfig(
     else bindings[b.binding.key] = cleanBinding(b.binding.value)
     cur.bindings = bindings
   }
-  await writeJson(path.join(storeDir(p), CONFIG_NAME), cur)
+  await writeDocJson(path.join(storeDir(p), CONFIG_NAME), cur)
   return cur
 }
 

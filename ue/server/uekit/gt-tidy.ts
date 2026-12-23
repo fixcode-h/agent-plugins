@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto'
-import { copyFile, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { copyFile, readFile, stat } from 'node:fs/promises'
+import { removeDocPath } from '../doc-files/move.ts'
+import { editingDoc, writeDocFile } from '../doc-files/write.ts'
 import { t } from '../util.ts'
 import { applyTidyDoc, parseTidyPlan } from './gt-tidy-plan.ts'
 import { flowifyHints } from './gt-flowify/index.ts'
@@ -61,6 +63,17 @@ export function mergeScenario(orig: Record<string, unknown>, draft: Record<strin
 export async function tidyAction(projectRoot: string, b: Record<string, unknown>) {
   const action = String(b.action ?? '')
   const f = scenarioFile(projectRoot, String(b.root ?? ''), String(b.path ?? ''))
+  const run = () => tidyOn(projectRoot, action, f, b)
+  // 会改场景文件的和页面存盘（gt-files.ts）排同一个队
+  return action === 'apply' || action === 'restore' ? editingDoc(f.abs, run) : run()
+}
+
+async function tidyOn(
+  projectRoot: string,
+  action: string,
+  f: ReturnType<typeof scenarioFile>,
+  b: Record<string, unknown>,
+) {
   const backup = `${f.abs}.bak`
   const backupRel = `${f.rel}.bak`
   const readOrig = () =>
@@ -113,9 +126,10 @@ export async function tidyAction(projectRoot: string, b: Record<string, unknown>
         ? await prepareGlobalGuards(f.rootAbs, out.globalGuards)
         : undefined
       const keptOld = await exists(backup)
-      if (!keptOld) await copyFile(f.abs, backup)
+      // 备份只是留在本机的后悔药，不进变更列表
+      if (!keptOld) await copyFile(f.abs, backup) // doc-write-ok: 本机备份
       // UE 写场景用 tab 缩进，照它写
-      await writeFile(f.abs, JSON.stringify(merged, null, '\t') + '\n', 'utf8')
+      await writeDocFile(f.abs, JSON.stringify(merged, null, '\t') + '\n')
       const settings = commitSettings ? await commitSettings() : ''
       return {
         ...(settings ? { settings } : {}),
@@ -128,8 +142,8 @@ export async function tidyAction(projectRoot: string, b: Record<string, unknown>
     }
     case 'restore': {
       if (!(await exists(backup))) throw new Error(t('没有原录制的备份：{p}', { p: backupRel }))
-      await copyFile(backup, f.abs)
-      await rm(backup, { force: true })
+      await writeDocFile(f.abs, await readFile(backup, 'utf8'))
+      await removeDocPath(backup)
       return { path: f.rel }
     }
     default:
