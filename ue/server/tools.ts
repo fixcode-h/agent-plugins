@@ -1,4 +1,4 @@
-import type { McpCallContext, McpTool } from '../../sdk/server.ts'
+import type { McpCallContext, McpResult, McpTool } from '../../sdk/server.ts'
 import { clearLogs, logTail, projectState, runMacro, undo } from './actions.ts'
 import { ensureBackground, launchEditor, stopBackground } from './editor.ts'
 import { waitEditorReady } from './launch/wait-ready.ts'
@@ -38,6 +38,7 @@ import { liveCards } from './instances.ts'
 import { DEBUG_ACTIONS, DEBUG_PROPS, debugAction } from './lua-debug/tool-actions.ts'
 import { VS_TOOLS } from './vs-debug/tools.ts'
 import { PARENT_DENY_TEXT, parentDenied } from './uekit/gt-parent.ts'
+import { withUntracked } from './doc-files/untracked.ts'
 
 /**
  * 给 Agent 的工具（设计文档 5；ue_lua 是 UnLua 项目用的；ue_blueprint、ue_python 和资源通用动作在 tools-asset.ts，ue_perf、ue_capture 在 tools-perf.ts），MCP 服务名 ue。工具只在接入了 UE 的项目的对话里挂，
@@ -670,36 +671,43 @@ DEFS.push(...VS_TOOLS)
 
 export const TOOL_NAMES = DEFS.map((d) => d.name)
 
+/** 这次调用改好了文件、只是没记进 P4 变更列表的：跟在结果后面，Agent 收尾时好告诉用户 */
+async function noteP4(run: () => Promise<McpResult>): Promise<McpResult> {
+  const { result, untracked } = await withUntracked(run)
+  return untracked ? { ...result, content: [...result.content, { type: 'text', text: untracked }] } : result
+}
+
 /** 这一轮对话的工具：项目按对话所在的项目找（每次调用时重新读，登记改了不用重启对话） */
 export function ueTools(projectId: string, root: string, agent: string, opts: { parent?: boolean } = {}): McpTool[] {
   return ueToolDefs().map(({ fn, targets, ...def }) => ({
     ...def,
     ...(targets && { targets: (args: Record<string, unknown>) => targets(args, root, projectId) }),
-    call: async (args: Record<string, unknown>, mctx: McpCallContext) => {
-      const project = await getProject(projectId)
-      if (!project) return mcpText('这个项目已经从 UE 页移除了', true)
-      const target = args.target as Target | undefined
-      const ctx: OpCtx = {
-        project,
-        actor: { kind: 'agent', taskId: mctx.taskId, agent },
-        confirm: mctx.confirm,
-        progress: mctx.progress,
-        target: target && (target.instance !== undefined || target.world) ? target : undefined,
-      }
-      try {
-        // 父对话不跑 GameTest，交给子对话跑（uekit/gt-parent.ts）：先于授权卡，免得弹了卡再拒
-        if (opts.parent && parentDenied(def.name, args)) return mcpText(PARENT_DENY_TEXT, true)
-        // Agent 自己在游戏里测试前先过授权卡（self-test-gate.ts）：拒绝时把说明当工具结果交回
-        const denied = await selfTestGate(def.name, args, ctx)
-        if (denied) return mcpText(denied, true)
-        // 对多个资源逐个调同一件事时提醒改用批量（batch/nudge.ts）
-        const r = batchNudge(mctx.taskId, def.name, args, await fn(args, ctx))
-        // 改到 AssetForge 纳管的资产时提醒先改配置（uekit/forge-guard.ts）
-        return FORGE_GUARDED.has(def.name) ? await forgeNotice(def.name, args, ctx, r) : r
-      } catch (e) {
-        return mcpText((e as Error).message, true)
-      }
-    },
+    call: (args: Record<string, unknown>, mctx: McpCallContext) =>
+      noteP4(async () => {
+        const project = await getProject(projectId)
+        if (!project) return mcpText('这个项目已经从 UE 页移除了', true)
+        const target = args.target as Target | undefined
+        const ctx: OpCtx = {
+          project,
+          actor: { kind: 'agent', taskId: mctx.taskId, agent },
+          confirm: mctx.confirm,
+          progress: mctx.progress,
+          target: target && (target.instance !== undefined || target.world) ? target : undefined,
+        }
+        try {
+          // 父对话不跑 GameTest，交给子对话跑（uekit/gt-parent.ts）：先于授权卡，免得弹了卡再拒
+          if (opts.parent && parentDenied(def.name, args)) return mcpText(PARENT_DENY_TEXT, true)
+          // Agent 自己在游戏里测试前先过授权卡（self-test-gate.ts）：拒绝时把说明当工具结果交回
+          const denied = await selfTestGate(def.name, args, ctx)
+          if (denied) return mcpText(denied, true)
+          // 对多个资源逐个调同一件事时提醒改用批量（batch/nudge.ts）
+          const r = batchNudge(mctx.taskId, def.name, args, await fn(args, ctx))
+          // 改到 AssetForge 纳管的资产时提醒先改配置（uekit/forge-guard.ts）
+          return FORGE_GUARDED.has(def.name) ? await forgeNotice(def.name, args, ctx, r) : r
+        } catch (e) {
+          return mcpText((e as Error).message, true)
+        }
+      }),
   }))
 }
 

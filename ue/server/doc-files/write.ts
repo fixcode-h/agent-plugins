@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { c, keyedQueue, t, writeText } from '../util.ts'
 import { maybeDropped, reviveDocPath } from './move.ts'
+import { noteUntracked } from './untracked.ts'
 
 /**
  * 写项目文档根（AgentPanel/UE、GameTest、AssetForge）里团队共用的文件，只走这里：原子写，在 P4 工作区里先签出、
@@ -39,7 +40,9 @@ export function writeDocFile(file: string, text: string): Promise<void> {
     // 内容没变就不写：写就要签出，变更列表里会多出没改动的文件（只改了对象列表时，gm.json 是原样再存一遍）
     if (!check && (await readFile(abs, 'utf8').catch(() => undefined)) === text) return
     try {
-      await (write ?? writeText)(abs, text)
+      // 写进去了、只是没记进 P4 的：原因交给办这件事的那次请求、工具调用（日志由面板写）
+      const why = await (write ?? writeText)(abs, text)
+      if (why) noteUntracked(abs, why)
       // 刚删掉（还没提交）又建同名的：统一写入口看它已经打开着就不动了，不改过来提交时会把新内容当成删除交上去
       if (check) await reviveDocPath(abs)
     } catch (e) {

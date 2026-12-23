@@ -92,11 +92,11 @@ export async function deleteEntry(projectRoot: string, a: LibArgs) {
   if (!f.rel) throw new Error(t('不能删场景根本身'))
   const dir = await isDir(f.abs)
   if (!dir && !/\.json$/i.test(f.abs)) throw new Error(t('只能删文件夹和 .json 脚本：{p}', { p: f.rel }))
-  const p4 = await editingDoc(f.abs, () => removeDocPath(f.abs)).catch(() => {
+  await editingDoc(f.abs, () => removeDocPath(f.abs)).catch(() => {
     throw new Error(t('删不掉 {p}：不存在或被占用', { p: f.rel }))
   })
   // 整理过的脚本留着的原录制备份（gt-tidy.ts 的 <文件>.json.bak）跟着删，不留孤儿
   if (!dir && (await exists(`${f.abs}.bak`))) await removeDocPath(`${f.abs}.bak`).catch(() => undefined)
   touchIndexed([f.abs])
-  return { path: f.rel, ...(p4 ? { p4 } : {}) }
+  return { path: f.rel }
 }
