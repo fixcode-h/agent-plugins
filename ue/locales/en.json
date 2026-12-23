@@ -1462,6 +1462,7 @@
   "编译成功 · {s} 秒": "Build succeeded · {s} s",
   "已停止 · {s} 秒": "Stopped · {s} s",
   "编译失败 · 退出码 {code} · {s} 秒": "Build failed · exit code {code} · {s} s",
+  "完整输出写不进文件：{msg}": "Could not write the full output to its file: {msg}",
   "没有正在跑的 Lua 编译": "No Lua build is running",
   "改过的文件": "Changed files",
   "上次编译成功后 · 按文件时间": "Since the last successful build · by file time",
