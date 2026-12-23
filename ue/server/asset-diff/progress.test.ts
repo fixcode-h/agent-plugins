@@ -1,10 +1,14 @@
 // 版本差异的进度：算到一半页面断线重连（换了连接 id），进度接到新连接上
 import assert from 'node:assert/strict'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { test } from 'node:test'
 import type { PluginServerContext } from '../../../sdk/server.ts'
 import type { DiffProgress } from '../../shared/asset-diff/progress.ts'
+import type { UeProject } from '../types.ts'
 import { setCtx } from '../util.ts'
 import { attachDiff, cancelDiff, DiffTracker } from './progress.ts'
+import { assetDiffFor } from './snapshot.ts'
 
 const pushed: { to: string; state: string }[] = []
 setCtx({
@@ -33,4 +37,14 @@ test('取消照旧：正在等的那一步马上结束', async () => {
   await assert.rejects(work, /已取消/)
   run.end()
   assert.deepEqual(cancelDiff('r2'), { cancelled: false })
+})
+
+test('刚发起、还在看由谁读的时候换连接也认得出：之后的进度推给新连接', async () => {
+  const project = { id: 'p', name: 'P', root: path.join(tmpdir(), 'ue-asset-diff-none') } as UeProject
+  const work = assetDiffFor(project, '/Game/A', null, null, { req: 'r3', conn: 'old' })
+  assert.deepEqual(attachDiff('r3', 'new'), { running: true })
+  await assert.rejects(work, /两边都没有这个资源文件/)
+  assert.equal(pushed.at(-1)?.to, 'new')
+  // 出错也要登记完，不留着
+  assert.deepEqual(attachDiff('r3', 'new'), { running: false })
 })
