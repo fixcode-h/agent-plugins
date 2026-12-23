@@ -95,6 +95,7 @@ test('选工具存进文档根；两个都选好才去掉旧命令行，只改�
     incremental: 'old-inc.bat',
     fullTool: 'lua-full',
     incrementalTool: '',
+    reloadTool: '',
     scriptDir: 'Content/Script',
   })
   p = await getProject('c')
@@ -103,6 +104,7 @@ test('选工具存进文档根；两个都选好才去掉旧命令行，只改�
   assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), {
     fullTool: 'lua-full',
     incrementalTool: 'lua-inc',
+    reloadTool: '',
     scriptDir: 'Content/Script',
   })
   assert.equal(await legacyLuaBuild((await getProject('c'))!), undefined)
