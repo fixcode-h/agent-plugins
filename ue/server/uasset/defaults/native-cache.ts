@@ -1,7 +1,7 @@
 import path from 'node:path'
 import type { LayerProp } from '../../../shared/uasset/inherit.ts'
 import type { TableColumn } from '../../../shared/uasset/table-defaults.ts'
-import { c, readJson, writeJson } from '../../util.ts'
+import { c, readJsonLoose, writeJson } from '../../util.ts'
 
 /**
  * C++ 类的默认值（文件里根本不存，ue/docs/uasset-offline-reader.md 第 6 节）：编辑器开着的时候按 UELink 的 props
@@ -37,7 +37,7 @@ async function load(projectId: string): Promise<CacheFile> {
   if (hit) return hit
   let p = loading.get(projectId)
   if (!p) {
-    p = readJson<Partial<CacheFile>>(fileOf(projectId), {}).then((raw) => {
+    p = readJsonLoose<Partial<CacheFile>>(fileOf(projectId), {}).then((raw) => {
       const f: CacheFile = {
         v: 1,
         entries: raw.v === 1 && raw.entries ? raw.entries : {},

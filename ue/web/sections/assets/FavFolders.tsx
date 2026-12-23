@@ -2,6 +2,7 @@ import { ArrowDown, ArrowUp, Copy, Crosshair, Star, StarOff } from 'lucide-react
 import { useState, type MouseEvent } from 'react'
 import { Caret } from '@panel/web/src/components/ui/tree/caret'
 import { h, t } from '../../host.ts'
+import { ErrorText } from '../../ui.tsx'
 import { copyText, openMenu } from '@panel/web/src/components/ui/item-menu'
 
 /** 收藏区最多露几行，再多在区里滚：别把下面的文件夹树挤没了 */
@@ -22,6 +23,7 @@ export function FavFolders({
   onRemove,
   onMove,
   where,
+  error,
 }: {
   folders: string[]
   /** 树里当前高亮的文件夹 */
@@ -35,6 +37,8 @@ export function FavFolders({
   onMove: (path: string, to: number) => void
   /** 收藏存在哪（标题的悬停提示） */
   where?: string
+  /** 收藏文件读不出来的原因（合并冲突）：标题下面显示，不能说成还没有收藏 */
+  error?: string
 }) {
   const { cn } = h()
   const [drag, setDrag] = useState<{ from: string; over?: number }>()
@@ -66,7 +70,12 @@ export function FavFolders({
         <span className="ue:font-medium">{t('收藏')}</span>
         <span className="ue:ml-auto ue:pr-1 ue:text-caption ue:text-subtle">{folders.length || ''}</span>
       </button>
-      {open && !folders.length && (
+      {open && error && (
+        <div className="ue:px-3 ue:py-1">
+          <ErrorText>{error}</ErrorText>
+        </div>
+      )}
+      {open && !folders.length && !error && (
         <p className="ue:py-1 ue:pr-3 ue:pl-[30px] ue:text-caption ue:text-subtle">
           {t('悬停文件夹点行尾的星标，或右键「收藏」')}
         </p>

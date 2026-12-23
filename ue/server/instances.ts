@@ -5,7 +5,7 @@ import { markBusy, markDown, markOnline } from './busy/state.ts'
 import { checkReused, knownReused } from './editor-close/proc-start.ts'
 import type { Instance, Target, World } from './types.ts'
 import { bundledVersion, cmpVersion, pluginVersion } from './uelink.ts'
-import { alive, readJson, t } from './util.ts'
+import { alive, readJsonLoose, t } from './util.ts'
 import { rootOfCard, vsBreakNote } from './vs-debug/break-note.ts'
 
 /**
@@ -51,7 +51,7 @@ export async function liveCards(root: string): Promise<Card[]> {
   for (const dir of cardDirs(root)) {
     for (const n of await readdir(dir).catch(() => [] as string[])) {
       if (!n.endsWith('.json')) continue
-      const card = await readJson<Card | null>(path.join(dir, n), null)
+      const card = await readJsonLoose<Card | null>(path.join(dir, n), null)
       if (!card?.pid || !card.port) continue
       if (!alive(card.pid)) {
         await rm(path.join(dir, n), { force: true })

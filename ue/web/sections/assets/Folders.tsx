@@ -389,14 +389,11 @@ export function AssetFolders({
       )}
       {!q.trim() && top}
       <FavFolders
-        folders={favs}
+        {...fav.view}
         selected={selFolder}
         open={favOpen}
         onOpenChange={setFavOpen}
         onGo={(p) => (onFolder ? onFolder(p) : void goTo(p, 'folder'))}
-        onRemove={fav.toggle}
-        onMove={fav.move}
-        where={fav.file}
       />
       <TreeList lines={lines} label={t('资源文件夹')} reveal={scrollTo} />
       <RedirectorDialog onFixed={(p) => void load(p)} />

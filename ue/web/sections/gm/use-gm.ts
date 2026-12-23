@@ -117,14 +117,19 @@ export function useGm(nonce: number) {
     [lua.data, cpp.data, gm.custom, consoleCmds],
   )
   luaSeen.items = entries.filter((e) => e.src === 'lua')
-  /** 整份存回去（服务端按契约校验，存完推 gm 事件）：页面上马上生效；存成了返回 true，出错已经提示过、返回 false */
+  /**
+   * 整份存回去（服务端按契约校验，存完推 gm 事件）：页面上马上生效；存成了返回 true，出错已经提示过、返回 false。
+   * 没存成退回原来的样子：文件坏了（合并冲突）时重读也读不到，不退回的话页面上像是已经改好了
+   */
   const saveGm = async (next: GmStore) => {
+    const before = store.data
     store.setData(next)
     try {
       store.setData(await ppost<GmStore>(project.id, 'gm', next))
       return true
     } catch (e) {
       h().toast.error((e as Error).message)
+      store.setData(before)
       void store.reload()
       return false
     }
@@ -140,7 +145,19 @@ export function useGm(nonce: number) {
       .then((s) => local.setData(s))
       .catch((e: Error) => h().toast.error(e.message))
   }
-  return { inst, cpp, lua, entries, gm, saveGm, recent, pushRecent, file: info.data?.file }
+  return {
+    inst,
+    cpp,
+    lua,
+    entries,
+    gm,
+    /** gm.json、objects.json 读不出来的原因（合并冲突）：宏、常用、对象这时都是空的，不显示会以为丢了 */
+    gmError: store.error,
+    saveGm,
+    recent,
+    pushRecent,
+    file: info.data?.file,
+  }
 }
 
 export type GmData = ReturnType<typeof useGm>

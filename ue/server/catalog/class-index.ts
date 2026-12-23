@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import path from 'node:path'
 import type { GtClassIndexResult, GtClassRow } from '../../shared/gt-script/ref/types.ts'
 import type { UeProject } from '../types.ts'
-import { c, readJson, t, writeJson } from '../util.ts'
+import { c, readJsonLoose, t, writeJson } from '../util.ts'
 
 /**
  * 「类」下拉的本地索引（网页 gt.classes all: true）。用户 2026-11-23：每次打开下拉都「读类树…」重读、搜索每个字都问一次很慢。
@@ -122,7 +122,7 @@ async function remembered(p: UeProject, lua: boolean): Promise<Entry | undefined
   const key = keyOf(p, lua)
   const hit = mem.get(key)
   if (hit) return hit
-  const saved = await readJson<Entry | undefined>(fileOf(p, lua), undefined)
+  const saved = await readJsonLoose<Entry | undefined>(fileOf(p, lua), undefined)
   if (!saved || typeof saved.v !== 'string' || !Array.isArray(saved.rows)) return undefined
   const e = { ...saved, at: 0 }
   if (!mem.has(key)) mem.set(key, e)

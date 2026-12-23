@@ -80,6 +80,7 @@ export function GmPickDialog({
         </ui.Button>
       }
     >
+      {data.gmError && <p className="ue:mb-2 ue:text-caption ue:text-danger">{data.gmError}</p>}
       <div className="ue:flex ue:h-[62vh] ue:min-h-0 ue:flex-col ue:overflow-hidden ue:rounded-(--c-row-radius) ue:border ue:border-line">
         <GmNav
           d={data}

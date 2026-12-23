@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import path from 'node:path'
 import { ueDocFile } from '../doc-root.ts'
 import type { UeProject } from '../types.ts'
-import { c, now, readJson, t, writeJson } from '../util.ts'
+import { c, now, readJson, readJsonLoose, t, writeJson } from '../util.ts'
 
 /**
  * Lua 页执行页签的「片段」（设计稿四.4「已批准的片段」）：常用代码存成有名字的片段，你批准过的 Agent 按名字执行时不再逐次确认。
@@ -58,7 +58,7 @@ function clean(list: unknown): Snippet[] {
 }
 
 async function readApproved(id: string) {
-  return readJson<Record<string, string>>(approvedFile(id), {})
+  return readJsonLoose<Record<string, string>>(approvedFile(id), {})
 }
 
 export async function listSnippets(p: UeProject): Promise<{ items: SnippetView[]; file: string }> {

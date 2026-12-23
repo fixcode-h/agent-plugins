@@ -81,7 +81,7 @@ function LuaInspector({ step, onChange }: { step: GtStep; onChange: (s: GtStep) 
           hint: f.note ?? `(${f.params.join(', ')})`,
           onClick: () => setCode(insertCall(code, `fn[${JSON.stringify(f.name)}](${f.params.join(', ')})`)),
         }))
-      : [{ title: t('函数库还是空的：点「函数库…」加') }]
+      : [{ title: lib.error || t('函数库还是空的：点「函数库…」加') }]
     openMenuAt(e.currentTarget, items, { search: t('搜函数…') })
   }
   return (
@@ -171,7 +171,7 @@ function LuaFnInspector({ step, onChange }: { step: GtStep; onChange: (s: GtStep
             <LibButton />
           </div>
           {fn?.note && <span className="ue:text-caption ue:text-subtle">{fn.note}</span>}
-          {name && !fn && !lib.loading && (
+          {name && !fn && !lib.loading && !lib.error && (
             <span className="ue:text-caption ue:text-danger">{t('函数库里找不到它：存盘和运行时这一步会失败')}</span>
           )}
           {lib.error && <span className="ue:text-caption ue:text-danger">{lib.error}</span>}

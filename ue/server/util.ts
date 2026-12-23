@@ -13,15 +13,74 @@ export function c(): PluginServerContext {
   if (!current) throw new Error('UE 插件还没有激活')
   return current
 }
-export const t = (zh: string, vars?: Record<string, string | number>) => c().t(zh, vars)
+/** 没激活时（bp-check/cli.ts 这类独立脚本）按中文原文填：报错的路上取不到 t，会反过来报「还没有激活」把原因盖住 */
+export const t = (zh: string, vars?: Record<string, string | number>) =>
+  current ? current.t(zh, vars) : zh.replace(/\{(\w+)\}/g, (m, k: string) => String(vars?.[k] ?? m))
 
 export const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json; charset=utf-8' } })
 
+/** JSON 文件在，但读不出来（合并冲突、手改坏了、没权限）：message 原样给页面和 Agent 看，说清是哪个文件、要先修好 */
+export class JsonFileError extends Error {
+  readonly file: string
+  constructor(file: string, message: string) {
+    super(message)
+    this.name = 'JsonFileError'
+    this.file = file
+  }
+}
+export const badJson = (file: string) =>
+  new JsonFileError(file, t('{file} 不是合法 JSON（可能有合并冲突），先修好再用', { file }))
+/** 版本号不认识：多半是同事用更新的插件存的。当成空的读，下一次保存就把里面的东西全盖掉了 */
+export const badVersion = (file: string, version: unknown) =>
+  new JsonFileError(
+    file,
+    version === undefined
+      ? t('{file} 里没有版本号，不是 UE 插件存的格式，先修好再用', { file })
+      : t('{file} 的版本是 {version}，现在装的 UE 插件不认识：先升级 UE 插件再用', {
+          file,
+          version: String(version),
+        }),
+  )
+
+/**
+ * 读 JSON：只有文件不存在才用默认值；解析不了、没权限读都抛错（JsonFileError）。
+ * 用户要保留的东西（gm.json、收藏、片段、函数库、设置……）都走这个：以前读不出来当成空的，有合并冲突标记的文件
+ * 会在下一次保存时被整份盖掉。写之前先读一遍的，读失败就不写。只给本机缓存、运行状态用的走 readJsonLoose
+ */
 export async function readJson<T>(file: string, fallback: T): Promise<T> {
+  let text: string
   try {
-    return JSON.parse((await readFile(file, 'utf8')).replace(/^\uFEFF/, '')) as T
+    text = await readFile(file, 'utf8')
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code
+    if (code === 'ENOENT' || code === 'ENOTDIR') return fallback
+    throw new JsonFileError(file, t('读不了 {file}：{why}', { file, why: (e as Error).message }))
+  }
+  try {
+    return JSON.parse(text.replace(/^\uFEFF/, '')) as T
   } catch {
+    throw badJson(file)
+  }
+}
+
+/** 已经记过日志的坏文件：名片、探测文件几秒读一次，一个坏文件只记一条，读通了再坏才再记 */
+const warned = new Set<string>()
+
+/**
+ * 宽松版：读不出来就用默认值，不报错。只给丢了也能重新得到、或只在本机存运行状态的东西用——缓存、最近记录、
+ * 别的程序写的名片（正在写一半时读到半截是常事）。不是「文件不存在」的记一笔日志，免得坏了没人知道
+ */
+export async function readJsonLoose<T>(file: string, fallback: T): Promise<T> {
+  try {
+    const v = await readJson(file, fallback)
+    warned.delete(file)
+    return v
+  } catch (e) {
+    if (!warned.has(file)) {
+      warned.add(file)
+      current?.log?.warn('UE：文件读不出来，按没有处理', { file, error: (e as Error).message })
+    }
     return fallback
   }
 }

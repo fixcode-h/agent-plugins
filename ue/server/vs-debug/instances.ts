@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import { readdir } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { readJson } from '../util.ts'
+import { readJsonLoose } from '../util.ts'
 import type { Endpoint } from './protocol.ts'
 
 /**
@@ -42,7 +42,7 @@ export async function listVsInstances(): Promise<VsInstance[]> {
   const names = (await readdir(dir).catch(() => [] as string[])).filter((n) => /^\d+\.json$/i.test(n))
   const out: VsInstance[] = []
   for (const n of names) {
-    const endpoint = await readJson<Endpoint | null>(path.join(dir, n), null)
+    const endpoint = await readJsonLoose<Endpoint | null>(path.join(dir, n), null)
     if (!endpoint || typeof endpoint.pipe !== 'string' || typeof endpoint.token !== 'string') continue
     const pid = Number(endpoint.pid ?? n.replace(/\.json$/i, ''))
     if (!Number.isFinite(pid) || !pidAlive(pid)) continue

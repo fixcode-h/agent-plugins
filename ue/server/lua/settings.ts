@@ -1,6 +1,7 @@
 import { ueDocFile } from '../doc-root.ts'
 import type { UeProject } from '../types.ts'
-import { readJson, writeJson } from '../util.ts'
+import { readSharedLuaBuild } from '../lua-build/store.ts'
+import { c, readJson, writeJson } from '../util.ts'
 
 /**
  * Lua 设置（「权限与设置 → Lua」，用户 2026-11-21：Lua 相关的都放 UE 插件设置里，扩展到整个 UE 插件）。
@@ -60,6 +61,8 @@ export async function readLuaSettings(p: P): Promise<LuaSettings> {
 
 export async function saveLuaSettings(p: P, raw: unknown): Promise<LuaSettings> {
   const next = normalizeLuaSettings(raw)
+  // 现有的读不通（合并冲突）就抛错不写：整份覆盖会丢掉同事填的
+  await readLuaSettings(p)
   await writeJson(luaSettingsFile(p).write, next)
   // 已经连着的进程下次调 Lua / GameTest 操作时重新下发
   pushed.clear()
@@ -69,6 +72,8 @@ export async function saveLuaSettings(p: P, raw: unknown): Promise<LuaSettings> 
 /** 下发给 UELink 的那份：脚本根取 Lua 编译设置里的脚本目录（两处共用一个，不另设） */
 export async function uelinkLuaConfig(p: P & Pick<UeProject, 'luaBuild'>) {
   const s = await readLuaSettings(p)
+  // 脚本目录取自 lua-build.json：它坏了时 p.luaBuild 里没有脚本目录，不能当成「没设」发下去
+  await readSharedLuaBuild(p)
   return {
     scriptRoot: p.luaBuild?.scriptDir && p.luaBuild.scriptDir !== 'Content/Script' ? p.luaBuild.scriptDir : '',
     objectKey: s.objectKey,
@@ -93,7 +98,12 @@ export async function ensureLuaConfig(
   send: (op: string, args: Record<string, unknown>) => Promise<unknown>,
 ) {
   if (!/^(lua|gt)\./.test(op) || op === 'lua.config') return
-  const cfg = await uelinkLuaConfig(p)
+  // 设置文件坏了就不下发：UELink 接着用上次存的；这里抛错的话每个 Lua、GameTest 操作都会失败。原因在设置页显示
+  const cfg = await uelinkLuaConfig(p).catch((e: Error) => {
+    c().log?.warn('UE：Lua 设置读不出来，没下发给 UE', { error: e.message })
+    return undefined
+  })
+  if (!cfg) return
   const text = JSON.stringify(cfg)
   if (pushed.get(card.pid) === text) return
   // 发成功才记下；UE 正忙这类一时的失败下次操作再发（#227 评审）。报「不支持 lua.config」的是旧 UELink，记下不再试

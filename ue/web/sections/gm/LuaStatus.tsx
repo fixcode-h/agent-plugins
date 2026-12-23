@@ -56,7 +56,7 @@ export function LuaStatus({
         </>
       ) : (
         <>
-          <span>
+          <span className={cn(scan.error && 'ue:break-all ue:text-danger')}>
             {scan.error ||
               (scan.hasScript
                 ? t('已有扫描脚本，还没选 GM 文件：在设置里选好就能列出')

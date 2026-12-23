@@ -130,6 +130,8 @@ export interface LuaBuildRun {
 export interface Detection {
   ok: boolean
   error?: string
+  /** .uproject 读不出来（合并冲突）：下面的引擎信息是空的，别拿去盖登记 */
+  broken?: boolean
   root: string
   uproject: string
   uname: string

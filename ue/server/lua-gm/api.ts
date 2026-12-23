@@ -5,9 +5,21 @@ import { fileAbs, matchFiles, patchConfig, readConfig } from './config.ts'
 import { scriptPrompt } from './prompt.ts'
 import { runLuaGm } from './run.ts'
 import { current, scan } from './scan.ts'
-import type { LuaGmBinding } from './types.ts'
+import type { LuaGmBinding, LuaGmConfig, LuaGmScan } from './types.ts'
 
 type Body = Record<string, unknown>
+
+/**
+ * 扫描结果配上设置给页面。设置文件坏了（合并冲突）给空的设置、原因放进扫描结果的 error：
+ * 扫描结果可能是坏之前缓存的，不能只靠 scan.ts 那次报。这时保存会被 patchConfig 拒绝
+ */
+async function withConfig(p: OpCtx['project'], r: LuaGmScan): Promise<{ scan: LuaGmScan; config: LuaGmConfig }> {
+  try {
+    return { scan: r, config: await readConfig(p) }
+  } catch (e) {
+    return { scan: { ...r, error: (e as Error).message }, config: { files: [], bindings: {} } }
+  }
+}
 
 /**
  * GM 页 Lua 来源的网页接口（挂在 /p/<项目>/lua-gm…）。返回 undefined 表示不是这里的路由。
@@ -17,9 +29,9 @@ export async function luaGmRoute(ctx: OpCtx, route: string, b: Body): Promise<un
   const p = ctx.project
   switch (route) {
     case 'GET lua-gm':
-      return { scan: await current(p), config: await readConfig(p) }
+      return withConfig(p, await current(p))
     case 'POST lua-gm/scan':
-      return { scan: await scan(p), config: await readConfig(p) }
+      return withConfig(p, await scan(p))
     case 'POST lua-gm/config': {
       const config = await patchConfig(p, {
         files: b.files,

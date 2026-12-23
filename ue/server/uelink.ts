@@ -4,7 +4,7 @@ import path from 'node:path'
 import { cmpVersion } from './semver.ts'
 import { readCatalog } from './uekit/catalog.ts'
 import { netGet } from './uekit/net.ts'
-import { c, readJson } from './util.ts'
+import { c, readJsonLoose } from './util.ts'
 
 export { cmpVersion }
 
@@ -80,7 +80,7 @@ export async function remoteManifest(refresh = false) {
       const entry = cat.plugins.find((x) => x.name === UELINK)
       result = { manifest: entry?.latest ?? undefined, base: cat.base }
     } else if ('dir' in spec && spec.dir) {
-      const manifest = await readJson<UELinkManifest | null>(path.join(spec.dir, 'manifest.json'), null)
+      const manifest = await readJsonLoose<UELinkManifest | null>(path.join(spec.dir, 'manifest.json'), null)
       result = manifest ? { manifest, base: spec.dir } : { base: spec.dir, error: `${spec.dir} 里没有 manifest.json` }
     } else {
       const url = spec.url!

@@ -6,7 +6,7 @@ import { BridgeError } from './instances.ts'
 import { csvCompare, csvQuery, csvSummary, parseCsv, type CsvCapture, type CsvQuery } from './perf/csv.ts'
 import { memCompare, memQuery, memSummary, parseMemReport, type MemQuery, type MemReport } from './perf/memreport.ts'
 import type { Actor, UeProject } from './types.ts'
-import { c, readJson, t, writeJson } from './util.ts'
+import { c, readJsonLoose, t, writeJson } from './util.ts'
 
 /**
  * 抓取登记：性能和内存抓取的文件清单，以及对它们的摘要、查询、对比（设计稿「性能与内存分析」）。
@@ -50,7 +50,7 @@ const storeFile = (project: string) => path.join(c().dataDir, 'captures', `${enc
 const readStore = async (project: string): Promise<Store> => ({
   meta: {},
   imported: [],
-  ...(await readJson<Partial<Store>>(storeFile(project), {})),
+  ...(await readJsonLoose<Partial<Store>>(storeFile(project), {})),
 })
 
 export const profilingDir = (p: UeProject) => path.join(p.root, 'Saved', 'Profiling')

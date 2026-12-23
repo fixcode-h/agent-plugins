@@ -3,7 +3,7 @@ import type { GmStore } from '../../../server/types.ts'
 import { op, pget, ppost, useAction, useLoad } from '../../api.ts'
 import { useUe } from '../../ctx.tsx'
 import { h, t } from '../../host.ts'
-import { Card } from '../../ui.tsx'
+import { Card, ErrorText } from '../../ui.tsx'
 import { argsText } from '../../../shared/gm/common.ts'
 import { FIXED_BODY } from './Instances.tsx'
 
@@ -78,7 +78,8 @@ export function FavList({ onShot, className }: { onShot?: () => void; className?
     'ue:flex ue:h-8 ue:cursor-pointer ue:items-center ue:gap-1.5 ue:rounded-lg ue:border ue:border-line ue:px-2.5 ue:text-body ue:text-fg ue:hover:bg-hover'
   return (
     <div className={cn('ue:flex ue:flex-wrap ue:gap-2 ue:p-4', className)}>
-      {!favs.length && !onShot && (
+      {gm.error && <ErrorText>{gm.error}</ErrorText>}
+      {!favs.length && !onShot && !gm.error && (
         <p className="ue:text-footnote ue:text-subtle">{t('还没有常用的 GM：在 GM 页给 GM 或宏点星标')}</p>
       )}
       {favs.map((f) => (

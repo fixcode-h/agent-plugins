@@ -4,7 +4,7 @@ import path from 'node:path'
 import { adoptProjectStore, refreshDocsRoot } from './doc-root.ts'
 import { localPart, mergeLuaBuild } from './lua-build/store.ts'
 import type { UeProject } from './types.ts'
-import { c, now, readJson, writeJson } from './util.ts'
+import { c, now, readJsonLoose, writeJson } from './util.ts'
 
 /** 接入的 UE 项目：插件数据目录 projects/<面板项目 id>.json（设计文档 4.5：不改面板核心的项目结构） */
 const dir = () => path.join(c().dataDir, 'projects')
@@ -35,7 +35,7 @@ export async function listProjects(): Promise<UeProject[]> {
   const out: UeProject[] = []
   for (const n of await readdir(dir()).catch(() => [] as string[])) {
     if (!n.endsWith('.json')) continue
-    const p = await readJson<UeProject | null>(path.join(dir(), n), null)
+    const p = await readJsonLoose<UeProject | null>(path.join(dir(), n), null)
     if (p?.id) out.push(p)
   }
   const loaded = await Promise.all(out.map((p) => load(p)))
@@ -43,7 +43,7 @@ export async function listProjects(): Promise<UeProject[]> {
 }
 
 export async function getProject(id: string): Promise<UeProject | undefined> {
-  const p = await readJson<UeProject | null>(file(id), null)
+  const p = await readJsonLoose<UeProject | null>(file(id), null)
   return p ? load(p) : undefined
 }
 
@@ -52,7 +52,7 @@ export async function getProject(id: string): Promise<UeProject | undefined> {
  * 频繁、只要一个字段的地方用
  */
 export async function projectEngineDir(id: string): Promise<string | undefined> {
-  const p = await readJson<Partial<UeProject> | null>(file(id), null)
+  const p = await readJsonLoose<Partial<UeProject> | null>(file(id), null)
   return p?.engineDir || p?.engine?.dir || undefined
 }
 

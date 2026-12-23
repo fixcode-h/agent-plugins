@@ -45,7 +45,15 @@ export async function detect(dir: string, customEngine = ''): Promise<Detection>
   const uproject = await findUproject(dir)
   if (!uproject) return { ...base, error: t('这个目录里没有 .uproject，不是 UE 项目') }
   const root = path.dirname(uproject)
-  const desc = await readJson<{ EngineAssociation?: string; Modules?: unknown[] }>(uproject, {})
+  let desc: { EngineAssociation?: string; Modules?: unknown[] }
+  try {
+    desc = await readJson(uproject, {})
+  } catch (e) {
+    // .uproject 有合并冲突：当成空的会报「没找到引擎」，让人去改引擎目录
+    const uname = path.basename(uproject, '.uproject')
+    const bridge = await bridgeVersionIn(root)
+    return { ...base, root, uproject, uname, bridge, broken: true, error: (e as Error).message }
+  }
   const engine = await findEngine(uproject, desc.EngineAssociation ?? '', customEngine)
   const supported = versionOk(engine.version)
   const cpp = exists(path.join(root, 'Source')) || (desc.Modules?.length ?? 0) > 0
