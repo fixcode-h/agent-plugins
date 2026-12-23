@@ -18,6 +18,21 @@ test('游戏被停（aborted）：不算通过也不算失败，提示直接重�
   assert.match(String(withBlockedHint(r).next), /直接重跑/)
 })
 
+test('人停的（GameTest 2.21.0 cancelled）：没有结论，提示先问用户，不催重跑', () => {
+  const r = {
+    scenario: 'a.json',
+    succeeded: false,
+    outcome: 'aborted',
+    cancelled: true,
+    abortedReason: '测试被人为停止，没跑完：停在「等结算界面」',
+  }
+  assert.equal(gtVerdict(r), undefined)
+  const next = String(withBlockedHint(r).next)
+  assert.match(next, /等结算界面/)
+  assert.match(next, /先问用户/)
+  assert.doesNotMatch(next, /直接重跑/)
+})
+
 test('waitIdle：等到不忙；等不到返回最后一次', async () => {
   let n = 0
   let t = 0

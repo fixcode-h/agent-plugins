@@ -35,3 +35,8 @@ test('预备等待跑满时提示先查等待写法，别的原因还是补前�
   const pre = withBlockedHint({ outcome: 'blocked', blockedStep: 'p_cfg', blockedReason: '表里没有这一行' })
   assert.match(String(pre.next), /先补前置/)
 })
+
+test('停止标记和「报告没存下来」排在前面，长报告截短时也留得住', () => {
+  const r = compactRun({ steps: [], environment: [1], reportError: '磁盘满了', cancelled: true, outcome: 'aborted' })
+  assert.deepEqual(Object.keys(r).slice(0, 3), ['outcome', 'cancelled', 'reportError'])
+})

@@ -58,6 +58,7 @@ export type RunPhase =
   | 'failed'
   | 'blocked'
   | 'aborted'
+  | 'cancelled'
   | 'error'
   | 'unknown'
 
@@ -69,6 +70,8 @@ export interface RunTally {
   blocked?: boolean
   /** 游戏中途被停（GameTest 2.10.0 报告的 outcome） */
   aborted?: boolean
+  /** 人按了停止（GameTest 2.21.0）：aborted 也是 true */
+  cancelled?: boolean
   /** 三段顶层步骤的用时加起来（标题行的「用时」） */
   ms?: number
   /** 第一个失败的步骤：卡片收起后多留一行写它（用户 2026-11-30） */
@@ -79,7 +82,7 @@ export interface RunTally {
 type TallyStep = PhaseRecord & { title?: string; note?: string; message?: string; durationMs?: number }
 const nameOf = (s: TallyStep | undefined, key: string) => (s ? s.title || s.note || s.action || key : key)
 
-export function tallyOf(steps: TallyStep[], outcome?: string): RunTally {
+export function tallyOf(steps: TallyStep[], outcome?: string, cancelled?: boolean): RunTally {
   // 和展开后列出来的行一个口径：循环里同一步跑几轮算一步、失败按最后一轮
   const mine = steps.filter((s) => !String(s.path ?? '').endsWith('#hooks'))
   const real = listedSteps(mine)
@@ -101,7 +104,9 @@ export function tallyOf(steps: TallyStep[], outcome?: string): RunTally {
     failed: real.filter((s) => s.status === 'failed' && !s.warn).length,
     ...(total > 0 && { ms: total }),
     ...(first && { first }),
-    ...(outcome === 'aborted' ? { aborted: true } : outcomeOf(mine) === 'blocked' && { blocked: true }),
+    ...(outcome === 'aborted'
+      ? { aborted: true, ...(cancelled && { cancelled: true }) }
+      : outcomeOf(mine) === 'blocked' && { blocked: true }),
   }
 }
 
@@ -123,10 +128,13 @@ export function runPhase(o: {
   if (j && (j.busy || j.status === 'running')) return 'running'
   if (j)
     return j.outcome === 'aborted' || j.outcome === 'blocked'
-      ? j.outcome
+      ? j.cancelled
+        ? 'cancelled'
+        : j.outcome
       : j.failed > 0 || j.status === 'failed'
         ? 'failed'
         : 'passed'
+  if (o.tally?.cancelled) return 'cancelled'
   if (o.tally)
     return o.tally.aborted ? 'aborted' : o.tally.blocked ? 'blocked' : o.tally.failed > 0 ? 'failed' : 'passed'
   return 'unknown'

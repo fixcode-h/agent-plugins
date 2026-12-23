@@ -175,11 +175,13 @@ const SUMMARY_KEYS = [
   'failed',
   // 前置不满足、游戏被停止（GameTest 2.10.0）：列表、最近运行按它画，不然和测试失败分不开
   'outcome',
+  // 人按了停止（GameTest 2.21.0，outcome 是 aborted）
+  'cancelled',
   // 按表跑的那一行（GameTest 2.13.0）
   'row',
 ]
 
-/** 产物目录（<名字>-<时间>），最新的在前：按目录的修改时间排，目录名里的时间是 UTC 不一定好比 */
+/** 产物目录（<名字>-<时间>，GameTest 2.21.0 起是 <名字>[-<行>]-<时间>-<序号>；这里不拆名字，按里面 report.json 的 runId 认），最新的在前：按目录的修改时间排，目录名里的时间是 UTC 不一定好比 */
 async function runDirs(outRoot: string) {
   const ents = await readdir(outRoot, { withFileTypes: true }).catch(() => [])
   const dirs = await Promise.all(
@@ -229,7 +231,7 @@ export async function historyAll(root: string) {
 /** 每个场景历史留几次：和 GameTestHistory::Keep 一致（2.13.0 起 30） */
 const HISTORY_KEEP = 30
 
-/** 历史串的一格，和 GameTest 2.10.0 的 GameTestHistory 一致：p 通过、f 失败、b 前置不满足、a 游戏被停止 */
+/** 历史串的一格，和 GameTest 2.10.0 的 GameTestHistory 一致：p 通过、f 失败、b 前置不满足、a 被停止（游戏没了，或人按了停止） */
 function markOf(e: unknown) {
   const r = (e ?? {}) as { succeeded?: unknown; outcome?: unknown }
   return r.outcome === 'blocked' ? 'b' : r.outcome === 'aborted' ? 'a' : r.succeeded === true ? 'p' : 'f'
@@ -272,7 +274,7 @@ async function report(root: string, args: Record<string, unknown>) {
   const out = { ...r, outputDir: r.outputDir ?? projectRel(root, dir) }
   if (JSON.stringify(out).length <= STRUCTURE_MAX) return out
   const keep: Record<string, unknown> = {}
-  for (const k of ['runId', 'name', 'scenario', 'succeeded', 'total', 'failed', 'outputDir'])
+  for (const k of ['runId', 'name', 'scenario', 'succeeded', 'outcome', 'cancelled', 'total', 'failed', 'outputDir'])
     if (k in out) keep[k] = out[k as keyof typeof out]
   return {
     ...keep,

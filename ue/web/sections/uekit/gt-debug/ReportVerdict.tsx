@@ -33,6 +33,13 @@ export function verdictOf(x: {
       detail: [x.aborted, t('不代表脚本有错：直接重跑，预备段会自动重开游戏')].filter(Boolean).join(' · '),
       meta,
     }
+  if (x.outcome === 'cancelled')
+    return {
+      outcome: 'cancelled',
+      title: t('已停止'),
+      detail: [x.aborted, t('不算失败，不会自动重跑')].filter(Boolean).join(' · '),
+      meta,
+    }
   if (x.outcome === 'flaky')
     return {
       outcome: 'flaky',

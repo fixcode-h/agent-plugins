@@ -24,6 +24,7 @@ const PHASE: Record<RunPhase, { tone: Tone; label: () => string }> = {
   failed: { tone: 'danger', label: () => t('失败') },
   blocked: { tone: 'warn', label: () => t('前置不满足') },
   aborted: { tone: 'warn', label: () => t('游戏被停止') },
+  cancelled: { tone: 'muted', label: () => t('已停止') },
   error: { tone: 'danger', label: () => t('没跑起来') },
   unknown: { tone: 'muted', label: () => t('已结束') },
 }
@@ -59,7 +60,7 @@ export function GtToolCard({ args, output, running, failed, projectId }: ToolCar
         if (j.runId === runId) return setJob(j)
         // 作业已经是别的运行了：这次早跑完了，读一次报告定通过没有
         const r = await loadRunReport(project, runId, false)
-        if (!off) setTally(tallyOf(r.steps, r.outcome))
+        if (!off) setTally(tallyOf(r.steps, r.outcome, r.cancelled))
       })
       .catch(() => undefined)
     return () => {
@@ -97,7 +98,7 @@ export function GtToolCard({ args, output, running, failed, projectId }: ToolCar
     if (!finished || !project || !res.runId || tally) return
     let off = false
     loadRunReport(project, res.runId, false)
-      .then((r) => !off && setTally(tallyOf(r.steps, r.outcome)))
+      .then((r) => !off && setTally(tallyOf(r.steps, r.outcome, r.cancelled)))
       .catch(() => undefined)
     return () => {
       off = true
@@ -148,8 +149,11 @@ export function GtToolCard({ args, output, running, failed, projectId }: ToolCar
                     ? t('第 {n} 步', { n: done })
                     : t('第 {n}/{m} 步', { n: done, m: total })
                   : t('{n} 步', { n: done || total }))}
-              {/* 游戏被停时那一步是被打断的、不是失败，不报「失败 N 步」 */}
-              {phase !== 'aborted' && !!failedSteps && ` · ${t('失败 {n} 步', { n: failedSteps })}`}
+              {/* 被停时那一步是被打断的、不是失败，不报「失败 N 步」 */}
+              {phase !== 'aborted' &&
+                phase !== 'cancelled' &&
+                !!failedSteps &&
+                ` · ${t('失败 {n} 步', { n: failedSteps })}`}
               {!live && tally?.ms !== undefined && ` · ${t('用时 {d}', { d: durText(tally.ms) })}`}
             </span>
           )}
