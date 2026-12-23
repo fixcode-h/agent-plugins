@@ -53,9 +53,6 @@ export function useScenarioLibrary(o: {
   const [deleting, setDeleting] = useState<DeletePlan>()
 
   const fail = (e: unknown) => toast.error((e as Error).message)
-  /** 磁盘上改好了、P4 没记上：不说的话要到提交时才发现库里还是旧的 */
-  const warnP4 = (why?: string) =>
-    why && toast.error(t('磁盘上已经改好，但 P4 里没记上，要自己在 P4V 里处理：{why}', { why }))
   const refreshFolders = () => {
     if (!o.root) return
     libOp<{ folders: string[] }>(o.project, o.root, 'list')
@@ -112,7 +109,6 @@ export function useScenarioLibrary(o: {
       toast.success(
         r.refs ? t('已移到 {p}，改了 {n} 处 call', { p: r.path, n: r.refs }) : t('已移到 {p}', { p: r.path }),
       )
-      warnP4(r.p4)
       after()
       const sel = followMove(o.selected, plan.path, r.path, plan.dir)
       if (sel) o.open(sel)
@@ -144,7 +140,6 @@ export function useScenarioLibrary(o: {
     if (dirOf(path) === toDir) return path
     try {
       const r = await libOp<MoveDone>(o.project, o.root, 'move', { path, toDir })
-      warnP4(r.p4)
       after()
       return r.path
     } catch (e) {
@@ -159,9 +154,8 @@ export function useScenarioLibrary(o: {
     setDeleting(undefined)
     if (!plan) return
     try {
-      const r = await libOp<{ p4?: string }>(o.project, o.root, 'delete', { path: plan.path })
+      await libOp(o.project, o.root, 'delete', { path: plan.path })
       toast.success(t('已删除 {p}', { p: plan.path }))
-      warnP4(r.p4)
       if (followMove(o.selected, plan.path, plan.path, plan.dir)) o.open(undefined)
       if (activeFolder && (activeFolder === plan.path || activeFolder.startsWith(`${plan.path}/`)))
         setActiveFolder(undefined)

@@ -7,6 +7,7 @@ import path from 'node:path'
 import { beforeEach, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import type { PluginServerContext } from '../../../sdk/server.ts'
+import type { UeProject } from '../types.ts'
 
 const base = mkdtempSync(path.join(tmpdir(), 'ue-doc-files-'))
 // 面板模块读这两个：假 p4 排在 PATH 最前面，数据目录不碰本机真的那份
@@ -26,6 +27,10 @@ const { forgeCreateConfig, forgeSaveConfig } = await import('../uekit/forge-conf
 const { writeGm } = await import('../store.ts')
 const { writeDocFile } = await import('./write.ts')
 const { copyIntoDocs } = await import('./move.ts')
+const { withUntracked } = await import('./untracked.ts')
+const { handle } = await import('../api.ts')
+const { ueTools } = await import('../tools.ts')
+const { saveProject } = await import('../registry.ts')
 
 const posix = { skip: process.platform === 'win32' ? '假 p4 是 shell 脚本' : false }
 
@@ -61,7 +66,11 @@ const inDepot = (rel: string, doc: unknown = { name: path.basename(rel, '.json')
   chmodSync(at(rel), 0o444)
   patch((s) => void (s.depot[at(rel)] = 1))
 }
-const lib = (action: string, a: Record<string, unknown>) => libraryAction(project, { root, action, ...a })
+/** 库操作的结果，带上这期间没记进 P4 的说明（网页、Agent 的工具都是这样套一层） */
+const lib = async (action: string, a: Record<string, unknown>) => {
+  const { result, untracked } = await withUntracked(() => libraryAction(project, { root, action, ...a }))
+  return { ...(result as { refs?: number; history?: number }), untracked }
+}
 
 beforeEach(() => {
   const ws = path.join(base, `ws${n++}`)
@@ -128,6 +137,12 @@ test('P4 连不上：照样存；真的存不进去时说清是哪个文件、�
   await scenarioAction(project, { root, path: 'a.json', action: 'save', text: '{"name":"a2"}' })
   assert.equal(read('a.json').name, 'a2')
   assert.equal(calls().length, 0)
+  // 原因带回给办这件事的那次请求：同一个原因合成一条，多了只点前几个文件名；别的请求看不到
+  const saved = await withUntracked(async () => {
+    for (const f of ['a', 'b', 'c', 'd']) await writeDocFile(at(`${f}.json`), '{"name":"3"}')
+  })
+  assert.match(saved.untracked, /a\.json、b\.json、c\.json 等 4 个：.*Connect to server failed/)
+  assert.equal((await withUntracked(async () => {})).untracked, '')
   // 目标位置写不进去（这里放一个同名文件夹充当）：不是权限类的错误原样抛出
   mkdirSync(at('dir.json/x'), { recursive: true })
   await assert.rejects(writeDocFile(at('dir.json'), '1'))
@@ -143,7 +158,7 @@ test('改名：先签出再 p4 move，场景里的 name 和引用它的 call 跟
   inDepot('common/login.json')
   inDepot('daily/a.json', { name: 'a', steps: [{ action: 'call', script: 'common/login' }] })
   const r = await lib('move', { path: 'common/login.json', name: '登录@1' })
-  assert.equal(r.p4, undefined)
+  assert.equal(r.untracked, '')
   assert.equal(r.refs, 1)
   assert.deepEqual(opened(), {
     'common/login.json': 'move/delete',
@@ -169,7 +184,7 @@ test(
     writeFileSync(history, JSON.stringify({ scenarios: { 'common/a.json': [1] } }))
     mkdirSync(at('lib'))
     const r = await lib('move', { path: 'common', toDir: 'lib' })
-    assert.equal(r.p4, undefined)
+    assert.equal(r.untracked, '')
     assert.equal(r.history, 1)
     assert.deepEqual(opened(), {
       'common/a.json': 'move/delete',
@@ -190,7 +205,7 @@ test('删除：库里的 p4 delete；签出过的留在原来的变更列表；�
   await lib('move', { path: 'd/c.json', name: 'c2' })
   assert.equal(opened()['d/c2.json'], 'move/add')
   const r = await lib('delete', { path: 'd' })
-  assert.equal(r.p4, undefined)
+  assert.equal(r.untracked, '')
   assert.equal(existsSync(at('d')), false)
   assert.deepEqual(opened(), { 'd/a.json': 'delete', 'd/b.json': 'delete', 'd/c.json': 'delete' })
   assert.equal(state().opened[at('d/b.json')].change, '12')
@@ -201,7 +216,7 @@ test('删掉一个再把别的改成它的名字：p4 move 不肯，记成旧的
   inDepot('new.json')
   await lib('delete', { path: 'old.json' })
   const r = await lib('move', { path: 'new.json', name: 'old' })
-  assert.equal(r.p4, undefined)
+  assert.equal(r.untracked, '')
   assert.deepEqual(opened(), { 'old.json': 'edit', 'new.json': 'delete' })
   assert.equal(read('old.json').name, 'old')
 })
@@ -288,12 +303,14 @@ test('P4 连不上时改名、删除照样做，返回里说明没记进 P4；�
   inDepot('dir/x.json')
   patch((s) => void (s.down = true))
   const moved = await lib('move', { path: 'a.json', name: 'a2' })
-  assert.match(String(moved.p4), /Connect to server failed/)
+  assert.match(moved.untracked, /a2\.json：.*Connect to server failed/)
+  // 改名和跟着改的内容各问了一次 P4，同一个原因只说一遍
+  assert.equal(moved.untracked.split('Connect to server failed').length, 2)
   assert.ok(existsSync(at('a2.json')))
   await lib('move', { path: 'dir', name: 'dir2' })
   assert.ok(statSync(at('dir2/x.json')).mode & 0o200)
   const gone = await lib('delete', { path: 'b.json' })
-  assert.match(String(gone.p4), /Connect to server failed/)
+  assert.match(gone.untracked, /b\.json：.*Connect to server failed/)
   assert.equal(existsSync(at('b.json')), false)
 })
 
@@ -307,4 +324,39 @@ test('旧目录并进文档根：新拷的 p4 add 并去掉只读，已有的同
   assert.deepEqual(opened(), { 'sub/x.json': 'add' })
   assert.ok(statSync(at('sub/x.json')).mode & 0o200)
   assert.equal(readFileSync(at('keep.json'), 'utf8'), '"mine"')
+})
+
+test('网页的请求、Agent 的工具调用：没记进 P4 的说明都跟着结果带回来，记上了的不带', posix, async () => {
+  await saveProject({
+    id: 'gp',
+    root: project,
+    name: 'G',
+    uname: 'G',
+    uproject: path.join(project, 'G.uproject'),
+    engine: { dir: '', version: '5.4', association: '' },
+    perms: {},
+    addedAt: '1',
+  } as unknown as UeProject)
+  const post = async (b: Record<string, unknown>) => {
+    const req = new Request('http://local/p/gp/ext/gt/library', {
+      method: 'POST',
+      body: JSON.stringify({ root, ...b }),
+    })
+    return (await (await handle(req)).json()) as { path?: string; error?: string; untracked?: string }
+  }
+  assert.deepEqual(await post({ action: 'create', name: 'ok', dir: '' }).then((r) => [r.error, r.untracked]), [
+    undefined,
+    undefined,
+  ])
+  patch((s) => void (s.down = true))
+  const web = await post({ action: 'create', name: 'offline', dir: '' })
+  assert.equal(web.path, 'offline.json')
+  assert.match(web.untracked ?? '', /offline\.json：.*Connect to server failed/)
+
+  const tool = ueTools('gp', project, 'A').find((x) => x.name === 'ue_gametest')!
+  const r = await tool.call(
+    { action: 'edit', scenario: 'by-agent', edits: [{ op: 'scaffold', goal: '点登录后进大厅' }] },
+    { taskId: 't1' } as never,
+  )
+  assert.match(JSON.stringify(r.content.at(-1)), /by-agent\.json：.*Connect to server failed/)
 })

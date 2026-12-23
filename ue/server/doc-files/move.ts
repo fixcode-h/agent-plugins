@@ -2,6 +2,7 @@ import { chmod, copyFile, mkdir, readdir, rename, rm, stat } from 'node:fs/promi
 import path from 'node:path'
 import type { P4Run } from '@panel/server/vcs/p4-plan'
 import { c, exists } from '../util.ts'
+import { noteUntracked } from './untracked.ts'
 
 /**
  * 文档根里的文件、文件夹改名（移动）、删除、整个目录并过来：磁盘上照做，在 P4 工作区里再记成 p4 move / delete / add
@@ -9,7 +10,7 @@ import { c, exists } from '../util.ts'
  * 同事更新下来还是旧名字。面板的写入口只管单个文本文件的 edit / add，这里用面板开放的 p4Runner 和签出规则补上这几种。
  *
  * P4 那边一律用 -k（只改服务器上的记录，不动本地文件）：磁盘操作由这里做，P4 连不上、文件不在库里时改名和删除照样成功。
- * P4 没记上时返回原因，页面上告诉用户——不说的话改名看着成功了，提交时才发现库里还是旧的
+ * P4 没记上时记下原因（untracked.ts），页面上告诉用户——不说的话改名看着成功了，提交时才发现库里还是旧的
  */
 
 /** 命令行一次最多带这么多个文件：Windows 上一条命令最长 32K 字符 */
@@ -31,6 +32,12 @@ const esc = (p: string) => p.replace(/[%@#*]/g, (x) => `%${x.charCodeAt(0).toStr
 /** 一个文件，或者文件夹下的全部 */
 const spec = (abs: string, dir: boolean) => (dir ? `${esc(abs)}/...` : esc(abs))
 const why = (list: (string | undefined)[]) => list.filter(Boolean).join('；')
+/** 报错一行一条、去掉缩进：和面板 writeTracked 的写法一样，同一件事才合得成一条（untracked.ts） */
+const lines = (s: string) =>
+  s
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean)
 
 const p4Mods = () =>
   Promise.all([
@@ -71,9 +78,7 @@ class P4 {
       if (!x.clientFile || gone || (!x.action && !x.haveRev)) continue
       files.push({ file: x.clientFile, action: x.action ?? '', change: x.change ?? '', movedFrom: x.movedFile ?? '' })
     }
-    const bad = r.err
-      .split(/\r?\n/)
-      .filter((l) => l.trim() && !this.mods[2].P4_NOT_OURS.test(l) && !/no such file/i.test(l))
+    const bad = lines(r.err).filter((l) => !this.mods[2].P4_NOT_OURS.test(l) && !/no such file/i.test(l))
     return { files, ...(!files.length && bad.length ? { error: bad.join('；') } : {}) }
   }
 
@@ -82,8 +87,8 @@ class P4 {
     const bad: string[] = []
     for (let i = 0; i < files.length; i += CHUNK) {
       const r = await this.run([...head, ...files.slice(i, i + CHUNK)])
-      const refused = r.out.split('\n').filter((l) => l.includes(" - can't "))
-      bad.push(why([r.err.trim(), ...refused]) || (r.ok ? '' : r.out.trim()))
+      const refused = lines(r.out).filter((l) => l.includes(" - can't "))
+      bad.push(why([...lines(r.err), ...refused]) || (r.ok ? '' : r.out.trim()))
     }
     return why(bad)
   }
@@ -160,15 +165,15 @@ async function p4Of(abs: string): Promise<P4 | undefined> {
   return mods && vcs?.vcs === 'p4' ? new P4(mods, cwd) : undefined
 }
 
-/** 没记进 P4 的写一笔日志，原因照样交回去 */
-function said(reason: string, what: string) {
-  if (!reason) return undefined
+/** 没记进 P4 的写一笔日志，原因记给办这件事的那次请求、工具调用（untracked.ts） */
+function said(reason: string, what: string, abs: string) {
+  if (!reason) return
+  noteUntracked(abs, reason)
   try {
     c().log?.warn(`UE：${what}没记进 P4`, { why: reason })
   } catch {
     // 没激活（单测）：没有日志可写
   }
-  return reason
 }
 
 /** 目录下（含子目录）的全部文件，绝对路径 */
@@ -177,8 +182,8 @@ const filesIn = async (dir: string) =>
     .filter((e) => e.isFile())
     .map((e) => path.join(e.parentPath, e.name))
 
-/** 改名或移动一个文件 / 文件夹。返回 P4 没记上的原因（磁盘上已经改好了）；磁盘上改不了抛错 */
-export async function moveDocPath(from: string, to: string): Promise<string | undefined> {
+/** 改名或移动一个文件 / 文件夹。磁盘上改不了抛错；改好了、只是 P4 没记上的见 untracked.ts */
+export async function moveDocPath(from: string, to: string): Promise<void> {
   const dir = (await stat(from)).isDirectory()
   const p4 = await p4Of(from)
   const st = await p4?.known(from, dir)
@@ -197,7 +202,7 @@ export async function moveDocPath(from: string, to: string): Promise<string | un
     for (const f of dir ? await filesIn(to) : [to]) await chmod(f, 0o644).catch(() => undefined)
   const moved = p4 && st?.files.length ? await p4.move(from, to, dir) : ''
   markDropped(st?.files)
-  return said(why([st?.error, checkout, moved]), '改名')
+  said(why([st?.error, checkout, moved]), '改名', to)
 }
 
 /** 这个位置可能挂着没提交的删除：刚新建出来的，或者这个进程里标过删除的 */
@@ -206,18 +211,18 @@ export const maybeDropped = (abs: string) => !exists(abs) || dropped.has(slotKey
 /** 写完一份 maybeDropped 的文件后调：P4 里还标着删除的改记成改动（见 P4.revive） */
 export async function reviveDocPath(abs: string): Promise<void> {
   const p4 = await p4Of(abs)
-  if (p4) said(await p4.revive(abs), '重新建的文件')
+  if (p4) said(await p4.revive(abs), '重新建的文件', abs)
 }
 
-/** 删一个文件 / 文件夹（连同里面的全部）。返回 P4 没记上的原因；磁盘上删不掉抛错 */
-export async function removeDocPath(abs: string): Promise<string | undefined> {
+/** 删一个文件 / 文件夹（连同里面的全部）。磁盘上删不掉抛错；删掉了、只是 P4 没记上的见 untracked.ts */
+export async function removeDocPath(abs: string): Promise<void> {
   const dir = (await stat(abs)).isDirectory()
   const p4 = await p4Of(abs)
   const st = await p4?.known(abs, dir)
   await rm(abs, { recursive: dir })
   const failed = st?.files.length ? await p4?.drop(st.files) : ''
   markDropped(st?.files)
-  return said(why([st?.error, failed]), '删除')
+  said(why([st?.error, failed]), '删除', abs)
 }
 
 /**
@@ -234,5 +239,5 @@ export async function copyIntoDocs(from: string, to: string): Promise<void> {
     await chmod(dest, 0o644)
     fresh.push(dest)
   }
-  if (fresh.length) said((await (await p4Of(fresh[0]))?.open('add', fresh)) ?? '', '搬过来的文件')
+  if (fresh.length) said((await (await p4Of(fresh[0]))?.open('add', fresh)) ?? '', '搬过来的文件', to)
 }

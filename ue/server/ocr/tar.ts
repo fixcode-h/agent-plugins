@@ -1,6 +1,7 @@
 import { createReadStream } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { pipeline } from 'node:stream'
 import { createGunzip } from 'node:zlib'
 
 /**
@@ -57,7 +58,8 @@ export async function extractTgz(file: string, dest: string, pick: (name: string
     onDone = undefined
   }
 
-  const gunzip = createReadStream(file).pipe(createGunzip())
+  // 用 pipeline 不用 pipe：读文件出错会传到解压流上，下面的 for await 抛给调用方；中途不读了也会把文件关掉
+  const gunzip = pipeline(createReadStream(file), createGunzip(), () => {})
   for await (const raw of gunzip) {
     let chunk = raw as Buffer
     while (chunk.length) {

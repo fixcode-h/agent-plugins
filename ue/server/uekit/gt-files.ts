@@ -189,10 +189,10 @@ async function changeScenario(
 ) {
   if (action === 'save') return saveScript(f.abs, f.rel, b, expand)
   if (action === 'delete') {
-    const p4 = await removeDocPath(f.abs).catch(() => {
+    await removeDocPath(f.abs).catch(() => {
       throw new BridgeError(t('删不掉 {p}：文件不存在或被占用', { p: f.rel }))
     })
-    return { path: f.rel, ...(p4 ? { p4 } : {}) }
+    return { path: f.rel }
   }
   const doc = await readDoc(f.abs, f.rel)
   if (action === 'replace') return replaceSteps(f.abs, f.rel, doc, b)
@@ -204,9 +204,9 @@ async function changeScenario(
     const to = path.join(dir, `${stemOf(name)}.json`)
     if (to.toLowerCase() !== f.abs.toLowerCase() && (await exists(to)))
       throw new BridgeError(t('同一个目录里已经有 {p}，换个名字', { p: toRel(to) }))
-    const p4 = to !== f.abs ? await moveDocPath(f.abs, to) : undefined
+    if (to !== f.abs) await moveDocPath(f.abs, to)
     await writeWithName(to, doc, name)
-    return { path: toRel(to), ...(p4 ? { p4 } : {}) }
+    return { path: toRel(to) }
   }
   if (action === 'duplicate') {
     const base = typeof doc.name === 'string' && doc.name ? doc.name : path.basename(f.abs, '.json')

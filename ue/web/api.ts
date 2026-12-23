@@ -3,9 +3,25 @@ import type { Target } from '../server/types.ts'
 import { h } from './host.ts'
 import { keep, kept } from './keep.ts'
 
-/** 插件接口：/api/plugins/ue/ 下（server/api.ts）。出错时服务端回 { error }，这里抛出来给界面原样显示 */
+/** 同一句说明多久内不再弹：P4 一直连不上时，连着存几次只提示一次 */
+const TOLD_MS = 5 * 60_000
+const told = new Map<string, number>()
+
+/** 磁盘上改好了、P4 没记上（server/doc-files/untracked.ts）：不说的话要到提交时才发现库里还是旧的 */
+function warnUntracked(text: string) {
+  const at = Date.now()
+  if (at - (told.get(text) ?? -TOLD_MS) < TOLD_MS) return
+  told.set(text, at)
+  h().toast.error(text)
+}
+
+/**
+ * 插件接口：/api/plugins/ue/ 下（server/api.ts）。出错时服务端回 { error }，这里抛出来给界面原样显示；
+ * 改了文件却没记进 P4 的带着 untracked，在这里统一提示，各个存盘的地方不用自己管
+ */
 async function unwrap<T>(p: Promise<T>): Promise<T> {
-  const r = (await p) as T & { error?: string }
+  const r = (await p) as T & { error?: string; untracked?: string }
+  if (r && typeof r === 'object' && 'untracked' in r && r.untracked) warnUntracked(r.untracked)
   if (r && typeof r === 'object' && 'error' in r && r.error) throw new Error(r.error)
   return r
 }

@@ -2,6 +2,7 @@ import { createReadStream } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
+import { pipeline } from 'node:stream'
 import { createGunzip } from 'node:zlib'
 import type { UeProject } from '../types.ts'
 import type { IndexAsset, IndexLua, Mounts } from './types.ts'
@@ -85,7 +86,9 @@ function nativeOf(gc: string, bps: Map<string, { pc: string; npc: string }>) {
 /** 解析 blueprints.jsonl.gz；格式不对返回空（调用方退回扫磁盘） */
 export async function readUetovsAssets(found: Found, root: string, mounts: Mounts): Promise<IndexAsset[] | undefined> {
   const prefix = norm(path.resolve(root)) + '/'
-  const lines = createInterface({ input: createReadStream(found.file).pipe(createGunzip()), crlfDelay: Infinity })
+  // 用 pipeline 不用 pipe：文件刚被 UEToVS 换掉、读不了时，错误要传到解压流上，下面的 catch 才接得住
+  const input = pipeline(createReadStream(found.file), createGunzip(), () => {})
+  const lines = createInterface({ input, crlfDelay: Infinity })
   const rows: { objectPath: string; file: string; pc: string; npc: string; isBp: boolean }[] = []
   let first = true
   try {

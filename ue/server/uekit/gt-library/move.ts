@@ -109,11 +109,10 @@ async function moveHistory(projectRoot: string, moves: PathMove[]) {
 export async function moveEntry(projectRoot: string, a: LibArgs) {
   const r = await resolveMove(projectRoot, a)
   if (same(r)) return { path: r.to.rel, refs: 0, files: 0, history: 0 }
-  let p4: string | undefined
   if (r.from.abs !== r.to.abs) {
     await mkdir(path.dirname(r.to.abs), { recursive: true })
     // 排在这份脚本正在存的那一次（gt-files.ts）后面：存盘要等 P4 签出，先挪走的话它会在老地方又写出一份
-    p4 = await editingDoc(r.from.abs, () => moveDocPath(r.from.abs, r.to.abs)).catch((e: Error) => {
+    await editingDoc(r.from.abs, () => moveDocPath(r.from.abs, r.to.abs)).catch((e: Error) => {
       throw new Error(t('移动失败：{p}（{e}）', { p: r.from.rel, e: e.message }))
     })
     // 「AI 整理」留的原录制备份（<文件>.json.bak）跟着脚本走；文件夹里的本来就一起挪了
@@ -141,5 +140,5 @@ export async function moveEntry(projectRoot: string, a: LibArgs) {
     if (n) files++
   }
   const history = await moveHistory(projectRoot, r.moves).catch(() => 0)
-  return { path: r.to.rel, refs, files, history, ...(p4 ? { p4 } : {}) }
+  return { path: r.to.rel, refs, files, history }
 }

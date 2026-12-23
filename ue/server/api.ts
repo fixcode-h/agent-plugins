@@ -25,6 +25,7 @@ import { precheck } from './precheck.ts'
 import { luaDebugRoute } from './lua-debug/api.ts'
 import { DEFAULT_PERMS, getProject, listProjects, patchProject, removeProject, saveProject } from './registry.ts'
 import { editingDoc } from './doc-files/write.ts'
+import { withUntracked } from './doc-files/untracked.ts'
 import { objLibFile, writeObjLib } from './obj-lib/store.ts'
 import {
   GM_EVENT,
@@ -113,7 +114,14 @@ async function register(b: Body) {
   return { project: p, jobs: jobs.map((j) => j.id) }
 }
 
+/** 网页的一次请求：这期间改了文件却没记进 P4 的，说明放在返回的 untracked 里，网页统一提示（ue/web/api.ts 的 unwrap） */
 export async function handle(req: Request): Promise<Response> {
+  const { result: res, untracked } = await withUntracked(() => route(req))
+  if (!untracked || !res.headers.get('content-type')?.includes('json')) return res
+  return json({ ...((await res.json()) as object), untracked }, res.status)
+}
+
+async function route(req: Request): Promise<Response> {
   const url = new URL(req.url)
   const parts = url.pathname.split('/').filter(Boolean).map(decodeURIComponent)
   const post = req.method === 'POST'
