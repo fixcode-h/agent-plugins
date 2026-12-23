@@ -53,6 +53,8 @@ const ctx = {
   config: () => cfg,
   log: { info: () => {}, warn: (m, d) => console.warn('[warn]', m, d ?? '') },
   t: (s, v) => s.replace(/\{(\w+)\}/g, (_, k) => String(v?.[k] ?? '')),
+  // 页面推送（插件接口 7）：激活时就要登记「页面断开」，冒烟测试没有打开着的页面
+  pages: { push: () => 0, open: () => false, onClose: () => () => {} },
   // 项目能力（插件接口 9）：记下插件替哪些项目打开了自己
   projects: {
     enabled: async (id) => enabledFor.has(id),
