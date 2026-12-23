@@ -1,6 +1,6 @@
 import { readdir, readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
-import { writeDocFile } from '../doc-files/write.ts'
+import { editingDoc, writeDocFile } from '../doc-files/write.ts'
 import { BridgeError } from '../instances.ts'
 import { t } from '../util.ts'
 import { insideProject } from './gt-files.ts'
@@ -44,15 +44,19 @@ export async function forgeSaveConfig(
   b: { root?: unknown; path?: unknown; text?: unknown; mtime?: unknown },
 ) {
   const f = configFile(projectRoot, b)
-  if (typeof b.text !== 'string') throw new BridgeError(t('没有要保存的内容'))
-  const st = await stat(f.abs).catch(() => undefined)
-  if (!st?.isFile()) throw new BridgeError(t('文件不存在：{p}', { p: f.rel }))
-  // 打开编辑后文件又被别人存过：不覆盖，让用户先看新内容
-  if (b.mtime && st.mtime.toISOString() !== String(b.mtime))
-    throw new BridgeError(t('这份配置在你编辑时被改过了（编辑器或 Agent 存过盘）：先放弃修改看新内容，再重新编辑'))
-  await writeDocFile(f.abs, b.text)
-  const after = await stat(f.abs)
-  return { path: f.rel, mtime: after.mtime.toISOString() }
+  const text = b.text
+  if (typeof text !== 'string') throw new BridgeError(t('没有要保存的内容'))
+  // 核对和写入之间要等 P4 签出：和 Agent 按段改（forge-section.ts）排一个队，不然都核对过了才先后写，前一次就丢了
+  return editingDoc(f.abs, async () => {
+    const st = await stat(f.abs).catch(() => undefined)
+    if (!st?.isFile()) throw new BridgeError(t('文件不存在：{p}', { p: f.rel }))
+    // 打开编辑后文件又被别人存过：不覆盖，让用户先看新内容
+    if (b.mtime && st.mtime.toISOString() !== String(b.mtime))
+      throw new BridgeError(t('这份配置在你编辑时被改过了（编辑器或 Agent 存过盘）：先放弃修改看新内容，再重新编辑'))
+    await writeDocFile(f.abs, text)
+    const after = await stat(f.abs)
+    return { path: f.rel, mtime: after.mtime.toISOString() }
+  })
 }
 
 /** 项目模板：_templates 下的 .json，每份原文带回去由页面解析（坏的也列出来，页面标「读不懂」） */

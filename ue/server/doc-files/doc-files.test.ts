@@ -255,6 +255,34 @@ test('内容没变的不写、不签出：只改了对象列表时 gm.json 不�
   )
 })
 
+test('AssetForge 配置：几处差不多同时改同一份，不互相盖掉', posix, async () => {
+  inDepot('w.json', { fragment: 'umg' })
+  const mtime = statSync(at('w.json')).mtime.toISOString()
+  const save = (x: number) => forgeSaveConfig(project, { root, path: 'w.json', text: `{"x":${x}}`, mtime })
+  const two = await Promise.allSettled([save(1), save(22)])
+  assert.deepEqual(
+    two.map((r) => r.status),
+    ['fulfilled', 'rejected'],
+  )
+  assert.equal(read('w.json').x, 1)
+  const made = await Promise.allSettled(
+    [1, 2].map((x) => forgeCreateConfig(project, { root, path: 'n.json', text: `{"x":${x}}` })),
+  )
+  assert.deepEqual(
+    made.map((r) => r.status),
+    ['fulfilled', 'rejected'],
+  )
+})
+
+test('正在存的脚本马上改名：等存完再挪，不会在老地方又写出一份', posix, async () => {
+  inDepot('a.json')
+  const saving = scenarioAction(project, { root, path: 'a.json', action: 'save', text: '{"name":"a","steps":[7]}' })
+  await lib('move', { path: 'a.json', name: 'b' })
+  await saving
+  assert.equal(existsSync(at('a.json')), false)
+  assert.deepEqual(read('b.json'), { name: 'b', steps: [7] })
+})
+
 test('P4 连不上时改名、删除照样做，返回里说明没记进 P4；移走的去掉只读，以后还存得进去', posix, async () => {
   inDepot('a.json')
   inDepot('b.json')

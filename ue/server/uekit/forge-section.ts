@@ -10,7 +10,7 @@ import {
   resolveInclude,
   sectionText,
 } from '../../shared/forge-doc/index.ts'
-import { writeDocFile } from '../doc-files/write.ts'
+import { editingDoc, writeDocFile } from '../doc-files/write.ts'
 import { forgeConfigRoot } from './forge-disk.ts'
 
 /**
@@ -46,9 +46,15 @@ async function readText(abs: string, rel: string) {
 export async function forgeSection(projectRoot: string, a: Record<string, unknown>) {
   const config = slash(String(a.config ?? '')).replace(/^\//, '')
   if (!config) throw new Error('section 要和 config（相对配置根的配置路径）一起给')
-  const id = String(a.section ?? '')
   const rootAbs = await forgeConfigRoot(projectRoot)
   const mainAbs = inRoot(rootAbs, config)
+  const run = () => sectionOf(rootAbs, config, mainAbs, a)
+  // 写的一件件来：Agent 常常一次交几段（同一条消息里几个调用），各读各的旧内容会互相盖掉
+  return typeof a.text === 'string' ? editingDoc(mainAbs, run) : run()
+}
+
+async function sectionOf(rootAbs: string, config: string, mainAbs: string, a: Record<string, unknown>) {
+  const id = String(a.section ?? '')
   const mainText = await readText(mainAbs, config)
   const ids = sectionIdsOf(mainText)
   const all = findSections(mainText, ids)
