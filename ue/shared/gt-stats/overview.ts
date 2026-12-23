@@ -3,7 +3,7 @@
  * 交给这里算出总览页要画的东西。前后端都不各算一份，单测只测这里。
  *
  * - 一次运行的结论：passed / failed / blocked（前置不满足）/ aborted（游戏被停止）/ flaky（失败后自动重跑过了，包 C 的 M4）。
- *   blocked、aborted 不是测试结论，算通过率和「时好时坏」时跳过
+ *   blocked、aborted 不是测试结论，算通过率和「时好时坏」时跳过；人按了停止的也是 aborted，另带 cancelled（GameTest 2.21.0）
  * - 按表跑的一行（history 的键是「场景#行名」）当成一条单独的线，名字后面带行名
  */
 
@@ -22,6 +22,7 @@ export interface GtHistoryEntry {
   row?: string
   category?: string
   abortedReason?: string
+  cancelled?: boolean
 }
 
 /** 一条线的状态：新坏的（上一次过、这次没过）、一直红、时好时坏、正常（最近一次通过）、没结论（只有 b / a） */
@@ -35,7 +36,16 @@ export interface GtOverviewLine {
   name: string
   tags: string[]
   /** 最近 MATRIX_COLS 次，最新在前 */
-  cells: { outcome: GtRunOutcome; runId?: string; at?: string; ms?: number; step?: number; message?: string }[]
+  cells: {
+    outcome: GtRunOutcome
+    /** 人按了停止（outcome 是 aborted） */
+    cancelled?: boolean
+    runId?: string
+    at?: string
+    ms?: number
+    step?: number
+    message?: string
+  }[]
   /** 通过率（0–1），只算有结论的；一次都没有时没有这个字段 */
   passRate?: number
   /** 最近一次的耗时 */
@@ -157,6 +167,7 @@ export function buildLines(
     if (!m || (tag && !m.tags.includes(tag))) continue
     const cells = list.slice(0, MATRIX_COLS).map((e) => ({
       outcome: outcomeOfEntry(e),
+      ...(e.cancelled ? { cancelled: true } : {}),
       ...(e.runId ? { runId: e.runId } : {}),
       ...(e.startedAtUtc ? { at: e.startedAtUtc } : {}),
       ...(typeof e.durationMs === 'number' ? { ms: e.durationMs } : {}),

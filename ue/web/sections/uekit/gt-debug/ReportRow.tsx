@@ -25,6 +25,20 @@ export function Times({ n }: { n?: number }) {
   )
 }
 
+/** onFail: retry 重做过的步骤（GameTest 2.21.0）：前面失败的那几次不列，不标出来就看不出这一步偶尔会失败 */
+function Redone({ n }: { n?: number }) {
+  if (!n) return null
+  return (
+    <span
+      data-gt-retried={n}
+      className="ue:shrink-0 ue:rounded-sm ue:bg-warning/12 ue:px-1 ue:text-caption ue:text-warning"
+      title={t('前 {n} 次没通过，按「失败了：重试」又做了一遍；这里是最后一次的结果', { n })}
+    >
+      {t('重试过 {n} 次', { n })}
+    </span>
+  )
+}
+
 /** 一行的名字：脚本里能对上节点的用节点标题，否则用记录里的 title / note / 动作名；块、调用还没记录时用路径 */
 export function reportRowName(row: TreeRow<ReportStep>, doc?: GtScript) {
   const s = row.step
@@ -121,6 +135,7 @@ export function ReportRow({
           </span>
           {kids > 0 && <span className="ue:shrink-0 ue:text-caption ue:text-subtle">{t('{n} 步', { n: kids })}</span>}
           <Times n={row.times} />
+          <Redone n={s?.retried} />
           {s?.auto && (
             <span className="ue:inline-flex ue:shrink-0">
               <Badge tone="muted" title={t('GameTest 自己加的步骤，脚本里没有')}>

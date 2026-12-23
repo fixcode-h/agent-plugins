@@ -35,3 +35,9 @@ test('有 failedPath 按路径：段里的步骤、外面的段、后面的步�
 test('旧记录只有序号、场景里有块：对不上', () => {
   assert.equal(stepMark(run({ succeeded: false, failedStep: 2 }), top(1), true), 'u')
 })
+
+test('人停的那次（GameTest 2.21.0 cancelled）没记停在哪：不能当成每步都通过', () => {
+  const r = { runId: 'r', succeeded: false, outcome: 'aborted', cancelled: true }
+  assert.equal(stepMark(r, top(0)), 'u')
+  assert.equal(stepMark(r, { key: 'steps.1.do.1', slot: 'steps.1.do', i: 1 }, true), 'u')
+})

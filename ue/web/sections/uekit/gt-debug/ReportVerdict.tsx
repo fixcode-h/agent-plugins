@@ -21,9 +21,15 @@ export function verdictOf(x: {
   total: number
   firstBad?: ReportStep
   aborted?: string
+  /** onFail: retry 一共重做了几次（GameTest 2.21.0） */
+  retried?: number
   doc?: GtScript
 }): Verdict {
-  const meta = [t('共 {n} 步', { n: x.total }), x.warned > 0 && t('{n} 条警告', { n: x.warned })]
+  const meta = [
+    t('共 {n} 步', { n: x.total }),
+    !!x.retried && t('重试过 {n} 次', { n: x.retried }),
+    x.warned > 0 && t('{n} 条警告', { n: x.warned }),
+  ]
     .filter(Boolean)
     .join(' · ')
   if (x.outcome === 'aborted')
@@ -31,6 +37,13 @@ export function verdictOf(x: {
       outcome: 'aborted',
       title: t('游戏中途被停止：测试没跑完'),
       detail: [x.aborted, t('不代表脚本有错：直接重跑，预备段会自动重开游戏')].filter(Boolean).join(' · '),
+      meta,
+    }
+  if (x.outcome === 'cancelled')
+    return {
+      outcome: 'cancelled',
+      title: t('已停止'),
+      detail: [x.aborted, t('不算失败，不会自动重跑')].filter(Boolean).join(' · '),
       meta,
     }
   if (x.outcome === 'flaky')

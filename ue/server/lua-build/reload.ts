@@ -2,6 +2,7 @@ import { runOp, type OpCtx } from '../ops.ts'
 import { t } from '../util.ts'
 import { matchLoaded, normModule } from './module-names.ts'
 import { fetchReloadSources, reloadToolId } from './reload-tool.ts'
+import { reloadOutcome, type LuaReloadRes } from '../../shared/lua-reload/result.ts'
 
 export { matchLoaded, normModule }
 
@@ -11,15 +12,6 @@ export { matchLoaded, normModule }
  * 只重载这次编过、而且游戏里已经加载了的模块：没加载的模块用到时自然读新文件，用 require 兜底去重载反而会提前加载它、跑它的初始化。
  * UE 没开、桥接旧没有这个操作时不算编译失败，把原因写进输出，用户看得到（面板硬规则：错误一律显示）
  */
-interface ReloadItem {
-  module: string
-  ok: boolean
-  mode?: string
-  error?: string
-  /** UELink 2.27：和已加载的不一样的函数数，0 = 加载回来的还是旧代码 */
-  changed?: number
-}
-
 export async function reloadModules(ctx: OpCtx, modules: string[]) {
   try {
     let wanted = [...new Set(modules)]
@@ -48,20 +40,16 @@ export async function reloadModules(ctx: OpCtx, modules: string[]) {
         }
       sources = f.sources
     }
-    const r = (await runOp(ctx, 'lua.reload', { modules: wanted, ...(sources ? { sources } : {}) }, 60000)) as {
-      items?: ReloadItem[]
-      note?: string
-    }
-    const items = r.items ?? []
-    const done = items.filter((x) => x.ok).map((x) => x.module)
-    const failed = items.filter((x) => !x.ok)
-    // 加载回来的和原来一模一样（UELink 2.27 的 changed=0）：luac 项目没编、或文件改错了，明说，不让人以为生效了
-    const same = items.filter((x) => x.ok && x.changed === 0).map((x) => x.module)
+    const args = { modules: wanted, ...(sources ? { sources } : {}) }
+    const r = (await runOp(ctx, 'lua.reload', args, 60000)) as LuaReloadRes
+    // same：加载回来的和原来一模一样（luac 项目没编、或文件改错了），明说，不让人以为生效了；没走完堆的话 UE 的 note 里会写
+    const { done, failed, same, ms } = reloadOutcome(r)
     const tail = [
       skipped ? t('{n} 个没加载的跳过', { n: skipped }) : '',
       same.length
         ? t('{n} 个模块加载回来的和原来一模一样，改动没进去：{list}', { n: same.length, list: same.join(', ') })
         : '',
+      ms !== undefined ? t('用时 {d}', { d: `${ms} ms` }) : '',
       r.note ?? '',
     ].filter(Boolean)
     const message = failed.length

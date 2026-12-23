@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import { OutcomeIcon } from './gt-run/outcome.tsx'
 import { h, t } from '../../host.ts'
+import { gameStoppedOf } from './gt-batch.ts'
 import { ms } from './gt-run/step-parts.tsx'
 
 /** 批量运行（gt.run tag= / scenarios=）的进度和结果：作业状态和 gt.job 事件里的 batch */
@@ -22,6 +23,8 @@ export interface GtBatchItem {
   status: 'pending' | 'running' | 'passed' | 'failed' | 'error' | 'skipped' | string
   runId?: string
   message?: string
+  /** 人按了停止的那个场景（GameTest 2.21.0，status 仍是 aborted） */
+  cancelled?: boolean
   failedStep?: number
   durationMs?: number
 }
@@ -36,15 +39,17 @@ export interface GtBatch {
   failed: number
   /** 前置不满足的场景数（GameTest 2.8.0） */
   blocked?: number
-  /** 游戏中途被停的场景数（GameTest 2.10.0） */
+  /** 没跑完就停了的场景数（GameTest 2.10.0）；其中 cancelled 个是人停的（2.21.0），其余是游戏没了 */
   aborted?: number
+  cancelled?: number
   /** 失败后自动重跑才通过的场景数（GameTest 2.13.0，算不通过） */
   flaky?: number
   skipped?: number
   items?: GtBatchItem[]
 }
 
-function ItemIcon({ s }: { s: string }) {
+function ItemIcon({ s, cancelled }: { s: string; cancelled?: boolean }) {
+  if (cancelled) return <OutcomeIcon outcome="cancelled" className="ue:h-3.5 ue:w-3.5" />
   if (s === 'running') return <Loader2 className="ue:h-3.5 ue:w-3.5 ue:shrink-0 ue:animate-spin ue:text-warning" />
   if (s === 'passed') return <CircleCheck className="ue:h-3.5 ue:w-3.5 ue:shrink-0 ue:text-success" />
   if (s === 'failed' || s === 'error') return <CircleX className="ue:h-3.5 ue:w-3.5 ue:shrink-0 ue:text-danger" />
@@ -76,6 +81,7 @@ export function GtBatchBar({
   const items = batch.items ?? []
   const done = items.filter((x) => !['pending', 'running'].includes(x.status)).length
   const running = items.findIndex((x) => x.status === 'running')
+  const gameStopped = gameStoppedOf(batch)
   return (
     <section className="ue:flex ue:max-h-[40%] ue:min-h-0 ue:shrink-0 ue:flex-col ue:border-b ue:border-line">
       <header
@@ -107,8 +113,11 @@ export function GtBatchBar({
         {(batch.flaky ?? 0) > 0 && (
           <span className="ue:text-danger ue:tabular-nums">{t('时好时坏 {n}', { n: batch.flaky ?? 0 })}</span>
         )}
-        {(batch.aborted ?? 0) > 0 && (
-          <span className="ue:text-warning ue:tabular-nums">{t('游戏被停止 {n}', { n: batch.aborted ?? 0 })}</span>
+        {gameStopped > 0 && (
+          <span className="ue:text-warning ue:tabular-nums">{t('游戏被停止 {n}', { n: gameStopped })}</span>
+        )}
+        {(batch.cancelled ?? 0) > 0 && (
+          <span className="ue:text-muted ue:tabular-nums">{t('已停止 {n}', { n: batch.cancelled ?? 0 })}</span>
         )}
         {(batch.blocked ?? 0) > 0 && (
           <span className="ue:text-warning ue:tabular-nums">{t('前置不满足 {n}', { n: batch.blocked ?? 0 })}</span>
@@ -140,7 +149,7 @@ export function GtBatchBar({
               onClick={() => onOpen?.(x.scenario)}
               className="ue:grid ue:h-8 ue:w-full ue:cursor-pointer ue:grid-cols-[18px_minmax(0,1fr)_auto] ue:items-center ue:gap-2 ue:border-t ue:border-line/55 ue:px-4 ue:text-left ue:text-footnote ue:hover:bg-sel/50"
             >
-              <ItemIcon s={x.status} />
+              <ItemIcon s={x.status} cancelled={x.cancelled} />
               <span className="ue:flex ue:min-w-0 ue:items-center ue:gap-2">
                 <span className="ue:truncate ue:text-fg">{x.name || x.scenario}</span>
                 {x.row && <span className="ue:shrink-0 ue:font-mono ue:text-muted">{x.row}</span>}
@@ -148,12 +157,16 @@ export function GtBatchBar({
                   <span
                     className={cn(
                       'ue:min-w-0 ue:truncate',
-                      x.status === 'blocked' || x.status === 'aborted' ? 'ue:text-warning' : 'ue:text-danger',
+                      x.cancelled
+                        ? 'ue:text-muted'
+                        : x.status === 'blocked' || x.status === 'aborted'
+                          ? 'ue:text-warning'
+                          : 'ue:text-danger',
                     )}
                   >
                     {x.status === 'blocked'
                       ? t('预备：{m}', { m: x.message })
-                      : x.status === 'aborted'
+                      : x.status === 'aborted' && !x.cancelled
                         ? t('游戏被停止：{m}', { m: x.message })
                         : x.failedStep
                           ? t('第 {n} 步：{m}', { n: x.failedStep, m: x.message })

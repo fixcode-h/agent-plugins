@@ -124,6 +124,31 @@ test('最近运行、历史、报告：读 Saved/GameTest，旧报告不算验�
   await assert.rejects(gtFromDisk(root, 'gt.report', { runId: 'nope' }), /找不到/)
 })
 
+test('产物目录名：旧的 <名>-<时间> 和 GameTest 2.21.0 的 <名>-<行>-<时间>-<序号> 都按 runId 找得到，人停的带 cancelled', async () => {
+  const root = path.join(base, 'e')
+  const out = path.join(root, 'Saved', 'GameTest')
+  const rep = (runId: string, extra = {}) => ({ runId, name: '购买', succeeded: false, steps: [], ...extra })
+  await json(path.join(out, '购买-20261115-080000', 'report.json'), rep('old-1'))
+  await json(path.join(out, '购买-金币-20261223-080000-7', 'report.json'), rep('new-7'))
+  await json(
+    path.join(out, '购买-钻石-20261223-080000-8', 'report.json'),
+    rep('new-8', { outcome: 'aborted', cancelled: true }),
+  )
+  // 清理后还留着的回包目录不是产物
+  await json(path.join(out, 'responses', 'job.json'), rep('resp'))
+  for (const [id, dir] of [
+    ['old-1', '购买-20261115-080000'],
+    ['new-7', '购买-金币-20261223-080000-7'],
+    ['new-8', '购买-钻石-20261223-080000-8'],
+  ]) {
+    const r = (await gtFromDisk(root, 'gt.report', { runId: id })) as unknown as { outputDir: string }
+    assert.equal(r.outputDir, `Saved/GameTest/${dir}`)
+  }
+  const { runs } = (await gtFromDisk(root, 'gt.runs', {})) as unknown as { runs: Record<string, unknown>[] }
+  assert.deepEqual(runs.map((x) => x.runId).sort(), ['new-7', 'new-8', 'old-1'])
+  assert.equal(runs.find((x) => x.runId === 'new-8')?.cancelled, true)
+})
+
 test('报告太长：只回摘要和 file，和 UE 的写法一样', async () => {
   const root = path.join(base, 'd')
   const steps = Array.from({ length: 400 }, (_, i) => ({ index: i, status: 'passed', message: 'x'.repeat(40) }))
