@@ -1,0 +1,24 @@
+// 核对 ue 的手写声明 ue/server/panel-modules.d.ts 和面板真实导出（scripts/lib/panel-modules.mjs 生成 check.ts 后跑）。
+// 面板源码里的 @/、@shared/ 接回 .panel；第三方包两边都用面板的那一份，不然两份 @types/react 互相不认
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["node"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "allowImportingTsExtensions": true,
+    "preserveSymlinks": true,
+    "paths": {
+      "@/*": ["../../../.panel/web/src/*"],
+      "@shared/*": ["../../../.panel/shared/*"],
+      "*": ["../../../.panel/node_modules/@types/*", "../../../.panel/node_modules/*"]
+    }
+  },
+  "files": ["../../../.tmp/panel-modules/check.ts", "../../../ue/server/panel-modules.d.ts"]
+}

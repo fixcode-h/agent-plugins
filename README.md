@@ -28,7 +28,7 @@
 
 ```bash
 npm install
-npm run check                 # 类型检查、漏翻检查、plugins.json 和各插件对得上；有 .panel 时再核对 sdk/ 副本和面板一致
+npm run check                 # 类型检查、漏翻检查、plugins.json 和各插件对得上；有 .panel 时再核对 sdk/ 副本、UE 手写的面板模块声明和面板一致
 npm run build                 # 所有插件 → dist/<id>/ 和 dist/<id>-<版本>.zip
 npm run build -- ue           # 只构建一个
 npm run panel                 # 准备 .panel（面板源码）：所有插件的单测、ui-design 这类照面板源码布局放文件的插件的类型检查要用
