@@ -1,7 +1,7 @@
 import path from 'node:path'
 import { findEngine, installedEngines } from './engine-locate.ts'
 import type { EngineInfo, UeProject } from './types.ts'
-import { exists, readJson } from './util.ts'
+import { exists, readJsonLoose } from './util.ts'
 
 /**
  * 新会话开头给 Agent 的「本项目引擎」事实（Agent 写代码能力分析 A4）：
@@ -27,7 +27,7 @@ function otherEngines() {
  * 每个新会话按 .uproject 现在的内容重新判断；EngineAssociation 没变、存的目录还在时直接用存的，不再去找
  */
 async function current(p: UeProject): Promise<{ engine: EngineInfo; cpp: boolean }> {
-  const desc = await readJson<{ EngineAssociation?: string; Modules?: unknown[] }>(p.uproject, {})
+  const desc = await readJsonLoose<{ EngineAssociation?: string; Modules?: unknown[] }>(p.uproject, {})
   const association = desc.EngineAssociation ?? p.engine.association
   const cpp = p.cpp || exists(path.join(p.root, 'Source')) || (desc.Modules?.length ?? 0) > 0
   if (association === p.engine.association && p.engine.dir && exists(path.join(p.engine.dir, 'Engine')))

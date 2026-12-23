@@ -1,9 +1,9 @@
 import { existsSync } from 'node:fs'
 import path from 'node:path'
-import { OBJ_LIB_VERSION, ObjLib, parseObjLib, type ObjLib as Lib } from '../../shared/obj-lib/schema.ts'
+import { emptyObjLib, OBJ_LIB_VERSION, ObjLib, parseObjLib, type ObjLib as Lib } from '../../shared/obj-lib/schema.ts'
 import { docsRoot } from '../doc-root.ts'
 import type { UeProject } from '../types.ts'
-import { c, readJson, writeJson } from '../util.ts'
+import { badVersion, c, readJson, shaped, writeJson } from '../util.ts'
 
 type P = Pick<UeProject, 'id' | 'root' | 'gmStore'>
 
@@ -19,10 +19,17 @@ export const objLibFile = (p: P) =>
  */
 export async function readObjLib(p: P, gmFile: string, gmRaw?: unknown): Promise<Lib> {
   const file = objLibFile(p)
-  if (existsSync(file)) return parseObjLib(await readJson<unknown>(file, null))
+  if (existsSync(file)) {
+    const cur = await readJson<unknown>(file, null)
+    const lib = shaped(file, () => parseObjLib(cur))
+    if (!lib) throw badVersion(file, (cur as { version?: unknown }).version)
+    return lib
+  }
   const raw = (gmRaw === undefined ? await readJson<unknown>(gmFile, null) : gmRaw) as Record<string, unknown> | null
-  if (!raw || typeof raw !== 'object' || !('objects' in raw || 'objFolders' in raw)) return parseObjLib(null)
-  const lib = ObjLib.parse({ version: OBJ_LIB_VERSION, objects: raw.objects ?? [], objFolders: raw.objFolders ?? [] })
+  if (!raw || typeof raw !== 'object' || !('objects' in raw || 'objFolders' in raw)) return emptyObjLib()
+  const lib = shaped(gmFile, () =>
+    ObjLib.parse({ version: OBJ_LIB_VERSION, objects: raw.objects ?? [], objFolders: raw.objFolders ?? [] }),
+  )
   await writeJson(file, lib)
   const { objects: _o, objFolders: _f, ...rest } = raw
   await writeJson(gmFile, rest)
@@ -30,11 +37,14 @@ export async function readObjLib(p: P, gmFile: string, gmRaw?: unknown): Promise
   return lib
 }
 
-/** 写对象库：和现在的一样就不写（GM 页整份存 gm.json 时也会带上对象列表，没改就别动文件、免得版本管理里多一笔） */
-export async function writeObjLib(p: P, data: Pick<Lib, 'objects' | 'objFolders'>) {
+/**
+ * 写对象库：和现在的一样就不写（GM 页整份存 gm.json 时也会带上对象列表，没改就别动文件、免得版本管理里多一笔）。
+ * 现有的读不通就抛错不写：坏文件（合并冲突）里还有别人存的对象；还没拆出来、gm.json 又坏了的时候也一样，
+ * 先写一份新的 objects.json，gm.json 里那份对象列表以后就再也不读了
+ */
+export async function writeObjLib(p: P, gmFile: string, data: Pick<Lib, 'objects' | 'objFolders'>) {
   const next = ObjLib.parse({ version: OBJ_LIB_VERSION, ...data })
-  const file = objLibFile(p)
-  const cur = existsSync(file) ? await readJson<unknown>(file, null) : null
-  if (JSON.stringify(cur) !== JSON.stringify(next)) await writeJson(file, next)
+  const cur = await readObjLib(p, gmFile)
+  if (JSON.stringify(cur) !== JSON.stringify(next)) await writeJson(objLibFile(p), next)
   return next
 }

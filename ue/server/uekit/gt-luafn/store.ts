@@ -1,5 +1,7 @@
 import path from 'node:path'
 import {
+  emptyLuaFnStore,
+  LUAFN_VERSION,
   LuaFnStore as LuaFnSchema,
   parseLuaFnStore,
   type LuaFnStore,
@@ -8,7 +10,7 @@ import { luaFnIssues } from '../../../shared/gt-script/luafn/check.ts'
 import { docsRoot } from '../../doc-root.ts'
 import { GM_EVENT } from '../../store.ts'
 import type { UeProject } from '../../types.ts'
-import { c, readJson, writeJson } from '../../util.ts'
+import { badVersion, c, JsonFileError, readJson, t, writeJson } from '../../util.ts'
 
 /**
  * GameTest 的 Lua 函数库（shared/gt-script/luafn/schema.ts）：和 gm.json、objects.json 放在一起（用户 2026-11-28：
@@ -22,16 +24,38 @@ export const luaFnFile = (p: P) =>
     ? path.join(c().dataDir, 'gm', `${encodeURIComponent(p.id)}.gametest-lua.json`)
     : path.join(docsRoot(p), 'AgentPanel', 'UE', 'gametest-lua.json')
 
-/** 读函数库：文件没有时是空的；格式不对时给空的 + error（编辑页、校验显示出来，不悄悄当没有） */
+/**
+ * 读函数库：文件没有时是空的；文件坏了、版本不认识、格式不对时给空的 + error（编辑页、校验显示出来，不悄悄当没有）。
+ * 要拿函数去展开、检查的用 needLuaFns：空的函数库会让每个用到的函数都报「函数库里没有」，看不出是文件坏了
+ */
 export async function readLuaFns(p: P): Promise<{ store: LuaFnStore; file: string; error?: string }> {
   const file = luaFnFile(p)
-  const raw = await readJson<unknown>(file, null)
-  return { ...parseLuaFnStore(raw), file }
+  try {
+    const raw = await readJson<{ version?: unknown } | null>(file, null)
+    if (raw?.version !== undefined && raw.version !== LUAFN_VERSION) throw badVersion(file, raw.version)
+    const r = parseLuaFnStore(raw)
+    return {
+      store: r.store,
+      file,
+      ...(r.error ? { error: t('{file} 的格式不对：{why}', { file, why: r.error }) } : {}),
+    }
+  } catch (e) {
+    return { store: emptyLuaFnStore(), file, error: (e as Error).message }
+  }
+}
+export async function needLuaFns(p: P): Promise<LuaFnStore> {
+  const r = await readLuaFns(p)
+  if (r.error) throw new JsonFileError(r.file, r.error)
+  return r.store
 }
 
-/** 整份写回：按契约校验，函数名不许重复、不许有类结构（一处不对整份不写，原因写清楚） */
+/**
+ * 整份写回：按契约校验，函数名不许重复、不许有类结构（一处不对整份不写，原因写清楚）。
+ * 现有的读不通就不写：页面上看到的是空的，存回去就把坏文件里别人写的函数全盖掉了
+ */
 export async function writeLuaFns(p: P, data: unknown) {
   const next = LuaFnSchema.parse(data)
+  await needLuaFns(p)
   const seen = new Set<string>()
   const bad: string[] = []
   for (const f of next.fns) {

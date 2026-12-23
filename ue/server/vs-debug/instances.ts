@@ -1,8 +1,8 @@
-import { execFile } from 'node:child_process'
 import { readdir } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { readJson } from '../util.ts'
+import { csvCols, heavyQuery, procsNamed } from '../launch/proc-probe.ts'
+import { readJsonLoose, run } from '../util.ts'
 import type { Endpoint } from './protocol.ts'
 
 /**
@@ -42,7 +42,7 @@ export async function listVsInstances(): Promise<VsInstance[]> {
   const names = (await readdir(dir).catch(() => [] as string[])).filter((n) => /^\d+\.json$/i.test(n))
   const out: VsInstance[] = []
   for (const n of names) {
-    const endpoint = await readJson<Endpoint | null>(path.join(dir, n), null)
+    const endpoint = await readJsonLoose<Endpoint | null>(path.join(dir, n), null)
     if (!endpoint || typeof endpoint.pipe !== 'string' || typeof endpoint.token !== 'string') continue
     const pid = Number(endpoint.pid ?? n.replace(/\.json$/i, ''))
     if (!Number.isFinite(pid) || !pidAlive(pid)) continue
@@ -63,7 +63,7 @@ export interface VsWindow {
 export function parseTasklist(text: string): VsWindow[] {
   const out: VsWindow[] = []
   for (const line of text.split(/\r?\n/)) {
-    const cols = [...line.matchAll(/"((?:[^"]|"")*)"/g)].map((m) => m[1].replace(/""/g, '"'))
+    const cols = csvCols(line)
     if (cols.length < 3 || !/^devenv\.exe$/i.test(cols[0])) continue
     const pid = Number(cols[1])
     const title = cols[cols.length - 1]
@@ -79,27 +79,24 @@ export function titleIsSolution(title: string, solution: string) {
   return new RegExp(`^${esc}(\\s*\\([^)]*\\))*\\s+-\\s`, 'i').test(title)
 }
 
-/** tasklist /v 要查每个窗口的标题，慢的时候一两秒：缓存 5 秒，同时只跑一个 */
-const WINDOW_TTL_MS = 5000
-let windows: { at: number; list: VsWindow[] } | undefined
-let windowsJob: Promise<VsWindow[]> | undefined
+/**
+ * tasklist /v 要查每个窗口的标题，慢的时候一两秒：只在有「没登记调试控制的 VS」时查，还是那几个 VS 就越隔越久。
+ * 最长 15 秒，不像编辑器那样拉到几分钟：同一个 VS 换了解决方案，进程没变、标题变了
+ */
+const titles = heavyQuery<VsWindow[]>(5000, 15_000)
+const TITLES = 'devenv'
 
-export function devenvWindows(): Promise<VsWindow[]> {
-  if (process.platform !== 'win32') return Promise.resolve([])
-  if (windows && Date.now() - windows.at < WINDOW_TTL_MS) return Promise.resolve(windows.list)
-  windowsJob ??= new Promise<VsWindow[]>((resolve) =>
-    execFile(
-      'tasklist',
-      ['/v', '/fi', 'imagename eq devenv.exe', '/fo', 'csv', '/nh'],
-      { windowsHide: true, timeout: 5000 },
-      (err, stdout) => {
-        const list = err ? [] : parseTasklist(String(stdout))
-        windows = { at: Date.now(), list }
-        resolve(list)
-      },
-    ),
-  ).finally(() => (windowsJob = undefined))
-  return windowsJob
+async function devenvWindows(controlled: Set<number>): Promise<VsWindow[]> {
+  if (process.platform !== 'win32') return []
+  const procs = await procsNamed(/^devenv\.exe$/i)
+  // 登记了调试控制的 VS 从发现文件里就知道开着什么，不用看标题
+  const pids = procs?.map((x) => x.pid).filter((x) => !controlled.has(x))
+  if (pids && !pids.length) return []
+  const list = await titles.get(TITLES, pids?.sort((a, b) => a - b).join('|'), async () => {
+    const r = await run('tasklist', ['/v', '/fi', 'imagename eq devenv.exe', '/fo', 'csv', '/nh'], { timeout: 5000 })
+    return r.code === 0 ? parseTasklist(r.out) : undefined
+  })
+  return list ?? []
 }
 
 const norm = (s: string) => path.resolve(s).replace(/\\/g, '/').toLowerCase()
@@ -112,16 +109,19 @@ export interface VsSituation {
   openWithoutControl: boolean
 }
 
-/** 这个解决方案在本机 VS 里的情况；windowWaitMs 内拿不到窗口标题就当没有（网页状态不能等太久） */
+/** 这个解决方案在本机 VS 里的情况；windowWaitMs 内拿不到窗口标题就先用上一次的（网页状态不能等太久） */
 export async function vsSituation(solution: string, windowWaitMs = 5000): Promise<VsSituation> {
-  const [insts, wins] = await Promise.all([
-    listVsInstances(),
-    Promise.race([devenvWindows(), new Promise<VsWindow[]>((r) => setTimeout(() => r([]), windowWaitMs))]),
-  ])
-  const mine = insts.filter((i) => sameFile(i.endpoint.solution, solution))
+  const insts = await listVsInstances()
+  const mine = insts.some((i) => sameFile(i.endpoint.solution, solution))
   const others = insts.filter((i) => !!i.endpoint.solution && !sameFile(i.endpoint.solution, solution))
+  if (mine) return { others, openWithoutControl: false }
   const controlled = new Set(insts.map((i) => i.pid))
-  const openWithoutControl =
-    !mine.length && wins.some((w) => !controlled.has(w.pid) && titleIsSolution(w.title, solution))
-  return { others, openWithoutControl }
+  const wins = await Promise.race([
+    devenvWindows(controlled),
+    // 重查慢过时限时用上次查到的、还开着的：当成没有的话，页面每隔几秒闪一下「VS 没打开」
+    new Promise<VsWindow[]>((r) =>
+      setTimeout(() => r((titles.peek(TITLES) ?? []).filter((w) => pidAlive(w.pid))), windowWaitMs),
+    ),
+  ])
+  return { others, openWithoutControl: wins.some((w) => !controlled.has(w.pid) && titleIsSolution(w.title, solution)) }
 }

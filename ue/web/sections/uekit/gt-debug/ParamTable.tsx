@@ -47,8 +47,7 @@ export function ParamTable({
     if (raw) tableBindings[key] = { ...raw, table: storedTable(project, raw.table) }
     else delete tableBindings[key]
     try {
-      await gm.saveGm({ ...gm.gm, tableBindings })
-      setEditing(false)
+      if (await gm.saveGm({ ...gm.gm, tableBindings })) setEditing(false)
     } catch (e) {
       toast.error((e as Error).message)
     }

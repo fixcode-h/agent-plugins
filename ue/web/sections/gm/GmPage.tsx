@@ -99,7 +99,7 @@ export function GmPage() {
     const name = await ask({ title: t('新建宏'), label: t('宏的名字'), init: '' })
     if (!name?.trim()) return
     const m: GmMacro = { id: `m${Date.now().toString(36)}`, name: name.trim(), steps: first ? [first] : [] }
-    await d.saveGm({ ...d.gm, macros: [...d.gm.macros, m] })
+    if (!(await d.saveGm({ ...d.gm, macros: [...d.gm.macros, m] }))) return
     setCat('macro')
     setPickIn('macro', { kind: 'macro', id: m.id })
   }
@@ -120,8 +120,7 @@ export function GmPage() {
     const macros = m
       ? d.gm.macros.map((x) => (x.id === m.id ? { ...m, steps: [...m.steps, step] } : x))
       : [...d.gm.macros, { id: `m${Date.now().toString(36)}`, name, steps: [step] }]
-    await d.saveGm({ ...d.gm, macros })
-    toast.success(t('已加到宏「{name}」', { name }))
+    if (await d.saveGm({ ...d.gm, macros })) toast.success(t('已加到宏「{name}」', { name }))
   }
   /** 自定义 GM 的「改匹配规则」：改的是这条 GM 自己的对象副本（对象列表里的不动） */
   const editRule = (c: GmCustom) => {
@@ -213,7 +212,7 @@ export function GmPage() {
     try {
       const r = importShare(d.gm, text)
       if (!r.added.length && !r.renamed.length) return void toast.success(t('都已经有了，没有要加的'))
-      await d.saveGm(r.g)
+      if (!(await d.saveGm(r.g))) return
       const parts = [...r.added, ...r.renamed.map(([a, b]) => t('「{a}」重名，另存为「{b}」', { a, b }))]
       toast.success(t('已导入：{list}', { list: parts.join('、') }))
     } catch (e) {
@@ -305,7 +304,7 @@ export function GmPage() {
         onLuaSetup={() => setSetup(true)}
         onImport={() => void importGm()}
       />
-      <ErrorText>{d.cpp.error || d.lua.error}</ErrorText>
+      <ErrorText>{d.gmError || d.cpp.error || d.lua.error}</ErrorText>
       <div className={SPLIT_ROW}>
         {/* GM 树整栏放进左边二级面板（用户 2026-11-18 定）；面板太旧或二级面板收起时照旧是页里左边一栏 */}
         <DockCol

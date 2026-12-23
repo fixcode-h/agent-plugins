@@ -5,7 +5,7 @@ import { missingModules } from '../install-files.ts'
 import { cmpVersion } from '../semver.ts'
 import type { UeProject } from '../types.ts'
 import { findPluginDirs, pluginVersion, UELINK, type UELinkManifest } from '../uelink.ts'
-import { c, readJson } from '../util.ts'
+import { c, readJsonLoose } from '../util.ts'
 import { netGet } from './net.ts'
 import { kitInfo, type KitFields, type KitInfo } from './kit-info.ts'
 import { engineTooOld, pickOffer } from './offer.ts'
@@ -73,7 +73,7 @@ export async function readCatalog(refresh = false, cacheOnly = false): Promise<C
   let result: CatalogResult
   try {
     if (spec.dir) {
-      const doc = await readJson<{ plugins?: CatalogEntry[] } | null>(path.join(spec.dir, 'catalog.json'), null)
+      const doc = await readJsonLoose<{ plugins?: CatalogEntry[] } | null>(path.join(spec.dir, 'catalog.json'), null)
       result = doc
         ? { plugins: doc.plugins ?? [], base: spec.dir }
         : { plugins: [], base: spec.dir, error: `${spec.dir} 里没有 catalog.json` }

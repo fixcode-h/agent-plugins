@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { readdir, stat } from 'node:fs/promises'
 import path from 'node:path'
 import type { IndexAsset, IndexLua, Mounts } from './types.ts'
@@ -23,6 +24,15 @@ interface DirNode {
   files: string[]
   dirs: string[]
 }
+
+/**
+ * 一份清单的指纹：每个文件的完整路径都算进去。以前只看路径长度和第一个字，等长改名（BP_BagA → BP_BagB）、
+ * 挪到等长的目录都认不出来，搜索里一直是旧名字。拼成一段再算，十万个文件也就几十毫秒，还省在只有重扫时才算
+ */
+const signature = (files: { root: string; rel: string }[]) =>
+  createHash('sha1')
+    .update(files.map((f) => `${f.root}|${f.rel}`).join('\n'))
+    .digest('base64')
 
 export class DiskScanner {
   private dirs = new Map<string, DirNode>()
@@ -54,7 +64,7 @@ export class DiskScanner {
       if (got) for (const rel of got) out.push({ root, rel: rel.split('/').join(path.sep) })
       else rest.push(root)
     }
-    const sig = `${out.length}:${out.reduce((h, f) => (h * 31 + f.rel.length + f.rel.charCodeAt(0)) | 0, 7)}`
+    const sig = signature(out)
     if (sig !== this.indexedSig) {
       this.indexedSig = sig
       this.generation++

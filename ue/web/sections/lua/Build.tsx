@@ -57,6 +57,12 @@ export function LuaBuild() {
         className={cn(PANE_FIXED, 'ue:flex ue:min-h-0 ue:flex-col ue:divide-y ue:divide-line')}
         style={pane.style('calc(100% - 420px)')}
       >
+        {/* 重取出错（共用设置有合并冲突）时下面留着的是上次读到的：不说的话点编译、换工具失败会摸不着头脑 */}
+        {b.error && (
+          <div className="ue:p-3">
+            <ErrorText>{b.error}</ErrorText>
+          </div>
+        )}
         <Card
           className="ue:min-h-48 ue:flex-1"
           title={t('改过的文件')}

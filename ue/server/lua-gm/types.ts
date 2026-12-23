@@ -72,6 +72,8 @@ export interface LuaGmScan {
   config: string
   /** 脚本跑出错、输出不合格式：原样给页面和 Agent，不退回旧结果 */
   error?: string
+  /** 设置文件读不出来（合并冲突）：一起给网页的设置是空的，别拿它去存；原因在 error 里 */
+  configBroken?: boolean
   /** 个别条目不合格式被丢掉时的说明（最多几条） */
   warnings: string[]
   scannedAt: string

@@ -1,5 +1,6 @@
 import { closeBackground } from '../editor.ts'
 import { liveCards } from '../instances.ts'
+import { forgetProcs } from '../launch/proc-probe.ts'
 import type { UeProject } from '../types.ts'
 import { alive, run, t } from '../util.ts'
 import { checkReused } from './proc-start.ts'
@@ -32,6 +33,15 @@ async function waitExit(pid: number, ms: number) {
 }
 
 export async function closeInstance(p: UeProject, pid: number, force: boolean): Promise<CloseResult> {
+  try {
+    return await close(p, pid, force)
+  } finally {
+    // 页面马上要重取概况：别拿关之前查到的进程说「编辑器还开着」
+    forgetProcs()
+  }
+}
+
+async function close(p: UeProject, pid: number, force: boolean): Promise<CloseResult> {
   const card = (await liveCards(p.root)).find((c) => c.pid === pid)
   if (!card) return { closed: true }
   if (await checkReused(card.pid, card.startedAt)) {

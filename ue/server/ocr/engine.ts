@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import path from 'node:path'
-import { readJson } from '../util.ts'
+import { readJsonLoose } from '../util.ts'
 import { decodePng } from './png.ts'
 import { installedFile, modelsDir, runtimeDir } from './files.ts'
 import { recognize, type OcrBox, type OcrRunner, type Tensor } from './pipeline.ts'
@@ -30,7 +30,7 @@ interface Engine {
 let loading: Promise<Engine> | undefined
 
 export async function ocrInstalled() {
-  return !!(await readJson<{ version?: string } | undefined>(installedFile(), undefined))?.version
+  return !!(await readJsonLoose<{ version?: string } | undefined>(installedFile(), undefined))?.version
 }
 
 async function load(): Promise<Engine> {

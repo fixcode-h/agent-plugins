@@ -31,8 +31,8 @@ npm install
 npm run check                 # 类型检查、漏翻检查、plugins.json 和各插件对得上；有 .panel 时再核对 sdk/ 副本和面板一致
 npm run build                 # 所有插件 → dist/<id>/ 和 dist/<id>-<版本>.zip
 npm run build -- ue           # 只构建一个
-npm run panel                 # 准备 .panel（面板源码）：ui-design 这类照面板源码布局放文件的插件，类型检查和单测要用
-npm test                      # 这类插件的单测
+npm run panel                 # 准备 .panel（面板源码）：所有插件的单测、ui-design 这类照面板源码布局放文件的插件的类型检查要用
+npm test                      # 所有插件的单测：自动找 *.test.ts，新加的不用登记；npm test -- ue 只跑一个插件，后面还可以跟测试文件
 ```
 
 在面板「设置 → 插件 → 其他来源」里选「链接本机目录」，填 `dist/<id>` 就能直接试；改完重新构建，在插件页关掉再打开即可。

@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { forgetProcs } from '../launch/proc-probe.ts'
 import type { UeProject } from '../types.ts'
 import { t } from '../util.ts'
 import { howToEnable, pipeOne } from './client.ts'
@@ -91,7 +92,8 @@ async function switchInto(pid: number, solution: string) {
 
 /** 新开一个 VS；返回取启动错误的函数（spawn 的 error 事件是异步来的，等就绪时顺带看） */
 async function spawnNew(solution: string): Promise<() => string> {
-  // VS 开着这个项目只是连不上调试控制时，再开一个 VS 也连不上，还多一个窗口
+  // VS 开着这个项目只是连不上调试控制时，再开一个 VS 也连不上，还多一个窗口。查当下的：用户可能刚在 VS 里打开了它
+  forgetProcs()
   if ((await vsSituation(solution)).openWithoutControl)
     throw new VsDebugError(
       t(

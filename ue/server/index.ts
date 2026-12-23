@@ -13,6 +13,7 @@ import { stopAllForegroundWatches } from './launch/fg-watch.ts'
 import { stopLuaGmWatch } from './lua-gm/scan.ts'
 import { stopGmWatch } from './gm-custom/watch.ts'
 import { stopStateFeeds } from './state-feed/feed.ts'
+import { hookPageClose } from './page-subs/index.ts'
 import { stopDocsRootFollow } from './doc-root.ts'
 import { stopLogFeeds } from './log-tail/feed.ts'
 import { installedIn } from './uekit/catalog.ts'
@@ -91,6 +92,7 @@ async function withEngine(hint: string, project: UeProject, dryRun?: boolean) {
 
 const activate: ActivateServer = async (ctx) => {
   setCtx(ctx)
+  hookPageClose()
   // 升级到按项目生效：已经在 UE 页接入过的项目都打开一次，免得升级后工具突然不挂了
   await enableRegisteredOnce().catch((e: Error) => ctx.log.warn('UE：打开已接入项目失败', { error: e.message }))
   // Lua 编译、导表跑完告诉 GameTest，下次测试按需重开游戏（uekit/gt-artifacts.ts）

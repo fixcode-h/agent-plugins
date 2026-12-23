@@ -9,6 +9,7 @@ import { compileErrorPattern, DEFAULT_ERROR_FORMAT, inProject, luaBuildConfig } 
 import { changedFiles, luaFiles, moduleName, patchBuildState } from './changes.ts'
 import { errorKey, parseErrorLine, stripAnsi, type ErrorDirs } from './errors.ts'
 import { toolLauncher, type ToolBrief } from './launch.ts'
+import { readSharedLuaBuild } from './store.ts'
 
 /**
  * 跑 Lua 编译（设计稿四.3）：在本机起进程（面板服务端，不经过 UE），输出逐行推给网页（事件 ue-lua-build），能停止。
@@ -95,6 +96,8 @@ export async function startLuaBuild(
   const p = ctx.project
   const cur = lives.get(p.id)
   if (cur?.run.status === 'running') throw new Error(t('这个项目已经有一次 Lua 编译在跑：等它结束或先停止'))
+  // 共用设置的文件坏了时 p.luaBuild 里没有选好的工具：先报「文件坏了」，别误报「还没选工具」
+  await readSharedLuaBuild(p)
   const cfg = luaBuildConfig(p)
   const toolId = mode === 'full' ? cfg.fullTool : cfg.incrementalTool
   if (!toolId)

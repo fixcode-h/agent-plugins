@@ -1,10 +1,10 @@
-import { spawn } from 'node:child_process'
 import path from 'node:path'
 import { getCapture, type Capture } from './captures.ts'
 import { autoBackground, ensureBackground, noBackgroundMsg } from './editor.ts'
 import { BridgeError, liveCards, rpc, type Card } from './instances.ts'
 import type { OpCtx } from './ops.ts'
 import { isRecordingTrace } from './perf.ts'
+import { startProcess } from './launch/start-process.ts'
 import { shiftArgs, shiftResult } from './perf/trace-origin.ts'
 import type { UeProject } from './types.ts'
 import { c, exists, t } from './util.ts'
@@ -122,7 +122,6 @@ export async function openInInsights(p: UeProject, id: string) {
     throw new BridgeError(
       t('没找到 {f}：这个引擎没有编译 Unreal Insights（源码版要先编一下 UnrealInsights 目标）', { f: file }),
     )
-  const child = spawn(file, [cap.file], { detached: true, stdio: 'ignore' })
-  child.unref()
+  const child = await startProcess('Unreal Insights', file, [cap.file], { detached: true })
   return { opened: cap.file, pid: child.pid }
 }

@@ -31,23 +31,32 @@ const buy = GmCustom.parse({
   editable: ['ItemId', 'Count'],
 })
 
-test('没有 version 2 的按空的新格式，旧 favGm / favConsole 不读', () => {
-  assert.deepEqual(
-    parseGm({ favGm: ['lua:X'], favConsole: ['stat fps'], macros: [{ id: 'm', name: 'm', steps: [] }] }),
-    emptyGm(),
-  )
+test('没有版本号的旧格式：保留宏和表格关联，旧 favGm / favConsole 不读', () => {
+  const macros = [{ id: 'm', name: 'm', steps: [] }]
+  const tableBindings = { 'AddItem.ItemId': { table: 'Item.xlsx', key: 'Id' } }
+  assert.deepEqual(parseGm({ favGm: ['lua:X'], favConsole: ['stat fps'], macros, tableBindings }), {
+    ...emptyGm(),
+    macros,
+    tableBindings,
+  })
   assert.deepEqual(parseGm(null), emptyGm())
+  assert.deepEqual(parseGm({}), emptyGm())
   const g = parseGm({ version: 2, custom: [buy] })
+  assert.ok(g)
   assert.equal(g.custom[0].kind, 'call')
   assert.equal(g.custom[0].many, 'error')
   assert.deepEqual(g.common, [])
   // 旧的按分类收藏（2026-11-22 前）读时整段丢掉，不迁移
-  assert.equal('favs' in parseGm({ version: 2, favs: { gm: [{ key: 'lua:X' }] } }), false)
+  assert.equal('favs' in parseGm({ version: 2, favs: { gm: [{ key: 'lua:X' }] } })!, false)
   assert.throws(() => parseGm({ version: 2, objects: [{ name: '玩家' }] }), /ref 和 src/)
   assert.throws(
     () => parseGm({ version: 2, objects: [{ name: '玩家', src: '@pawn', ref: { class: 'X' } }] }),
     /ref 和 src/,
   )
+  // 版本不认识（更新的插件存的）、不是我们存的：不当成空的，交给读文件的一方报错
+  assert.equal(parseGm({ version: 3, macros }), undefined)
+  assert.equal(parseGm({ macros, other: 1 }), undefined)
+  assert.equal(parseGm([]), undefined)
 })
 
 test('调函数：objects 原样带上，步骤用 $obj，对象参数也在 objects 里', () => {

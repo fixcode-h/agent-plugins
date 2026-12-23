@@ -1,6 +1,6 @@
 import path from 'node:path'
 import type { Card } from '../instances.ts'
-import { c, readJson, writeJson } from '../util.ts'
+import { c, readJsonLoose, writeJson } from '../util.ts'
 
 /**
  * 清空日志的「水位线」：编辑器开着时，桥接只截断了日志文件，进程里的日志缓冲（log.tail 读的就是它）还留着旧行，
@@ -17,7 +17,7 @@ type Marks = Record<string, Mark>
 const file = (projectId: string) => path.join(c().dataDir, 'log-clear', `${encodeURIComponent(projectId)}.json`)
 
 export async function readMarks(projectId: string): Promise<Marks> {
-  return readJson<Marks>(file(projectId), {})
+  return readJsonLoose<Marks>(file(projectId), {})
 }
 
 /** 记下这个进程清空时的序号；顺手丢掉已经退出的进程的记录 */

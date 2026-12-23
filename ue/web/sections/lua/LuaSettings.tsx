@@ -48,7 +48,19 @@ export function LuaSettings() {
         maxVisit: saved.maxVisit ? String(saved.maxVisit) : '',
       })
   }, [saved])
-  if (!state?.unlua || !form) return null
+  if (!state?.unlua) return null
+  // 设置文件坏了（合并冲突）：说清是哪个文件，不能整块不见
+  const error = res.error && (
+    <div className="ue:p-4 ue:pb-0">
+      <ErrorText>{res.error}</ErrorText>
+    </div>
+  )
+  if (!form)
+    return error ? (
+      <Card title={t('Lua')} bodyClass="ue:pb-4">
+        {error}
+      </Card>
+    ) : null
 
   const value = () => ({
     classFields: fromText(form.classFields),
@@ -96,6 +108,7 @@ export function LuaSettings() {
 
   return (
     <Card title={t('Lua')} aside={res.data?.file ?? t('项目文档根，团队共用')}>
+      {error}
       <form
         className="ue:grid ue:gap-4 ue:p-4 ue:sm:grid-cols-2"
         onSubmit={(e) => {
