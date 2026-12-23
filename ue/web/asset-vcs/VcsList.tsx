@@ -5,6 +5,7 @@ import {
   CircleDot,
   CirclePlus,
   GitBranch,
+  GitMerge,
   ListTodo,
   RefreshCw,
   Users,
@@ -267,6 +268,12 @@ function FileRow({
             {t('落后 #{a}/#{b}', { a: f.have ?? 0, b: f.head ?? 0 })}
           </Chip>
         )}
+        {f.unresolved && (
+          <Chip tone="warn" title={t('同步过别人提交的新版本，还没 resolve：提交前先在 P4V 里对它点 Resolve')}>
+            <GitMerge className="ue:h-2.5 ue:w-2.5" />
+            {t('要先 resolve')}
+          </Chip>
+        )}
         {!!f.others?.length && (
           <Chip tone="warn" title={t('别人也打开着：{who}', { who: f.others.join('、') })}>
             <Users className="ue:h-2.5 ue:w-2.5" />
@@ -278,7 +285,7 @@ function FileRow({
   )
 }
 
-/** 设置 →「组件」里的示例：P4 的三个变更列表（落后、别人开着、新增、删除都有一行） */
+/** 设置 →「组件」里的示例：P4 的三个变更列表（落后、要先 resolve、别人开着、新增、删除都有一行） */
 export function VcsListSpecimen() {
   const view: VcsPendingView = {
     vcs: 'p4',
@@ -305,7 +312,12 @@ export function VcsListSpecimen() {
         kind: 'changelist',
         desc: '修复主菜单按钮位置和点击区域',
         files: [
-          { rel: 'Content/UI/Menu/WBP_MainMenu.uasset', pkg: '/Game/UI/Menu/WBP_MainMenu', action: 'edit' },
+          {
+            rel: 'Content/UI/Menu/WBP_MainMenu.uasset',
+            pkg: '/Game/UI/Menu/WBP_MainMenu',
+            action: 'edit',
+            unresolved: true,
+          },
           {
             rel: 'Content/UI/Menu/Textures/T_Btn_Start.uasset',
             pkg: '/Game/UI/Menu/Textures/T_Btn_Start',

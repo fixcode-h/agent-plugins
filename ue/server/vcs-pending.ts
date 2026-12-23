@@ -19,6 +19,8 @@ export interface VcsPendingFile {
   behind?: boolean
   have?: number
   head?: number
+  /** P4：同步过别人的新版本、还没 resolve，提交前要先处理（面板 0.29 的 12-24 版起才给，旧面板没有这一项） */
+  unresolved?: boolean
   others?: string[]
   binary?: boolean
   depot?: string

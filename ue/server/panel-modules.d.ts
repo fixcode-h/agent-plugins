@@ -636,7 +636,7 @@ declare module '@panel/server/net' {
 }
 
 declare module '@panel/shared/mirrors/registry' {
-  export type MirrorId = 'npm' | 'huggingface' | 'pypi' | 'ffmpeg-static'
+  export type MirrorId = 'npm' | 'ffmpeg-static'
   /** 候选地址：用镜像时镜像在前、官方兜底，不用时只给官方 */
   export function mirrorUrls(id: MirrorId, path: string, useMirror: boolean): string[]
   export function mirrorUrl(id: MirrorId, path: string, useMirror: boolean): string
@@ -797,6 +797,7 @@ declare module '@panel/server/vcs/pending' {
     behind?: boolean
     have?: number
     head?: number
+    unresolved?: boolean
     others?: string[]
     binary?: boolean
     depot?: string

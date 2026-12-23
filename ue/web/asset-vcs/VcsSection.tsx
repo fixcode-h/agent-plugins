@@ -84,7 +84,7 @@ export function VcsSection({
       `${vcs === 'p4' ? t('P4 变更列表') : 'Git'} ${groupName(g)}${g.desc ? `：${g.desc}` : ''}（${t('项目')} ${project.root}）`,
       ...g.files.map(
         (f) =>
-          `- ${f.rel}  ${f.action}${f.behind ? `  ${t('落后 #{a}/#{b}', { a: f.have ?? 0, b: f.head ?? 0 })}` : ''}`,
+          `- ${f.rel}  ${f.action}${f.behind ? `  ${t('落后 #{a}/#{b}', { a: f.have ?? 0, b: f.head ?? 0 })}` : ''}${f.unresolved ? `  ${t('要先 resolve')}` : ''}`,
       ),
     ].join('\n')
 
