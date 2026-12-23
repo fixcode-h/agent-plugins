@@ -69,6 +69,7 @@ export function RunReport({
     cancelled?: boolean
     reportError?: string
     flaky?: boolean
+    retried?: number
     patched?: string[]
     pie?: GtPieInfo
     env?: GtEnvEvent[]
@@ -100,6 +101,7 @@ export function RunReport({
           ...(r.outcome === 'aborted' && { aborted: r.abortedReason ?? '', cancelled: r.cancelled }),
           reportError: r.reportError,
           ...(r.outcome === 'flaky' && { flaky: true }),
+          retried: r.retried,
           patched: r.patched,
           pie: r.pie,
           env: r.environment,
@@ -138,7 +140,7 @@ export function RunReport({
       </div>
     )
   // 附带 GM 外面包的那层（<路径>#hooks）不列：主步骤和每条附带 GM 各有一条记录
-  // 失败后在现场改了重试、被后面那次取代的记录（GameTest 2.13.0）也不列：结论按重试那次算
+  // 被后面那次重做取代的失败（GameTest 2.13.0 现场重试、2.21.0 起 onFail: retry）也不列：结论按最后那次算，行上标「重试过 N 次」
   const list = steps.filter((s) => !String(s.path ?? '').endsWith('#hooks') && !s.superseded)
   // 按列出来的步骤数（块那一行、循环里的重复不算），和卡片标题行的「失败 N 步」一致
   const listed = listedSteps(list)
@@ -194,7 +196,16 @@ export function RunReport({
     <div ref={box} data-gt-report={outcome} className="ue:flex ue:flex-col">
       {!inCard && (
         <ReportVerdict
-          v={verdictOf({ outcome, failed, warned, total: listed.length, firstBad, aborted: meta.aborted, doc })}
+          v={verdictOf({
+            outcome,
+            failed,
+            warned,
+            total: listed.length,
+            firstBad,
+            aborted: meta.aborted,
+            retried: meta.retried,
+            doc,
+          })}
           firstBad={outcome === 'failed' || outcome === 'blocked' ? firstBad : undefined}
           doc={doc}
           onRerun={onRerun}

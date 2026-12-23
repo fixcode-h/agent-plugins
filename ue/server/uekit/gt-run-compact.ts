@@ -27,6 +27,7 @@ const HEAD = [
   'blockedReason',
   'abortedReason',
   'cancelled',
+  'retried',
   'reportError',
   'flakyHistory',
 ]

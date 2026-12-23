@@ -130,6 +130,8 @@ export interface GtRunReport {
   /** 第几次跑（GameTest 2.13.0 rerunOnFail 自动重跑时 > 1）和第一次的 runId：时好时坏时看第一次的报告 */
   attempt?: number
   firstRunId?: string
+  /** onFail: retry 一共重做了几次（GameTest 2.21.0）：通过了但不为 0，说明有步骤偶尔失败 */
+  retried?: number
   /** 失败停住后在现场改过写法的步骤 id（gt.debug retry）：这次能过只说明改法对 */
   patched?: string[]
   /** 这次的随机种子（GameTest 2.13.0，没固定时也记）；seedFixed 是运行配置或 gt.run 固定的 */
@@ -163,6 +165,7 @@ const pick = (r: ReportJson, steps: GtStep[]): GtRunReport => ({
   ...(r.pie && { pie: r.pie }),
   ...(Array.isArray(r.environment) && r.environment.length && { environment: r.environment }),
   ...(r.attempt && r.attempt > 1 && { attempt: r.attempt, firstRunId: r.firstRunId }),
+  ...(r.retried && { retried: r.retried }),
   ...(Array.isArray(r.patched) && r.patched.length && { patched: r.patched }),
   ...(typeof r.seed === 'number' && { seed: r.seed, seedFixed: r.seedFixed === true }),
   ...(typeof r.timeScale === 'number' && r.timeScale !== 1 && { timeScale: r.timeScale }),

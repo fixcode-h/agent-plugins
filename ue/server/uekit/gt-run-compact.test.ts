@@ -40,3 +40,14 @@ test('停止标记和「报告没存下来」排在前面，长报告截短时�
   const r = compactRun({ steps: [], environment: [1], reportError: '磁盘满了', cancelled: true, outcome: 'aborted' })
   assert.deepEqual(Object.keys(r).slice(0, 3), ['outcome', 'cancelled', 'reportError'])
 })
+
+test('重做通过的：被取代的失败不进 failures，重做次数排在前面（GameTest 2.21.0）', () => {
+  const steps = [
+    { id: 'slow', action: 'click', status: 'failed', superseded: true, message: '没找到；重做第 1 次（共 2 次）' },
+    { id: 'slow', action: 'click', status: 'succeeded', retried: 1, message: 'ok' },
+  ]
+  const r = compactRun({ steps, total: 2, retried: 1, succeeded: true, outcome: 'passed' })
+  assert.equal(r.failures, undefined)
+  assert.deepEqual(Object.keys(r).slice(0, 3), ['succeeded', 'outcome', 'retried'])
+  assert.equal((r.steps as Record<string, unknown>[])[1].retried, 1)
+})

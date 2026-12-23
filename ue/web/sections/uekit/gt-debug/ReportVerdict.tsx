@@ -21,9 +21,15 @@ export function verdictOf(x: {
   total: number
   firstBad?: ReportStep
   aborted?: string
+  /** onFail: retry 一共重做了几次（GameTest 2.21.0） */
+  retried?: number
   doc?: GtScript
 }): Verdict {
-  const meta = [t('共 {n} 步', { n: x.total }), x.warned > 0 && t('{n} 条警告', { n: x.warned })]
+  const meta = [
+    t('共 {n} 步', { n: x.total }),
+    !!x.retried && t('重试过 {n} 次', { n: x.retried }),
+    x.warned > 0 && t('{n} 条警告', { n: x.warned }),
+  ]
     .filter(Boolean)
     .join(' · ')
   if (x.outcome === 'aborted')

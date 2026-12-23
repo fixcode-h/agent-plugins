@@ -5322,6 +5322,8 @@
   "在「{step}」": "during \"{step}\"",
   "循环里跑了 {n} 次，这里是最后一次的结果": "Ran {n} times in the loop; showing the last result",
   "执行 {n} 次": "Ran {n}×",
+  "重试过 {n} 次": "Retried {n}×",
+  "前 {n} 次没通过，按「失败了：重试」又做了一遍；这里是最后一次的结果": "The first {n} attempts failed and were retried by the \"on failure: retry\" setting; showing the last result",
   "要 GameTest 2.12.0 才有：到「UE 插件」更新 GameTest 后重新编译。旧版只描一个框。": "Requires GameTest 2.12.0: update GameTest under \"UE plugins\" and rebuild. Older versions only draw an outline.",
   "标出（默认）": "Mark (default)",
   "不标": "Don't mark",
