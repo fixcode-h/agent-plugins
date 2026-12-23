@@ -1,5 +1,7 @@
 // 面板开放给插件的模块（sdk/host-modules.json），构建时由 scripts/build.mjs 接到面板那一份。
-// ue 插件不照面板源码布局放文件、不从 .panel 取类型，这里只声明用到的那几个函数
+// ue 插件不照面板源码布局放文件、不从 .panel 取类型，这里只声明用到的那几个函数。
+// 手写的会和面板对不上：npm run check 拿每个值导出和面板真实的比（scripts/lib/panel-modules.mjs），对不上就失败；
+// 照面板源码写，面板没有的选项不写，兼容旧面板才有的写成可选并在用的地方判断
 declare module '@panel/server/download' {
   export function downloadFile(
     url: string,
@@ -27,7 +29,7 @@ declare module '@panel/web/src/lib/assist-conv' {
     projectId: string
     title: string
     prompt: () => Promise<string>
-    analysis?: 'init' | 'run' | string
+    analysis?: 'init' | 'run' | 'lessons' | 'fix'
     resolve: (reply: string) => Promise<{ error?: string }>
   }): void
 }
@@ -37,7 +39,7 @@ declare module '@panel/web/src/lib/assist-conv' {
  * GameTest 流程图用它，外观和工作流编辑器一致；节点用同样开放的 @xyflow/react 写（和面板共用一份实例）
  */
 declare module '@panel/web/src/components/flow/GraphCanvas' {
-  import type { ComponentType, HTMLAttributes, ReactElement, ReactNode } from 'react'
+  import type { HTMLAttributes, ReactElement, ReactNode } from 'react'
   import type { Edge, Node, ReactFlowProps } from '@xyflow/react'
   export type GraphCanvasProps<N extends Node = Node, E extends Edge = Edge> = ReactFlowProps<N, E> & {
     editable?: boolean
@@ -50,7 +52,7 @@ declare module '@panel/web/src/components/flow/GraphCanvas' {
   }
   export function GraphCanvas<N extends Node = Node, E extends Edge = Edge>(p: GraphCanvasProps<N, E>): ReactElement
   export function CanvasToolbar(p: HTMLAttributes<HTMLDivElement>): ReactElement
-  export const CanvasToolbarSep: ComponentType
+  export function CanvasToolbarSep(): ReactElement
 }
 
 /** 网页：圆底数字角标（没发生不画，超过 999 写「999+」，面板 web/src/components/ui/count-badge.tsx） */
@@ -270,7 +272,7 @@ declare module '@panel/server/watch/files' {
 
 /** 文件监听：盯整棵目录树（Windows / macOS 递归句柄，Linux 逐目录） */
 declare module '@panel/server/watch/tree' {
-  export const TREE_SKIP: Set<string>
+  export const TREE_SKIP: ReadonlySet<string>
   export function watchTree(
     root: string,
     on: (rel: string | null) => void,
@@ -533,7 +535,7 @@ declare module '@panel/web/src/components/ui/loading-mask' {
 
 /** 网页：按 CSS 变量分的多栏（百分比默认、窄屏上下排、拖边记住尺寸；面板 web/src/components/ui/split-pane.tsx） */
 declare module '@panel/web/src/components/ui/split-pane' {
-  import type { CSSProperties, ReactElement } from 'react'
+  import type { CSSProperties, Dispatch, ReactElement, SetStateAction } from 'react'
   export function storedPane(key: string): number
   export function forgetPane(key: string): void
   export interface Pane {
@@ -541,7 +543,7 @@ declare module '@panel/web/src/components/ui/split-pane' {
     min: number
     axis: 'x' | 'y'
     dragging: boolean
-    setDragging: (v: boolean) => void
+    setDragging: Dispatch<SetStateAction<boolean>>
     set: (n: number) => void
     save: (n: number | undefined) => void
     reset: () => void
@@ -566,7 +568,7 @@ declare module '@panel/web/src/components/ui/split-pane' {
 
 /** 网页：按像素记的栏宽 / 栏高和拖动条（双击恢复默认，记在本机；面板 web/src/components/ui/resize.tsx） */
 declare module '@panel/web/src/components/ui/resize' {
-  import type { ReactElement } from 'react'
+  import type { Dispatch, ReactElement, SetStateAction } from 'react'
   export interface PaneWidth {
     width: number
     set: (n: number) => void
@@ -576,7 +578,7 @@ declare module '@panel/web/src/components/ui/resize' {
     min: number
     max: number
     dragging: boolean
-    setDragging: (v: boolean) => void
+    setDragging: Dispatch<SetStateAction<boolean>>
     stored: boolean
   }
   export function usePaneWidth(
