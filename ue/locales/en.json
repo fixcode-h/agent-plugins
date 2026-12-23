@@ -5461,6 +5461,7 @@
   "自测": "Self-test",
   "自测通过": "Self-test passed",
   "自测没全过": "Self-test had failures",
+  "断开期间自测已经结束，拿不到结果了：到 GameTest 页「最近运行」里看，或再跑一次": "The self-test ended while this page was disconnected and its result is no longer available: check Recent runs on the GameTest page, or run it again",
   "复制结果": "Copy results",
   "场景在 GameTest 插件目录的 SelfTest/ 里，不写进项目；会自己打开一个测试界面、跑完关掉。点一行到 GameTest 页看": "Scenarios live in the GameTest plugin's SelfTest/ folder, not your project; they open a test UI and close it when done. Click a row to see it on the GameTest page",
   "在 {w} 里乱点 {n} 下": "Random-click {n} times in {w}",

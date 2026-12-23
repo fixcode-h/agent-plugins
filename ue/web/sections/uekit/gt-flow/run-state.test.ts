@@ -75,3 +75,13 @@ test('推送断过又连上：跑完了收起运行态，停着的认出停在�
   assert.deepEqual(catchUpRun(s, { runId: 'r', busy: true, status: 'paused', at: 's1' }).vars, { a: 1 })
   assert.equal(catchUpRun(s, { runId: 'r', busy: true, status: 'running', at: 's3' }).paused, false)
 })
+
+test('推送断过又连上：漏了「离开」的步骤不再标成在跑，已经有结果的留着', () => {
+  let s = applyFlowEvent(emptyRun(), { runId: 'r', phase: 'enter', id: 's0' })
+  s = applyFlowEvent(s, { runId: 'r', phase: 'leave', id: 's0', status: 'passed' })
+  s = applyFlowEvent(s, { runId: 'r', phase: 'enter', id: 's1' })
+  assert.deepEqual(Object.keys(catchUpRun(s, { runId: 'r', busy: false }).steps), ['s0'])
+  assert.deepEqual(Object.keys(catchUpRun(s, { runId: 'r', busy: true, status: 'running', at: 's2' }).steps), ['s0'])
+  // 还在原来那一步：它确实还在跑
+  assert.equal(catchUpRun(s, { runId: 'r', busy: true, status: 'running', at: 's1' }).steps.s1.status, 'running')
+})

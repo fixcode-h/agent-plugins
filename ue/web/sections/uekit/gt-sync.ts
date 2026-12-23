@@ -11,15 +11,31 @@ import { loadJob, type GtJob } from './gt-run/types.ts'
 export interface GtSync {
   project: string
   gtVersion?: string
+  /** 装了 GameTest */
+  installed?: boolean
+  /** 有 UE 进程可问：没有时只重拉磁盘上的列表 */
+  live: boolean
   /** 重拉脚本列表、最近运行、历史（磁盘上的） */
   reload: () => void
   setJob: Dispatch<SetStateAction<GtJob | undefined>>
   setRec: Dispatch<SetStateAction<RecordStatus | undefined>>
   setHandlerSource: (s: string | undefined) => void
+  setLinked: (on: boolean) => void
+}
+
+/** 网页的推送断过又连上：linked 是现在面板连没连着 UE */
+export function syncPage(c: GtSync, linked: boolean) {
+  if (!c.installed) return
+  c.reload()
+  // 断开期间连上的：别的页面也在看这个项目时服务端早就连着了，不会再推一次 link。没连着的会推，不用管
+  if (linked) c.setLinked(true)
+  if (!c.live) return
+  syncJob(c)
+  syncRecord(c)
 }
 
 /** 断开期间可能已经跑完、换了一次、或开始了新的 */
-export function syncJob(c: GtSync) {
+function syncJob(c: GtSync) {
   void loadJob(c.project, 200)
     // 本来就没在显示作业时，只有正在跑的才显示出来（和进页面时一样）
     .then((j) => c.setJob((old) => (old || j.busy || j.batch ? j : old)))

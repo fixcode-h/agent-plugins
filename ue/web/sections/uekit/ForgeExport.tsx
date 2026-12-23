@@ -1,5 +1,5 @@
 import { FileJson, Loader2 } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { op, useLoad } from '../../api.ts'
 import { useUe } from '../../ctx.tsx'
 import { h, t } from '../../host.ts'
@@ -26,8 +26,12 @@ export function ForgeExport({ asset }: { asset: string }) {
     [project.id, pkg, installed],
   )
   const [job, setJob] = useState('')
+  // 推送和补取可能一前一后都带来结局：只提示一次
+  const waiting = useRef('')
+  waiting.current = job
   const finish = (id: string, status: unknown) => {
-    if (id !== job) return
+    if (!id || id !== waiting.current) return
+    waiting.current = ''
     setJob('')
     if (status === 'done') toast.success(t('已导出到 JSON'))
     else toast.error(t('导出没成功：去 AssetForge 页看原因'))
@@ -36,7 +40,7 @@ export function ForgeExport({ asset }: { asset: string }) {
   useExtEvents(
     project.id,
     (e) => {
-      if (e.event === 'forge.job' && job && e.phase === 'finished') finish(String(e.id), e.status)
+      if (e.event === 'forge.job' && e.phase === 'finished') finish(String(e.id), e.status)
     },
     // 推送断过：导出可能已经结束了，不问一下按钮会一直转
     () => {

@@ -46,7 +46,7 @@ import { GtSettings } from './GtSettings.tsx'
 import { GtEditor } from './gt-edit/index.ts'
 import { ApiLibrary } from './gt-api/ApiLibrary.tsx'
 import { loadJob, type GtJob, type GtRunSummary, type GtScenarioFile } from './gt-run/types.ts'
-import { syncJob, syncRecord } from './gt-sync.ts'
+import { syncPage, syncRecord } from './gt-sync.ts'
 import { ListCol, useExtEvents, type ExtEvent } from './ListCol.tsx'
 import { NodeShelf } from './NodeShelf.tsx'
 import { nameTaken, uniqueName } from './gt-names.ts'
@@ -182,7 +182,7 @@ export function GameTest() {
   // 面板连没连上 UE 的推送通道（服务端 uekit/stream.ts 推的 link 事件）：断着时录到的步骤、计时都到不了页面
   const [linked, setLinked] = useState<boolean>()
   // 推送断过又连上时按 UE 现在的状态重来一遍（gt-sync.ts）
-  const sync = { project: project.id, gtVersion, reload, setJob, setRec, setHandlerSource }
+  const sync = { project: project.id, gtVersion, installed, live, reload, setJob, setRec, setHandlerSource, setLinked }
 
   const onEvent = (e: ExtEvent) => {
     if (e.event === 'link') {
@@ -219,12 +219,7 @@ export function GameTest() {
           .catch(() => undefined)
     }
   }
-  useExtEvents(project.id, onEvent, () => {
-    reload()
-    if (!live) return
-    syncJob(sync)
-    syncRecord(sync)
-  })
+  useExtEvents(project.id, onEvent, (linked) => syncPage(sync, linked))
 
   // 每个场景最近一次 run：GameTest 1.2 起按场景文件认（场景重名也分得清），旧版本按名字
   const lastRun = useMemo(() => {
@@ -614,12 +609,14 @@ export function GameTest() {
           </>
         }
       >
-        {error ? (
-          <ErrorText>{error}</ErrorText>
-        ) : !list ? (
-          <div className="ue:flex ue:justify-center ue:p-6 ue:text-subtle">
-            <Loader2 className="ue:h-4 ue:w-4 ue:animate-spin" />
-          </div>
+        {/* 重读失败时手上的列表照旧列着，原因写在上面 */}
+        <ErrorText>{error}</ErrorText>
+        {!list ? (
+          !error && (
+            <div className="ue:flex ue:justify-center ue:p-6 ue:text-subtle">
+              <Loader2 className="ue:h-4 ue:w-4 ue:animate-spin" />
+            </div>
+          )
         ) : tab === 'objects' ? (
           <ObjectsTab project={project.id} live={live} q={q} />
         ) : tab === 'runs' ? (

@@ -30,14 +30,19 @@ function SelfTestButton({ view, live }: CardToolProps) {
 
   // 只认自己起的这一批：GameTest 页同时在跑别的批量时不串
   const take = (b: GtBatch | undefined) => b && b.id === id.current && setBatch(b)
+  /** 推送断过：自测可能已经跑完了。UE 只留最近一批，之后又跑了别的、UE 重启过就问不到结果了，不能一直转着等 */
+  const catchUp = (b: GtBatch | undefined) => {
+    if (b?.id === id.current) return setBatch(b)
+    setBatch(undefined)
+    toast.error(t('断开期间自测已经结束，拿不到结果了：到 GameTest 页「最近运行」里看，或再跑一次'))
+  }
   useExtEvents(
     project.id,
     (e) => e.event === 'gt.job' && take((e as { batch?: GtBatch }).batch),
-    // 推送断过：自测可能已经跑完了
     () =>
       batch?.active &&
       void loadJob(project.id, 1)
-        .then((j) => take(j.batch))
+        .then((j) => catchUp(j.batch))
         .catch(() => undefined),
   )
 

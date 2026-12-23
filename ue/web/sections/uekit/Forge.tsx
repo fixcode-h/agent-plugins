@@ -76,7 +76,7 @@ export function Forge() {
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<FilterId>('all')
   // 底部显示的作业；report 是点「查看」取回的带 reports 的那份
-  const { job, setJob, sync: syncJob } = useForgeJob(project.id, installed)
+  const { job, setJob, catchUp } = useForgeJob(project.id, installed)
   const [report, setReport] = useState<JobWithReports>()
   // 右栏页签由这里控制：只对记下时选中的那份生效，换了选中项就回到 undefined，由右栏按状态挑默认页签
   const [tabOf, setTabOf] = useState<{ key: string; tab: ForgeTab }>()
@@ -129,10 +129,7 @@ export function Forge() {
     }
   }
   // 推送断过：清单和作业补取；右栏这份配置改没改过由 useForgeFileWatch 重新登记时服务端比出来，照旧推 forge.file
-  useExtEvents(project.id, onEvent, () => {
-    reload()
-    syncJob()
-  })
+  useExtEvents(project.id, onEvent, () => catchUp(reload))
 
   const entries = useMemo(() => data?.entries ?? [], [data])
   const counts = useMemo(

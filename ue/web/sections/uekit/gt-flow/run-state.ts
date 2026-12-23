@@ -135,10 +135,13 @@ export function applyJob(s: FlowRunState, j: GtJobFlowPart): FlowRunState {
  */
 export function catchUpRun(s: FlowRunState, job: GtJobFlowPart & { status?: string }): FlowRunState {
   const next = applyJob(s, job)
-  if (!next.active) return next
-  const paused = job.status === 'paused'
-  // 还停在原来那一步，变量照旧；换了地方的清掉，调试页会重新问一次
-  return { ...next, paused, vars: paused && s.paused && next.at === s.at ? next.vars : undefined }
+  const paused = next.active && job.status === 'paused'
+  // 还停在原来那一步，变量照旧
+  if (next.active && next.at === s.at) return { ...next, paused, vars: paused && s.paused ? next.vars : undefined }
+  // 跑完了或换了地方：变量清掉，调试页会重新问一次；还标着在跑的步骤漏了「离开」，不知道结果，去掉高亮，
+  // 不然画布上一直有个早就过去的步骤在转。外层还开着的循环也会一起去掉，下一轮的推送会补上
+  const steps = Object.fromEntries(Object.entries(next.steps).filter(([, v]) => v.status !== 'running'))
+  return { ...next, paused, vars: undefined, steps }
 }
 
 /** 守护栏标题上的总次数 */
