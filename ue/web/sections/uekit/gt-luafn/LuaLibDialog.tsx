@@ -28,10 +28,16 @@ export function LuaLibDialog({ project, onClose }: { project: string; onClose: (
   const [saving, setSaving] = useState(false)
   const paneRef = useRef<HTMLElement>(null)
   const pane = usePane('gt-luafn-list', '240px', 180)
-  // 第一次读回来时拷一份当草稿：之后外面改了（Agent 改了文件）不覆盖正在改的。
+  // 读回来的拷一份当草稿：之后外面改了（Agent 改了文件、断线重连后补读），没动过的草稿跟着换，正在改的不覆盖。
+  // 没动过也不换的话，草稿停在旧的上面还显示成「有改动」，点保存就把外面改的盖掉了。
   // 文件坏了（合并冲突）时读回来的是空的，不能当草稿：等修好、重读到了，存的就是这份空的，把整个函数库盖掉
+  const base = useRef('')
   useEffect(() => {
-    if (lib.data && !lib.error && !draft) setDraft(lib.data.fns.map((f) => ({ ...f })))
+    if (!lib.data || lib.error) return
+    const next = JSON.stringify(lib.data.fns)
+    if (draft && (next === base.current || JSON.stringify(draft) !== base.current)) return
+    base.current = next
+    setDraft(lib.data.fns.map((f) => ({ ...f })))
   }, [lib.data, lib.error, draft])
   const fns = draft ?? []
   const fn = fns[cur]
@@ -51,6 +57,7 @@ export function LuaLibDialog({ project, onClose }: { project: string; onClose: (
     setSaving(true)
     try {
       const r = await lib.save({ kind: 'gametest-lua', version: 1, fns })
+      base.current = JSON.stringify(r.fns)
       setDraft(r.fns.map((f) => ({ ...f })))
       setCur((i) => Math.min(i, Math.max(0, r.fns.length - 1)))
       h().toast.success(t('函数库存好了'))

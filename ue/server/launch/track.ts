@@ -56,6 +56,8 @@ export interface LaunchSource {
 }
 
 const tracks = new Map<string, Track>()
+/** 每个项目最近一次启动的结局：跟着这次启动、中途断线的页面回来时问（launchOutcome） */
+const ended = new Map<string, LaunchProgress>() // 模块状态：运行时，下次启动时换掉
 /** 完成 / 失败后在项目状态里留一会儿，刚刷新的页面也看得到结果 */
 const KEEP_MS = 8000
 /** 进程活着但这么久还没就绪就不再跟进度（只是不跟了，不算失败：大项目首次编着色器可能要很久） */
@@ -79,6 +81,15 @@ async function saveTime(id: string, ms: number) {
 
 export function launchProgress(id: string): LaunchProgress | undefined {
   return tracks.get(id)?.progress
+}
+
+/**
+ * 某一次启动（按 startedAt 认）现在怎么样了：在跟的给进度，已经结束的给结局，面板重启过就没有。
+ * 单独一份、不放进 launchProgress：那里过期的失败会让 wait_ready 误报「没在启动」
+ */
+export function launchOutcome(id: string, startedAt: number): { launch?: LaunchProgress } {
+  const p = [tracks.get(id)?.progress, ended.get(id)].find((x) => x?.startedAt === startedAt)
+  return p ? { launch: p } : {}
 }
 
 function push(tr: Track) {
@@ -116,6 +127,7 @@ async function readNew(tr: Track) {
 function finish(tr: Track, status: LaunchProgress['status'], error?: string) {
   clearTimeout(tr.timer)
   tr.progress = { ...tr.progress, status, error, percent: status === 'ready' ? 100 : tr.progress.percent }
+  ended.set(tr.p.id, tr.progress)
   push(tr)
   setTimeout(() => {
     if (tracks.get(tr.p.id) === tr) tracks.delete(tr.p.id)
@@ -228,4 +240,5 @@ export async function trackLaunch(p: UeProject, src: LaunchSource) {
 export function stopAllLaunchTracks() {
   for (const tr of tracks.values()) clearTimeout(tr.timer)
   tracks.clear()
+  ended.clear()
 }
