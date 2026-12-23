@@ -187,10 +187,13 @@ async function tick(tr: Track) {
   tr.timer = setTimeout(() => void tick(tr), 1000)
 }
 
-/** 面板自己起的子进程当启动方 */
+/** 面板自己起的子进程当启动方。起来马上就退的（trackLaunch 登记退出回调前要先读一次日志），退出事件已经过去了，直接看退出码 */
 export const childSource = (child: ChildProcess): LaunchSource => ({
   pid: child.pid,
-  onExit: (cb) => child.once('exit', (code) => cb(code ?? -1)),
+  onExit: (cb) =>
+    child.exitCode !== null || child.signalCode !== null
+      ? cb(child.exitCode ?? -1)
+      : child.once('exit', (code) => cb(code ?? -1)),
 })
 
 /** 开始跟一次启动（同一项目重复点启动时换成新的这一份） */

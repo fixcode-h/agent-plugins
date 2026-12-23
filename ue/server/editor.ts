@@ -1,8 +1,9 @@
-import { spawn, type ChildProcess } from 'node:child_process'
+import type { ChildProcess } from 'node:child_process'
 import path from 'node:path'
 import { liveCards, type Card } from './instances.ts'
 import { backgroundExitWhy, editorStartingWhy } from './launch/bg-guard.ts'
 import { watchForeground } from './launch/fg-watch.ts'
+import { startProcess } from './launch/start-process.ts'
 import { childSource, trackLaunch } from './launch/track.ts'
 import { startViaVs, vsLaunchable } from './launch/via-vs.ts'
 import { runningJob } from './jobs.ts'
@@ -105,21 +106,27 @@ export async function ensureBackground(p: UeProject): Promise<Card> {
   bg.error = undefined
   bg.closedFor = undefined
   bg.starting = (async () => {
-    const child = spawn(
-      file,
-      [p.uproject, '-run=AgentPanel', '-nullrhi', '-unattended', '-nosplash', '-nosound', `-AgentPanelIdle=${idle}`],
-      { cwd: p.root, windowsHide: true, stdio: 'ignore', detached: false },
-    )
-    bg.child = child
-    child.on('exit', () => {
-      if (bg.child === child) bg.child = undefined
-    })
+    let child: ChildProcess | undefined
     try {
-      const card = await waitCard(p, 'background', 10 * 60 * 1000, child)
+      // 起不来（没权限、被拦、项目目录没了）在这里就抛，不进下面等名片的循环；原因记进 bg.error，再点一次就是重试
+      child = await startProcess(
+        t('后台编辑器'),
+        file,
+        [p.uproject, '-run=AgentPanel', '-nullrhi', '-unattended', '-nosplash', '-nosound', `-AgentPanelIdle=${idle}`],
+        { cwd: p.root, windowsHide: true, detached: false },
+      )
+      const mine = child
+      bg.child = mine
+      mine.on('exit', () => {
+        if (bg.child === mine) bg.child = undefined
+      })
+      // 等它起来的这一下里前台编辑器起来了（closeBackground 那时还没有子进程可关）：按关掉处理
+      if (bg.closedFor) throw new Error(bg.closedFor)
+      const card = await waitCard(p, 'background', 10 * 60 * 1000, mine)
       watchForeground(p, (why) => closeBackground(p, why))
       return card
     } catch (e) {
-      child.kill()
+      child?.kill()
       // 是前台编辑器起来、面板主动关的：不算出错，告诉调用方读写改走前台编辑器
       if (bg.closedFor) throw new Error(t('前台编辑器启动了，后台编辑器已关掉：等编辑器加载完，读写走编辑器'))
       bg.error = (e as Error).message
@@ -188,7 +195,8 @@ export async function launchEditor(p: UeProject) {
   // 同时只开一个编辑器：先关后台编辑器再起前台（用户 2026-11-16）；经 VS 启动也一样，后台编辑器占着模块 DLL 时 F5 前的编译链接不上
   await closeBackground(p, 'launch')
   if (vs) return trackLaunch(p, await startViaVs(p, vs))
-  const child = spawn(file, [p.uproject], { cwd: p.root, detached: true, stdio: 'ignore' })
-  child.unref()
-  return trackLaunch(p, childSource(child))
+  return trackLaunch(
+    p,
+    childSource(await startProcess(t('编辑器'), file, [p.uproject], { cwd: p.root, detached: true })),
+  )
 }
