@@ -23,7 +23,7 @@ test('版本管理：只留项目目录下的资源，路径相对项目根，�
           desc: '修菜单',
           files: [
             { path: 'D:/WS/Game/Source/Game/Hero.cpp', action: 'add' },
-            { path: 'D:/WS/Game/Plugins/Kit/Content/Maps/L_Test.umap', action: 'delete' },
+            { path: 'D:/WS/Game/Plugins/Kit/Content/Maps/L_Test.umap', action: 'edit', unresolved: true },
           ],
         },
         { id: '12346', kind: 'changelist', files: [{ path: 'D:/WS/Other/a.txt', action: 'edit' }] },
@@ -45,6 +45,7 @@ test('版本管理：只留项目目录下的资源，路径相对项目根，�
     ],
   )
   assert.equal(v.groups[0].files[0].behind, true)
+  assert.equal(v.groups[1].files[0].unresolved, true, '同步过还没 resolve 的带给网页')
   assert.equal(v.groups[1].desc, '修菜单')
 })
 
