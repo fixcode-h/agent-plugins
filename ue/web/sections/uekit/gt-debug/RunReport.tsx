@@ -228,7 +228,8 @@ export function RunReport({
       )}
       {meta.reportError && (
         <p className="ue:mx-3 ue:mt-2 ue:rounded-md ue:bg-warning/10 ue:px-3 ue:py-2 ue:text-footnote ue:text-fg">
-          {t('这次的报告没存下来：{why}', { why: meta.reportError })}
+          {/* GameTest 给的原因自己以「报告没存下来：」开头，去掉才不会说两遍 */
+            t('这次的报告没存下来：{why}', { why: meta.reportError.replace(/^报告没存下来：/, '') })}
           <span className="ue:block ue:text-subtle">{t('现在还能看，关掉编辑器就没了')}</span>
         </p>
       )}

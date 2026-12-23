@@ -49,7 +49,7 @@ export function ReportPhase({
   // 游戏被停：被打断的那段不算失败，琥珀色写「被打断」
   const interrupted = ctx.aborted && g.state === 'failed'
   const summary = interrupted
-    ? t('被打断（游戏停了）')
+    ? t('被打断，没跑完')
     : g.state === 'failed' && fails
       ? t('{n} 步 · 失败 {m} 步', { n: g.total ?? g.done, m: fails })
       : phaseSummary(g.state, g.done, g.total)
