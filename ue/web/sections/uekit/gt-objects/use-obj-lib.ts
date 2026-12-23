@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import type { GmObject } from '../../../../shared/gm/schema.ts'
 import { pget, ppost, useLoad } from '../../../api.ts'
-import { h } from '../../../host.ts'
+import { h, t } from '../../../host.ts'
 
 export interface ObjLibData {
   objects: GmObject[]
@@ -24,6 +24,11 @@ export function useObjLib(project: string) {
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [project])
   const save = async (objects: GmObject[], objFolders = lib.data?.objFolders ?? []) => {
+    // 整份写回：手上这份是文件坏着时的（空的、或坏之前的），文件一修好就会把它盖掉。先重读，读到了再存
+    if (lib.error || !lib.data) {
+      void lib.reload()
+      throw new Error(lib.error || t('对象库还没读完，等一下再存'))
+    }
     await ppost(project, 'objlib', { objects, objFolders })
     await lib.reload()
   }

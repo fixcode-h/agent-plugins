@@ -30,6 +30,13 @@ export function LuaSetup({
   const [found, setFound] = useState<{ files: { path: string; lines: number }[]; total: number }>()
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
+  const broken = !!scan.configBroken
+  // 打开时设置文件是坏的（合并冲突），修好后服务端推来真的设置：换成它，不然存回去的是空的
+  useEffect(() => {
+    if (!broken) setText(config.files.join('\n'))
+    // 只在坏 / 好切换时换：平时别的地方重扫也会送来新的 config，不能冲掉正在填的
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [broken])
   const files = text
     .split('\n')
     .map((x) => x.trim())
@@ -81,11 +88,11 @@ export function LuaSetup({
           <ui.Button variant="secondary" onClick={onClose}>
             {t('取消')}
           </ui.Button>
-          <ui.Button variant="secondary" disabled={busy} onClick={() => void save(false)}>
+          <ui.Button variant="secondary" disabled={busy || broken} onClick={() => void save(false)}>
             {t('只保存文件列表')}
           </ui.Button>
           {askAi && (
-            <ui.Button disabled={busy || !found?.total} onClick={() => void save(true)}>
+            <ui.Button disabled={busy || broken || !found?.total} onClick={() => void save(true)}>
               <Sparkles className="ue:h-3.5 ue:w-3.5" />
               {scan.hasScript ? t('保存并让 AI 改扫描脚本') : t('保存并让 AI 写扫描脚本')}
             </ui.Button>
@@ -119,7 +126,9 @@ export function LuaSetup({
               </div>
             ))}
           </div>
-          {err && <p className="ue:text-footnote ue:text-danger">{err}</p>}
+          {(broken || err) && (
+            <p className="ue:break-all ue:text-footnote ue:text-danger">{broken ? scan.error : err}</p>
+          )}
         </div>
         <div className="ue:flex ue:flex-col ue:gap-1.5 ue:rounded-lg ue:border ue:border-line ue:p-3">
           <span className="ue:flex ue:items-center ue:gap-2 ue:text-footnote ue:font-medium ue:text-fg">

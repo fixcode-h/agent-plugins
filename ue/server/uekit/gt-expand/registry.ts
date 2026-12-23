@@ -4,6 +4,7 @@ import { hasAction } from '../../../shared/gt-script/expand/map-action.ts'
 import { serialize } from '../../../shared/gt-script/script.ts'
 import type { GtScript } from '../../../shared/gt-script/types.ts'
 import type { UeProject } from '../../types.ts'
+import { JsonFileError } from '../../util.ts'
 import { scenarioRoot } from '../gt-disk.ts'
 import { within } from '../gt-paths.ts'
 
@@ -39,7 +40,11 @@ export async function expandDoc(p: UeProject, doc: GtScript, text = JSON.stringi
   let cur = doc
   const issues: ExpandIssue[] = []
   for (const e of wanted(text)) {
-    const r = await e.expand(cur, p)
+    const r = await e.expand(cur, p).catch((err: Error) => {
+      // GM 库、函数库的文件坏了（合并冲突）：这一种先不展开，照样能存盘，脚本里留着上次展开的；原因当展开问题报出来
+      if (err instanceof JsonFileError) return { doc: cur, issues: [{ at: '', message: err.message }] }
+      throw err
+    })
     cur = r.doc
     issues.push(...r.issues)
   }

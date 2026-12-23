@@ -8,7 +8,7 @@ import { offlineChecks, panelOnlyChecks } from './checks/index.ts'
 import type { Check, CheckEnv, Issue } from './checks/types.ts'
 import { luaRoot } from './lua-files.ts'
 import { expandDoc } from '../gt-expand/index.ts'
-import { readLuaFns } from '../gt-luafn/store.ts'
+import { needLuaFns } from '../gt-luafn/store.ts'
 import type { Op } from './tool-actions.ts'
 import { flatSteps } from './walk.ts'
 
@@ -164,14 +164,8 @@ export async function validateOnce(
 
 async function validateDoc(op: Op, a: Obj, ctx: OpCtx, online: boolean, input: { doc: Obj; self: string }) {
   const scen = await scenarioRoot(ctx.project.root)
-  let fns: ReturnType<typeof readLuaFns> | undefined
-  const env = makeEnv(
-    input.doc,
-    input.self,
-    scen,
-    luaRoot(ctx.project),
-    async () => (await (fns ??= readLuaFns(ctx.project))).store,
-  )
+  let fns: ReturnType<typeof needLuaFns> | undefined
+  const env = makeEnv(input.doc, input.self, scen, luaRoot(ctx.project), () => (fns ??= needLuaFns(ctx.project)))
   if (online) {
     // 整份传进来的脚本还没展开过（对象调用的 run、脚本函数的 lib 是存盘时生成的）：先展开再交给 UE 查
     const script = a.script !== undefined ? (await expandDoc(ctx.project, input.doc as never)).doc : undefined

@@ -23,7 +23,7 @@ import { runOp, type OpCtx } from './ops.ts'
 import { withGrant } from './confirm-grants.ts'
 import { hasUnLua } from './lua/unlua-detect.ts'
 import type { Actor, UeProject } from './types.ts'
-import { c, now, readJson, t, uid, writeJson } from './util.ts'
+import { c, now, readJsonLoose, t, uid, writeJson } from './util.ts'
 
 /**
  * 发起和停止抓取（设计稿第一期：不改桥接 C++，全走现有的控制台命令通道）。
@@ -58,7 +58,7 @@ export interface ActiveCapture {
 }
 
 const activeFile = (project: string) => path.join(c().dataDir, 'captures', `${encodeURIComponent(project)}.active.json`)
-const readActive = (project: string) => readJson<ActiveCapture[]>(activeFile(project), [])
+const readActive = (project: string) => readJsonLoose<ActiveCapture[]>(activeFile(project), [])
 const timers = new Map<string, ReturnType<typeof setTimeout>>()
 
 /** 这份 trace 文件是不是还在录（面板发起、还没停的录制）：分析时据此让桥接跟着文件往下读 */

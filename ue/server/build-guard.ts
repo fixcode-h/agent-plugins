@@ -1,4 +1,5 @@
 import { jobLog, endJob } from './jobs.ts'
+import { forgetProcs } from './launch/proc-probe.ts'
 import { lockHeld, lockHolders, lockName, waitLockFree } from './livecoding-lock.ts'
 import { blockerLines, editorBlockers, killBlockers } from './procs.ts'
 import type { BuildBlocker, Job, UeProject } from './types.ts'
@@ -51,6 +52,7 @@ export async function guardBuild(p: UeProject, job: Job, kill: boolean): Promise
       }),
     )
     const { failed } = await killBlockers(targets)
+    forgetProcs()
     if (failed.length) {
       for (const f of failed) jobLog(job, t('PID {pid} 没能结束：{msg}', { pid: f.pid, msg: f.msg }))
       jobLog(job, t('编辑器是用管理员权限打开的话，面板没有权限结束它，请在编辑器里保存后手动关掉'))

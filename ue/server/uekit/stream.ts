@@ -1,5 +1,6 @@
 import net from 'node:net'
 import { liveCards, type Card } from '../instances.ts'
+import { onPageGone } from '../page-subs/index.ts'
 import type { UeProject } from '../types.ts'
 import { c } from '../util.ts'
 
@@ -43,18 +44,12 @@ interface Link {
 }
 
 const links = new Map<string, Link>()
-let closeHooked = false
-
-function hookClose() {
-  if (closeHooked) return
-  closeHooked = true
-  c().pages.onClose((conn) => {
-    for (const [id, l] of links) {
-      l.conns.delete(conn)
-      if (!alive(l)) drop(id)
-    }
-  })
-}
+onPageGone((conn) => {
+  for (const [id, l] of links) {
+    l.conns.delete(conn)
+    if (!alive(l)) drop(id)
+  }
+})
 
 /** 还有谁在要这个项目的事件：页面或服务端订阅 */
 const alive = (l: Link) => l.conns.size > 0 || l.subs.size > 0
@@ -167,7 +162,6 @@ function retryLater(p: UeProject, l: Link) {
  * 编辑器换了（pid 不同）就重连
  */
 export async function watch(p: UeProject, conn: string) {
-  hookClose()
   if (!conn || !c().pages.open(conn)) return { connected: false }
   let l = links.get(p.id)
   if (!l) {

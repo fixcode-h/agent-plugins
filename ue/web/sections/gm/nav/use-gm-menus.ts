@@ -91,7 +91,7 @@ export function useGmMenus(ctx: GmMenuCtx) {
       return undefined
     }
     const r = addModule(d.gm, name)
-    await d.saveGm(r.g)
+    if (!(await d.saveGm(r.g))) return undefined
     return { id: r.id, g: r.g }
   }
 

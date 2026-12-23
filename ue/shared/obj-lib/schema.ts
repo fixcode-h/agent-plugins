@@ -18,8 +18,12 @@ export type ObjLib = z.infer<typeof ObjLib>
 
 export const emptyObjLib = (): ObjLib => ObjLib.parse({ version: OBJ_LIB_VERSION })
 
-/** 读到的文件内容 → 对象库：没有版本号的（坏文件、空文件）按空的；字段不合格式的抛错，原样给页面和 Agent */
-export function parseObjLib(raw: unknown): ObjLib {
-  if (!raw || typeof raw !== 'object' || (raw as { version?: unknown }).version !== OBJ_LIB_VERSION) return emptyObjLib()
+/**
+ * 读到的文件内容 → 对象库：没有文件（null）是空的；字段不合格式的抛错，原样给页面和 Agent。
+ * 版本号不认识返回 undefined，由读文件的一方报错：当成空的读，下一次保存就把别人存的对象全盖掉
+ */
+export function parseObjLib(raw: unknown): ObjLib | undefined {
+  if (raw === null || raw === undefined) return emptyObjLib()
+  if ((raw as { version?: unknown }).version !== OBJ_LIB_VERSION) return undefined
   return ObjLib.parse(raw)
 }

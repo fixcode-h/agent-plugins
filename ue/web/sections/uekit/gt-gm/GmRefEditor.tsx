@@ -66,7 +66,10 @@ export function GmRefEditor({
       </div>
       {missing && (
         <span className="ue:text-caption ue:text-danger">
-          {t('GM 库里找不到它了：存盘和运行时这一步会失败，换一条或去 GM 页加回来')}
+          {/* 库文件坏了不能说「找不到」：那会让人把这一步换掉 */}
+          {data.gmError ||
+            (value.kind === 'lua' && data.lua.data?.scan.error) ||
+            t('GM 库里找不到它了：存盘和运行时这一步会失败，换一条或去 GM 页加回来')}
         </span>
       )}
       {entry?.desc && <span className="ue:text-caption ue:text-subtle">{entry.desc}</span>}

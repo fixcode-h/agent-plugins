@@ -28,7 +28,13 @@ export interface LineCtx {
   openSet: Set<string>
   toggle: (id: string) => void
   pick: (it: GtClassItem) => void
-  ex: { dirs: string[]; isExcluded: (name: string) => boolean; remove: (d: string) => void; add: (d: string) => void }
+  ex: {
+    dirs: string[]
+    error?: string
+    isExcluded: (name: string) => boolean
+    remove: (d: string) => void
+    add: (d: string) => void
+  }
   cn: (...c: (string | false | undefined)[]) => string
 }
 
@@ -90,6 +96,17 @@ function rowOf(
 
 /** 最下面的「排除」分类：排除的目录不在树里、不参与搜索，点一下或右键恢复 */
 function excludedLines(c: LineCtx, out: TreeLine[]) {
+  if (c.ex.error)
+    out.push({
+      key: 'excluded:error',
+      depth: 0,
+      icon: EyeOff,
+      label: <span className="ue:text-danger">{c.ex.error}</span>,
+      title: c.ex.error,
+      expandable: false,
+      open: false,
+      selected: false,
+    })
   if (!c.ex.dirs.length) return
   const isOpen = c.openSet.has('excluded')
   out.push({

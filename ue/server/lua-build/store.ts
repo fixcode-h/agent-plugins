@@ -57,16 +57,21 @@ const legacyOf = (x: Record<string, unknown> | undefined): LegacyLuaBuild => {
   return out
 }
 
+/** 文档根里的共用文件原文；文件坏了抛错（编译页、编译动作、下发设置给 UE 之前都用它把原因报出来） */
+export const readSharedLuaBuild = (p: P) => readJson<Record<string, unknown>>(luaBuildFile(p).read, {})
+
 /** 文档根里还留着的旧命令行（没有时为空） */
 export async function legacyLuaBuild(p: P): Promise<LegacyLuaBuild | undefined> {
-  const l = legacyOf(await readJson<Record<string, unknown>>(luaBuildFile(p).read, {}))
+  const l = legacyOf(await readSharedLuaBuild(p))
   return Object.keys(l).length ? l : undefined
 }
 
 /**
  * 读项目时调：把文档根里的共用设置合进 p.luaBuild。strip=true 表示本机登记里还留着共用字段（升级前存的），
  * 调用方把登记重写成只剩个人那部分。
- * 一次性搬家：文档根还没有这个文件、本机登记里有旧命令行，就把它们写过去（之后编译页提示做成项目工具时用得上）
+ * 一次性搬家：文档根还没有这个文件、本机登记里有旧命令行，就把它们写过去（之后编译页提示做成项目工具时用得上）。
+ * 共用文件坏了（合并冲突）不抛错：取项目是每个页面、每个工具的第一步，抛了整个 UE 页都打不开。先按没有共用设置算，
+ * 用到它的地方（编译页、编译、保存）再读一次把原因报出来；本机登记也先不动，等修好了再说
  */
 export async function mergeLuaBuild(p: UeProject): Promise<{ luaBuild?: Partial<LuaBuildConfig>; strip: boolean }> {
   const file = luaBuildFile(p)
@@ -76,9 +81,9 @@ export async function mergeLuaBuild(p: UeProject): Promise<{ luaBuild?: Partial<
     const carry = { ...legacyOf(raw), ...sharedPart(p.luaBuild) }
     if (Object.keys(carry).length) await writeJson(file.write, carry)
   }
-  const shared = sharedPart(await readJson<SharedLuaBuild>(file.read, {}))
-  const merged = { ...localPart(p.luaBuild), ...shared }
-  return { luaBuild: Object.keys(merged).length ? merged : undefined, strip }
+  const raw2 = await readSharedLuaBuild(p).catch(() => undefined)
+  const merged = { ...localPart(p.luaBuild), ...sharedPart(raw2) }
+  return { luaBuild: Object.keys(merged).length ? merged : undefined, strip: strip && !!raw2 }
 }
 
 /**
@@ -87,6 +92,8 @@ export async function mergeLuaBuild(p: UeProject): Promise<{ luaBuild?: Partial<
  */
 export async function saveSharedLuaBuild(p: P, next: SharedLuaBuild, changed: boolean) {
   if (!changed) return
-  const keep = next.fullTool && next.incrementalTool ? {} : ((await legacyLuaBuild(p)) ?? {})
+  // 先读通现有的再写：坏文件（合并冲突）里可能是同事刚选好的工具，抛错让用户先修
+  const old = await legacyLuaBuild(p)
+  const keep = next.fullTool && next.incrementalTool ? {} : (old ?? {})
   await writeJson(luaBuildFile(p).write, { ...keep, ...sharedPart(next) })
 }

@@ -4,7 +4,7 @@ import path from 'node:path'
 import type { UeProject } from '../types.ts'
 import { c, t } from '../util.ts'
 import { adoptOld, configFile, matchFiles, readConfig, scriptFile, storeDir } from './config.ts'
-import type { LuaGmItem, LuaGmParam, LuaGmScan } from './types.ts'
+import type { LuaGmConfig, LuaGmItem, LuaGmParam, LuaGmScan } from './types.ts'
 
 /** 推给打开着 GM 页的网页：扫描结果变了（文件改了自动重扫、手动重扫），网页收到再取，不轮询 */
 export const LUA_GM_EVENT = 'lua-gm'
@@ -154,7 +154,12 @@ async function doScan(p: UeProject): Promise<LuaGmScan> {
   const my = gen
   // 复制失败（文档根没权限、只读）不挡扫描：旧位置照样读得到
   await adoptOld(p).catch((e: Error) => c().log?.warn('UE：Lua GM 脚本搬到项目文档根失败', { error: e.message }))
-  const cfg = await readConfig(p)
+  // 设置文件坏了（合并冲突）算扫描出错：照样盯着目录，修好存盘就自动重扫
+  let cfgError = ''
+  const cfg = await readConfig(p).catch((e: Error): LuaGmConfig => {
+    cfgError = e.message
+    return { files: [], bindings: {} }
+  })
   const script = scriptFile(p)
   const { files, dirs } = await matchFiles(p.root, cfg.files)
   const res: LuaGmScan = {
@@ -167,7 +172,8 @@ async function doScan(p: UeProject): Promise<LuaGmScan> {
     scannedAt: new Date().toISOString(),
     ms: 0,
   }
-  if (cfg.files.length && !files.length)
+  if (cfgError) res.error = cfgError
+  else if (cfg.files.length && !files.length)
     res.error = t('GM 文件设置里的路径一个文件也没找到：{files}', { files: cfg.files.join('、') })
   else if (res.hasScript && files.length) {
     try {

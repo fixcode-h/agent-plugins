@@ -1,5 +1,6 @@
 import { stat } from 'node:fs/promises'
 import path from 'node:path'
+import { onPageGone } from '../page-subs/index.ts'
 import { c, t } from '../util.ts'
 
 /**
@@ -29,7 +30,6 @@ interface Sub {
 }
 
 const subs = new Map<string, Sub>()
-let closeHooked = false
 
 function stop(conn: string) {
   const s = subs.get(conn)
@@ -37,6 +37,7 @@ function stop(conn: string) {
   subs.delete(conn)
   s.close()
 }
+onPageGone(stop)
 
 /** 主文件或片段任何一个变了：推主文件现在的修改时间 */
 async function changed(conn: string, s: Sub) {
@@ -53,10 +54,6 @@ async function changed(conn: string, s: Sub) {
 export async function forgeWatch(project: string, rootAbs: string, b: Record<string, unknown>, push: PushTo) {
   const conn = String(b.conn ?? '')
   if (!conn || !c().pages.open(conn)) return { watching: false }
-  if (!closeHooked) {
-    closeHooked = true
-    c().pages.onClose(stop)
-  }
   const rel = String(b.path ?? '').replace(/\\/g, '/')
   if (!rel) {
     // 只取消这个项目的：页面换项目时取消旧的和登记新的两个请求先后不定，不能把新项目的登记冲掉

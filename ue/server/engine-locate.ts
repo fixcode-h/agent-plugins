@@ -2,7 +2,7 @@ import { readdir, readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import type { EngineInfo } from './types.ts'
-import { exists, readJson, run } from './util.ts'
+import { exists, readJsonLoose, run } from './util.ts'
 
 /**
  * 找 .uproject 和项目用的引擎：只用 Node 自带模块和 util.ts 的小工具，不碰面板开放模块，
@@ -27,7 +27,7 @@ export async function findUproject(dir: string): Promise<string> {
 }
 
 async function buildVersion(dir: string) {
-  const v = await readJson<{ MajorVersion?: number; MinorVersion?: number; PatchVersion?: number }>(
+  const v = await readJsonLoose<{ MajorVersion?: number; MinorVersion?: number; PatchVersion?: number }>(
     path.join(dir, 'Engine', 'Build', 'Build.version'),
     {},
   )
@@ -43,7 +43,7 @@ async function launcherEngines(): Promise<{ version: string; dir: string }[]> {
     'UnrealEngineLauncher',
     'LauncherInstalled.dat',
   )
-  const list = await readJson<{ InstallationList?: { InstallLocation: string; AppName: string }[] }>(dat, {})
+  const list = await readJsonLoose<{ InstallationList?: { InstallLocation: string; AppName: string }[] }>(dat, {})
   for (const i of list.InstallationList ?? []) {
     const m = /^UE_(\d+\.\d+)/.exec(i.AppName)
     if (m) out.push({ version: m[1], dir: i.InstallLocation })

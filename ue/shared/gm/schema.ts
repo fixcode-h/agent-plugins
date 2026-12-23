@@ -3,8 +3,8 @@ import { z } from 'zod'
 /**
  * gm.json v2 的契约（GM 页重设计规格第 8 节，用户 2026-11-21 确认）。团队共用的文件：GM 页、ue_gm 工具、宏执行都按它读写。
  * 默认存在项目文档根的 AgentPanel/UE/gm.json（和 Lua GM 扫描设置同一个目录），项目设置选「只在本机」时存插件数据目录。
- * 没有 `version: 2` 的文件按空的新格式处理（不迁移：旧的 favGm / favConsole 不再读，规格第 1 节）；
- * 只有从旧位置 .agent-panel/ue/gm.json 搬到文档根那一次，保留预设、宏和表格关联（server/store.ts）。
+ * 没有版本号的是 2026-11-21 以前的旧格式：读到时一次性升级成 v2，保留宏和表格关联（旧的 favGm / favConsole 不再读，规格第 1 节）。
+ * 版本号不认识的（更新的插件存的）报错，不当成空的：以前当空的读，下一次保存就把团队的文件整份盖掉。
  *
  * 条目的键：`lua:<GM 名>`、`cpp:<类>.<函数>`、`custom:<id>`、`console:<命令>`；最近执行、收藏、宏、moduleOf 都按它认。
  */
@@ -175,9 +175,28 @@ export type GmStore = z.infer<typeof GmStore>
 
 export const emptyGm = (): GmStore => GmStore.parse({ version: GM_VERSION })
 
-/** 读到的文件内容 → v2：不是 v2（旧格式、坏文件）按空的新格式；字段不合格式的抛错，原样给页面和 Agent */
-export function parseGm(raw: unknown): GmStore {
-  if (!raw || typeof raw !== 'object' || (raw as { version?: unknown }).version !== GM_VERSION) return emptyGm()
+/** 旧格式（没有版本号）里有过的字段：只认全是这些字段的，别的说明不是我们存的，不敢替用户改写 */
+const V1_KEYS = new Set(['favGm', 'favConsole', 'presets', 'macros', 'bindings', 'tableBindings'])
+/** 是不是没有版本号的旧格式（空对象也算：里面没有东西可丢） */
+export const isOldGm = (raw: unknown): raw is Record<string, unknown> =>
+  !!raw && typeof raw === 'object' && !Array.isArray(raw) && Object.keys(raw).every((k) => V1_KEYS.has(k))
+/** 旧格式 → v2：只带宏和表格关联，旧的收藏照规格第 1 节不再读 */
+export const upgradeOldGm = (raw: Record<string, unknown>): GmStore =>
+  GmStore.parse({
+    version: GM_VERSION,
+    macros: raw.macros ?? [],
+    ...(raw.bindings ? { bindings: raw.bindings } : {}),
+    ...(raw.tableBindings ? { tableBindings: raw.tableBindings } : {}),
+  })
+
+/**
+ * 读到的文件内容 → v2：没有文件（null）是空的；字段不合格式的抛错，原样给页面和 Agent。
+ * 版本号不认识返回 undefined，由读文件的一方说清是哪个文件（server/store.ts）——不能当成空的
+ */
+export function parseGm(raw: unknown): GmStore | undefined {
+  if (raw === null || raw === undefined) return emptyGm()
+  if (isOldGm(raw)) return upgradeOldGm(raw)
+  if ((raw as { version?: unknown }).version !== GM_VERSION) return undefined
   return GmStore.parse(raw)
 }
 

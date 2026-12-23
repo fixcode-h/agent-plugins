@@ -2,7 +2,7 @@ import { readdir, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { solutionDirs } from '../search-index/uetovs.ts'
 import type { UeProject } from '../types.ts'
-import { readJson } from '../util.ts'
+import { readJsonLoose } from '../util.ts'
 import { pidAlive } from './instances.ts'
 import type { Endpoint } from './protocol.ts'
 
@@ -49,7 +49,7 @@ export async function findEndpoint(p: ProjectLike): Promise<FoundEndpoint | unde
     const file = path.join(dir, ENDPOINT_REL)
     const st = await stat(file).catch(() => undefined)
     if (!st?.isFile()) continue
-    const endpoint = await readJson<Endpoint | null>(file, null)
+    const endpoint = await readJsonLoose<Endpoint | null>(file, null)
     if (!endpoint || typeof endpoint.pipe !== 'string' || typeof endpoint.token !== 'string') continue
     if (typeof endpoint.pid === 'number' && !pidAlive(endpoint.pid)) continue
     found.push({ endpoint, file, mtimeMs: st.mtimeMs })

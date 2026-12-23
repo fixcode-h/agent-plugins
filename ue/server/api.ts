@@ -156,6 +156,8 @@ export async function handle(req: Request): Promise<Response> {
         if ('gmStore' in b) patch.gmStore = b.gmStore === 'local' ? 'local' : 'docs'
         if ('engineDir' in b) {
           const det = await detect(project.root, String(b.engineDir ?? ''))
+          // .uproject 坏了认不出引擎：报错，不拿空的盖掉登记里已经认好的
+          if (det.broken) throw new Error(det.error)
           patch.engine = det.engine
         }
         return json(await patchProject(project.id, patch))
@@ -257,7 +259,7 @@ export async function handle(req: Request): Promise<Response> {
       case 'POST gtlua':
         return json(await writeLuaFns(project, b))
       case 'POST objlib': {
-        const lib = await writeObjLib(project, b as Parameters<typeof writeObjLib>[1])
+        const lib = await writeObjLib(project, gmFile(project), b as Parameters<typeof writeObjLib>[2])
         c().pages?.push(GM_EVENT, { project: project.id })
         return json(lib)
       }

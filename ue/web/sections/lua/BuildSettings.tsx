@@ -3,7 +3,7 @@ import type { LuaBuildConfig } from '../../../server/types.ts'
 import { ppost, useAction } from '../../api.ts'
 import { useUe } from '../../ctx.tsx'
 import { h, t } from '../../host.ts'
-import { Card } from '../../ui.tsx'
+import { Card, ErrorText } from '../../ui.tsx'
 import { loadBuild, useLuaBuild } from './build-store.ts'
 import { BuildToolPick } from './BuildTools.tsx'
 
@@ -21,7 +21,19 @@ export function LuaBuildSettings() {
   useEffect(() => {
     if (saved) setForm(saved)
   }, [saved])
-  if (!state?.unlua || !form) return null
+  if (!state?.unlua) return null
+  // 共用设置的文件坏了（合并冲突）：说清是哪个文件，不能整块不见
+  const error = b.error && (
+    <div className="ue:p-4 ue:pb-0">
+      <ErrorText>{b.error}</ErrorText>
+    </div>
+  )
+  if (!form)
+    return error ? (
+      <Card title={t('Lua 编译')} bodyClass="ue:pb-4">
+        {error}
+      </Card>
+    ) : null
 
   const field = (k: keyof LuaBuildConfig) => ({
     value: String(form[k] ?? ''),
@@ -38,6 +50,7 @@ export function LuaBuildSettings() {
 
   return (
     <Card title={t('Lua 编译')} aside={t('在本机跑项目工具，不经过 UE；Agent 也只能跑选好的这两个')}>
+      {error}
       <div className="ue:border-b ue:border-line ue:p-4">
         <BuildToolPick />
       </div>

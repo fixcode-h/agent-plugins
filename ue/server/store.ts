@@ -1,10 +1,10 @@
 import { existsSync } from 'node:fs'
 import path from 'node:path'
-import { GM_VERSION, GmStore as GmSchema, parseGm, type GmStore } from '../shared/gm/schema.ts'
+import { GmStore as GmSchema, isOldGm, parseGm, type GmStore } from '../shared/gm/schema.ts'
 import { docsRoot, legacyDocsRoot } from './doc-root.ts'
 import { readObjLib, writeObjLib } from './obj-lib/store.ts'
 import type { UeProject } from './types.ts'
-import { c, readJson, writeJson } from './util.ts'
+import { badVersion, c, readJson, readJsonLoose, shaped, writeJson } from './util.ts'
 
 /**
  * GM 的东西（gm.json v2：宏、表格关联、对象列表、自定义 GM、模块、常用，契约见 shared/gm/schema.ts）：
@@ -47,40 +47,53 @@ async function adoptOldGm(p: P, file: string) {
   if (p.gmStore === 'local' || existsSync(file)) return
   const old = oldGmFiles(p).find((f) => path.resolve(f) !== path.resolve(file) && existsSync(f))
   if (!old) return
-  const raw = await readJson<Record<string, unknown>>(old, {})
-  const next =
-    raw.version === GM_VERSION
-      ? parseGm(raw)
-      : GmSchema.parse({
-          version: GM_VERSION,
-          macros: raw.macros ?? [],
-          ...(raw.bindings ? { bindings: raw.bindings } : {}),
-          ...(raw.tableBindings ? { tableBindings: raw.tableBindings } : {}),
-        })
-  await writeJson(file, next)
-  c().log?.info('UE：gm.json 搬到项目文档根', { project: p.id, from: old, to: file })
+  // 旧文件坏了要报出来：当成没有的话，下一次保存就在新位置存了一份空的，以前的宏再也搬不过来
+  const next = await readGmFile(old)
+  await writeJson(file, next).then(
+    () => c().log?.info('UE：gm.json 搬到项目文档根', { project: p.id, from: old, to: file }),
+    (e: Error) => c().log?.warn('UE：旧 gm.json 没搬过来', { error: e.message }),
+  )
 }
 
+const gmOf = (raw: unknown, file: string): GmStore => {
+  const g = shaped(file, () => parseGm(raw))
+  if (!g) throw badVersion(file, (raw as { version?: unknown }).version)
+  return g
+}
+const readGmFile = async (file: string) => gmOf(await readJson<unknown>(file, null), file)
+
 /**
- * 读 GM 的东西：gm.json + 对象库 objects.json（0.53.0 起对象列表单独存，GM 页和测试页共用，obj-lib/store.ts）。
+ * 读 GM 的东西（文件坏了、版本不认识就抛错，说清是哪个文件，页面和工具原样显示）：gm.json + 对象库 objects.json（0.53.0 起对象列表单独存，GM 页和测试页共用，obj-lib/store.ts）。
  * 合成一份交出去，GM 页和 ue_gm 照旧按 GmStore 用
  */
 export async function readGm(p: P): Promise<GmStore> {
   const file = gmFile(p)
-  await adoptOldGm(p, file).catch((e: Error) => c().log?.warn('UE：旧 gm.json 没搬过来', { error: e.message }))
+  await adoptOldGm(p, file)
   const raw = await readJson<unknown>(file, null)
+  const gm = gmOf(raw, file)
+  // 没有版本号的旧格式一次性升级成 v2 写回（只在本机的那种没有「搬家」那一步）；空文件没东西可升，不动它
+  if (isOldGm(raw) && Object.keys(raw).length) {
+    await writeJson(file, gm).then(
+      () => c().log?.info('UE：旧格式的 gm.json 已升级', { project: p.id, file }),
+      // 文件只读（P4 没签出）：这次照样能看，下次读到再升
+      (e: Error) => c().log?.warn('UE：旧格式的 gm.json 没升级成', { file, error: e.message }),
+    )
+  }
   const lib = await readObjLib(p, file, raw)
-  return { ...parseGm(raw), objects: lib.objects, objFolders: lib.objFolders }
+  return { ...gm, objects: lib.objects, objFolders: lib.objFolders }
 }
 
 /**
  * 写之前按契约校验（网页整份传上来的、Agent 拼的都过一遍）：对象列表写进 objects.json，其余写 gm.json；
- * 写完推 gm 事件让打开着的 GM 页、测试页刷新
+ * 写完推 gm 事件让打开着的 GM 页、测试页刷新。
+ * 先把两份现有的都读通再写任何一份：读不通（合并冲突、更新的插件存的）就拒绝，不拿页面上的旧内容盖掉团队的文件，
+ * 也不留下写了一半（一份新一份旧）的状态
  */
 export async function writeGm(p: P, data: unknown) {
   const next = GmSchema.parse(data)
+  await readGm(p)
   const { objects, objFolders, ...rest } = next
-  await writeObjLib(p, { objects, objFolders })
+  await writeObjLib(p, gmFile(p), { objects, objFolders })
   await writeJson(gmFile(p), rest)
   c().pages?.push(GM_EVENT, { project: p.id })
   return next
@@ -121,7 +134,7 @@ const LOCAL: LocalState = { console: [], watch: [], recent: [], pinned: [], fold
 const localFile = (id: string) => path.join(c().dataDir, 'local', `${encodeURIComponent(id)}.json`)
 
 export async function readLocal(id: string): Promise<LocalState> {
-  return { ...LOCAL, ...(await readJson<Partial<LocalState>>(localFile(id), {})) }
+  return { ...LOCAL, ...(await readJsonLoose<Partial<LocalState>>(localFile(id), {})) }
 }
 /**
  * 同一个项目的本机状态一次只改一处：两次执行几乎同时回来时（宏、右键连点），各自「读—改—写」会互相盖掉（B3）。

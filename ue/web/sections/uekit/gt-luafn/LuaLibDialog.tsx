@@ -28,10 +28,11 @@ export function LuaLibDialog({ project, onClose }: { project: string; onClose: (
   const [saving, setSaving] = useState(false)
   const paneRef = useRef<HTMLElement>(null)
   const pane = usePane('gt-luafn-list', '240px', 180)
-  // 第一次读回来时拷一份当草稿：之后外面改了（Agent 改了文件）不覆盖正在改的
+  // 第一次读回来时拷一份当草稿：之后外面改了（Agent 改了文件）不覆盖正在改的。
+  // 文件坏了（合并冲突）时读回来的是空的，不能当草稿：等修好、重读到了，存的就是这份空的，把整个函数库盖掉
   useEffect(() => {
-    if (lib.data && !draft) setDraft(lib.data.fns.map((f) => ({ ...f })))
-  }, [lib.data, draft])
+    if (lib.data && !lib.error && !draft) setDraft(lib.data.fns.map((f) => ({ ...f })))
+  }, [lib.data, lib.error, draft])
   const fns = draft ?? []
   const fn = fns[cur]
   const dirty = !!draft && JSON.stringify(draft) !== JSON.stringify(lib.data?.fns ?? [])
@@ -111,12 +112,12 @@ export function LuaLibDialog({ project, onClose }: { project: string; onClose: (
                 ) : null}
               </button>
             ))}
-            {!fns.length && !lib.loading && (
+            {!fns.length && !lib.loading && !lib.error && (
               <p className="ue:p-2 ue:text-footnote ue:text-subtle">{t('还没有函数：点下面「新建函数」')}</p>
             )}
           </div>
           <div className="ue:border-t ue:border-line ue:p-1.5">
-            <ui.Button size="sm" variant="ghost" onClick={add}>
+            <ui.Button size="sm" variant="ghost" onClick={add} disabled={!draft}>
               <Plus className="ue:h-3.5 ue:w-3.5" />
               {t('新建函数')}
             </ui.Button>

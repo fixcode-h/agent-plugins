@@ -72,14 +72,23 @@ test('上万个类：建索引和每次打字的搜索都够快（大项目硬�
     const parent = i < 300 ? 'Object' : `Class_${i % 300}`
     rows.push([`Class_${i}`, parent, i % 3 ? 'object' : 'actor', i % 2 ? `/Game/BP/Class_${i}` : '', i % 7])
   }
-  let t0 = performance.now()
-  const ix = buildIndex(rows, meta, false)
-  const build = performance.now() - t0
-  t0 = performance.now()
+  // 取几遍里最快的一遍：量的是算法本身，一百多个测试文件一起跑时机器忙，一遍里会被抢走时间
+  const best = (n: number, f: () => void) => {
+    let ms = Infinity
+    for (let i = 0; i < n; i++) {
+      const t0 = performance.now()
+      f()
+      ms = Math.min(ms, performance.now() - t0)
+    }
+    return ms
+  }
+  let ix = buildIndex(rows, meta, false)
+  const build = best(3, () => (ix = buildIndex(rows, meta, false)))
   // 一个字母命中几乎全部：只列前 SEARCH_MAX 个，总数照实
   const all = searchIndex(ix, 'c')
-  for (const q of ['cl', 'cla', 'class_1', 'class_12', 'class_123']) searchIndex(ix, q)
-  const per = (performance.now() - t0) / 6
+  const per = Math.max(
+    ...['c', 'cl', 'cla', 'class_1', 'class_12', 'class_123'].map((q) => best(5, () => searchIndex(ix, q))),
+  )
   assert.equal(all.total, 30001)
   assert.equal(all.hits.length, SEARCH_MAX)
   assert.ok(build < 400, `建索引 ${build.toFixed(0)}ms`)

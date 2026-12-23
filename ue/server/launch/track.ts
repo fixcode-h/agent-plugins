@@ -4,7 +4,7 @@ import path from 'node:path'
 import { cardReady, liveCards } from '../instances.ts'
 import { logFile } from '../logs.ts'
 import type { LaunchProgress, UeProject } from '../types.ts'
-import { c, readJson, t, writeJson } from '../util.ts'
+import { c, readJsonLoose, t, writeJson } from '../util.ts'
 import { STAGES, estimate, scanLines, type LogScan } from './stages.ts'
 
 /**
@@ -66,12 +66,12 @@ const NO_LINK_MS = 90 * 1000
 const timesFile = () => path.join(c().dataDir, 'launch-times.json')
 
 async function expectedMs(id: string) {
-  const all = await readJson<Record<string, number>>(timesFile(), {})
+  const all = await readJsonLoose<Record<string, number>>(timesFile(), {})
   return all[id] || 90 * 1000
 }
 
 async function saveTime(id: string, ms: number) {
-  const all = await readJson<Record<string, number>>(timesFile(), {})
+  const all = await readJsonLoose<Record<string, number>>(timesFile(), {})
   // 和上次取平均：偶尔一次着色器全量编译不至于把下一次的估算拉得太长
   all[id] = all[id] ? Math.round((all[id] + ms) / 2) : ms
   await writeJson(timesFile(), all)
@@ -187,10 +187,13 @@ async function tick(tr: Track) {
   tr.timer = setTimeout(() => void tick(tr), 1000)
 }
 
-/** 面板自己起的子进程当启动方 */
+/** 面板自己起的子进程当启动方。起来马上就退的（trackLaunch 登记退出回调前要先读一次日志），退出事件已经过去了，直接看退出码 */
 export const childSource = (child: ChildProcess): LaunchSource => ({
   pid: child.pid,
-  onExit: (cb) => child.once('exit', (code) => cb(code ?? -1)),
+  onExit: (cb) =>
+    child.exitCode !== null || child.signalCode !== null
+      ? cb(child.exitCode ?? -1)
+      : child.once('exit', (code) => cb(code ?? -1)),
 })
 
 /** 开始跟一次启动（同一项目重复点启动时换成新的这一份） */

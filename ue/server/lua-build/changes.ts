@@ -2,7 +2,7 @@ import { readdir, stat } from 'node:fs/promises'
 import path from 'node:path'
 import type { UeProject } from '../types.ts'
 import { indexedTree } from '../file-index.ts'
-import { c, readJson, writeJson } from '../util.ts'
+import { c, readJsonLoose, writeJson } from '../util.ts'
 import { vcsCmd } from '../vcs.ts'
 
 /**
@@ -39,7 +39,8 @@ const MAX_FILES = 50000
 
 const stateFile = (projectId: string) => path.join(c().dataDir, 'lua-build', projectId, 'state.json')
 
-export const readBuildState = (projectId: string) => readJson<BuildState>(stateFile(projectId), { built: {}, last: {} })
+export const readBuildState = (projectId: string) =>
+  readJsonLoose<BuildState>(stateFile(projectId), { built: {}, last: {} })
 
 export async function patchBuildState(projectId: string, f: (s: BuildState) => void) {
   const s = await readBuildState(projectId)
