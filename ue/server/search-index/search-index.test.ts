@@ -6,7 +6,10 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { after, before, test } from 'node:test'
 import { gzipSync } from 'node:zlib'
+import type { PluginServerContext } from '../../../sdk/server.ts'
 import type { UeProject } from '../types.ts'
+import { setCtx } from '../util.ts'
+import { assetScanner, diskAssets } from './disk.ts'
 import { searchIndex } from './index.ts'
 
 let base = ''
@@ -134,4 +137,34 @@ test('UEToVS 的格式对不上就退回扫磁盘', async () => {
   const idx = await searchIndex(project('fmt', r2))
   assert.equal(idx.source.assets, 'disk')
   assert.deepEqual(idx.assets, [['/Game/A.A', '']])
+})
+
+test('面板文件索引给的清单：等长改名、挪到等长的目录后版本都会变，不变时照旧', async () => {
+  // 冲着指纹来的：文件数、路径长度、首字都一样，只有中间几个字不同
+  let files = ['UI/WBP_BagA.uasset', 'UI/WBP_Main.uasset']
+  const content = path.join(base, 'Idx', 'Content')
+  const idx = {
+    ready: async () => true,
+    has: (p: string) => (path.resolve(p) === content ? 'dir' : undefined),
+    list: async () => ({ files: files.map((f) => path.join(content, f)), dirs: [] }),
+  }
+  setCtx({
+    dataDir: base,
+    config: () => ({}),
+    t: (zh: string) => zh,
+    log: { info: () => undefined, warn: () => undefined },
+    files: { index: async () => idx, touch: () => undefined },
+  } as unknown as PluginServerContext)
+  const scan = assetScanner()
+  const list = async () => (await diskAssets(scan, [{ dir: content, mount: '/Game' }], 'idx')).map((a) => a[0])
+  await list()
+  const v1 = scan.generation
+  await list()
+  assert.equal(scan.generation, v1)
+  files = ['UI/WBP_BagB.uasset', 'UI/WBP_Main.uasset']
+  assert.ok((await list()).includes('/Game/UI/WBP_BagB.WBP_BagB'))
+  assert.equal(scan.generation, v1 + 1)
+  files = ['UX/WBP_BagB.uasset', 'UI/WBP_Main.uasset']
+  await list()
+  assert.equal(scan.generation, v1 + 2)
 })
