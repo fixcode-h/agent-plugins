@@ -3,6 +3,7 @@ import { watchState } from './state-feed/feed.ts'
 import { watchLogs } from './log-tail/feed.ts'
 import { detect } from './detect.ts'
 import { closeBackground, ensureBackground, launchEditor, stopBackground } from './editor.ts'
+import { launchOutcome } from './launch/track.ts'
 import { badges } from './badges.ts'
 import { closeInstance } from './editor-close/close.ts'
 import { clearHistory } from './history.ts'
@@ -50,7 +51,7 @@ import { vsDebugRoute } from './vs-debug/api.ts'
 import { ocrRoute } from './ocr/install.ts'
 import { assetHistory } from './asset-diff/snapshot.ts'
 import { assetDiffRoute } from './asset-diff/route.ts'
-import { cancelDiff } from './asset-diff/progress.ts'
+import { attachDiff, cancelDiff } from './asset-diff/progress.ts'
 import { changeSet } from './asset-diff/changeset.ts'
 import { restoreAsset } from './asset-diff/restore.ts'
 import { propHistory } from './asset-diff/history.ts'
@@ -200,6 +201,9 @@ export async function handle(req: Request): Promise<Response> {
         return json(await assetDiffRoute(project, b))
       case 'POST asset-diff/cancel':
         return json(cancelDiff(String(b.req ?? '')))
+      // 算到一半页面换了推送连接（后台标签页让出、断线重连）：进度接着推给新的那条
+      case 'POST asset-diff/attach':
+        return json(attachDiff(String(b.req ?? ''), String(b.conn ?? '')))
       // 设计稿「UE资源版本差异-修复与强化」三期：同一提交改的资源、还原到这一版、属性来历、让 Agent 解释
       case 'GET asset-diff/changeset':
         return json(await changeSet(project, url.searchParams.get('change') ?? ''))
@@ -327,6 +331,9 @@ export async function handle(req: Request): Promise<Response> {
         return json(await precheck(ctx))
       case 'POST editor':
         return json(await launchEditor(project))
+      // 跟着启动进度的页面断过线：回来问这一次启动现在怎么样了（完成、失败的推送不会补发）
+      case 'GET editor/launch':
+        return json(launchOutcome(project.id, Number(url.searchParams.get('startedAt'))))
       // 目标下拉右键「关闭编辑器」：先正常关，没退出再由网页确认后 force 强制结束（editor-close/close.ts）
       case 'POST close-instance':
         return json(await closeInstance(project, Number(b.pid), b.force === true))

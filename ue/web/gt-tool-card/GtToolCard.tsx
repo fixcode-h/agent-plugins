@@ -49,7 +49,8 @@ export function GtToolCard({ args, output, running, failed, projectId }: ToolCar
   const [outline, setOutline] = useState<GtOutline>()
   const project = projectId ?? ''
 
-  // 打开对话时这次运行可能早就跑完、或者还在跑：查一次作业现状，之后靠推送
+  // 打开对话时这次运行可能早就跑完、或者还在跑：查一次作业现状，之后靠推送；推送断过又连上、还没跑完的再查一次
+  const [asked, setAsked] = useState(0)
   useEffect(() => {
     if (!project || !res.runId) return
     let off = false
@@ -58,20 +59,27 @@ export function GtToolCard({ args, output, running, failed, projectId }: ToolCar
       .then(async (j) => {
         if (off) return
         if (j.runId === runId) return setJob(j)
-        // 作业已经是别的运行了：这次早跑完了，读一次报告定通过没有
-        const r = await loadRunReport(project, runId, false)
-        if (!off) setTally(tallyOf(r.steps, r.outcome, r.cancelled))
+        // 作业已经是别的运行了：这次早跑完了，读一次报告定通过没有；断开前还显示着「运行中」的，读不到报告也要收掉
+        const r = await loadRunReport(project, runId, false).catch(() => undefined)
+        if (off) return
+        setJob(undefined)
+        if (r) setTally(tallyOf(r.steps, r.outcome, r.cancelled))
       })
       .catch(() => undefined)
     return () => {
       off = true
     }
-  }, [project, res.runId])
-  useExtEvents(project, (e) => {
-    if (e.event !== 'gt.job') return
-    const j = e as unknown as GtJob & { lastStep?: GtJob['steps'][number] }
-    if (j.runId && j.runId === res.runId) setJob((old) => mergeJobEvent(old, j))
-  })
+  }, [project, res.runId, asked])
+  useExtEvents(
+    project,
+    (e) => {
+      if (e.event !== 'gt.job') return
+      const j = e as unknown as GtJob & { lastStep?: GtJob['steps'][number] }
+      if (j.runId && j.runId === res.runId) setJob((old) => mergeJobEvent(old, j))
+    },
+    // 跑完的不查：翻历史时一屏好几张卡片
+    () => job?.busy && setAsked((n) => n + 1),
+  )
 
   // 展开跑着的卡片时读一次脚本的三段顶层步骤：没跑到的步骤也列出来（读不到就只列跑过的）
   const phase = runPhase({ calling: running, failed, error: res.error, runId: res.runId, job, tally })

@@ -20,7 +20,7 @@
 - `web/index.js`、`web/index.css`：网页入口，默认导出 `activate(host)`，返回图标栏里的整页、对话右栏页签、插件页状态面板；
 - `skills/<分类>/<名字>/`、`locales/en.json` 和插件自己的资源。
 
-接口的类型在 `sdk/`（面板 `server/plugins/sdk.ts`、`web/src/plugins/sdk.ts` 的副本）。网页部分和面板共用 React：
+接口的类型在 `sdk/`（面板 `server/plugins/sdk.ts`、`web/src/plugins/sdk.ts` 的副本；`sdk/reconnect.ts` 是本仓库自己的：推送断过又连上时补取一次）。网页部分和面板共用 React：
 构建时把 `react` 系的 import 换成面板放在 `globalThis.__agentPanel` 上的那一份；样式只出用到的 Tailwind 工具类，颜色用面板的主题变量（`sdk/theme.css`）。
 类名要带插件自己的前缀（UE 插件是 `ue:`，写成 `ue:flex`、`ue:md:flex-row`）：插件样式表在面板之后加载，不带前缀的同名类会盖掉面板的响应式类，把面板的布局弄乱。构建时会检查：`index.css` 要写 `prefix(<前缀>)`，产物里的类只能是 `<前缀>:…` 或插件自己写的 `<前缀>-…`，不然构建失败。
 

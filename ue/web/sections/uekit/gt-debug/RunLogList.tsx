@@ -16,15 +16,18 @@ const RESULT: Record<string, string> = {
 
 /**
  * 「运行记录」页（效果图 6）：按到达顺序一行一条，块里的缩进；守护触发的一条整行染底，它处理时做的步骤缩在下面。
- * 点一行在画布 / 列表里选中那一步。最新的在最下面，跑着时自动滚到底
+ * 点一行在画布 / 列表里选中那一步。最新的在最下面，跑着时自动滚到底。
+ * running：这次运行还在跑。已经跑完、却没等到「离开」推送的步骤（断开过）不再转圈
  */
 export function RunLogList({
   doc,
   entries,
+  running,
   onSelect,
 }: {
   doc?: GtScript
   entries: LogEntry[]
+  running: boolean
   onSelect: (p: GtPath) => void
 }) {
   const { cn } = h()
@@ -64,7 +67,7 @@ export function RunLogList({
           ) : e.kind === 'pause' ? (
             <PauseCircle className="ue:h-3.5 ue:w-3.5 ue:text-warning" />
           ) : (
-            <StepIcon s={RESULT[e.status ?? '']} live={e.status === 'running'} />
+            <StepIcon s={RESULT[e.status ?? '']} live={running && e.status === 'running'} />
           )
         return (
           <li key={e.n}>

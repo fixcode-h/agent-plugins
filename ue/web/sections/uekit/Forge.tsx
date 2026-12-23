@@ -1,5 +1,5 @@
 import { Download, Ellipsis, FileJson, FilePlus2, Loader2, RefreshCw, X } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { op, useAction } from '../../api.ts'
 import { useToChat } from '../../chat.tsx'
 import { useUe } from '../../ctx.tsx'
@@ -18,9 +18,10 @@ import { canImport, forgeMenus } from './forge-menus.ts'
 import { useForgePick } from './forge-pick.ts'
 import { useForgeSource } from './forge-source.ts'
 import { useForgeFileWatch } from './forge-watch.ts'
+import { useForgeJob } from './forge-job.ts'
 import { FILTERS, kindMeta, stateMeta, type FilterId } from './kinds.ts'
 import { FilterButton } from '../../FilterButton.tsx'
-import { ListCol, useExtEvents } from './ListCol.tsx'
+import { ListCol, useExtEvents, type ExtEvent } from './ListCol.tsx'
 import { NotInstalled } from './NotInstalled.tsx'
 import { FileTree, type ExpandSignal, type FolderLabel, type TreeLeaf } from './tree.tsx'
 
@@ -74,8 +75,8 @@ export function Forge() {
   const { data, error, loading, health, dirKinds, reload } = useForgeSource(project.id, installed)
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<FilterId>('all')
-  // 正在跑的，或跑完还没被关掉的作业（底部显示结果）；report 是点「查看」取回的带 reports 的那份
-  const [job, setJob] = useState<ForgeJob>()
+  // 底部显示的作业；report 是点「查看」取回的带 reports 的那份
+  const { job, setJob, catchUp } = useForgeJob(project.id, installed)
   const [report, setReport] = useState<JobWithReports>()
   // 右栏页签由这里控制：只对记下时选中的那份生效，换了选中项就回到 undefined，由右栏按状态挑默认页签
   const [tabOf, setTabOf] = useState<{ key: string; tab: ForgeTab }>()
@@ -92,14 +93,6 @@ export function Forge() {
   const [aiEdit, setAiEdit] = useState<ForgeEntry>()
   const dirOf = useMemo(() => makeDirOf(dirKinds), [dirKinds])
 
-  useEffect(() => {
-    if (!installed) return
-    // 页面打开时可能已经有作业在跑（Agent 或别的页面发起的）
-    void op<{ job?: ForgeJob }>(project.id, 'forge.job')
-      .then((r) => r.job?.status === 'running' && setJob(r.job))
-      .catch(() => undefined)
-  }, [project.id, installed])
-
   const selected = data?.entries.find(
     (e) => e.key === sub || e.asset === sub || (!!e.config && !!sub && samePath(e.config, sub)),
   )
@@ -113,7 +106,7 @@ export function Forge() {
     !awaiting && fragments?.key === selected?.key ? fragments?.files : undefined,
   )
 
-  useExtEvents(project.id, (e) => {
+  const onEvent = (e: ExtEvent) => {
     if (e.event === 'forge.job') {
       const j = e as unknown as ForgeJob & { phase?: string }
       // 新作业开始：上一次的结果和报告到此为止
@@ -134,7 +127,9 @@ export function Forge() {
       reload()
       setFileRev((n) => n + 1)
     }
-  })
+  }
+  // 推送断过：清单和作业补取；右栏这份配置改没改过由 useForgeFileWatch 重新登记时服务端比出来，照旧推 forge.file
+  useExtEvents(project.id, onEvent, () => catchUp(reload))
 
   const entries = useMemo(() => data?.entries ?? [], [data])
   const counts = useMemo(

@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react'
+import { onReconnect } from '../../../../sdk/reconnect.ts'
 import type { BuildSummary, ChangedFile } from '../../../server/lua-build/changes.ts'
 import type { ToolBrief } from '../../../server/lua-build/launch.ts'
 import type { LegacyLuaBuild } from '../../../server/lua-build/store.ts'
@@ -9,7 +10,8 @@ import { h, t } from '../../host.ts'
 
 /**
  * Lua 编译的网页状态（服务端 server/lua-build/）。页头的「增量编译 · N」「全编译」按钮和「编译」页签都要用，
- * 放进模块级的小仓库：一个项目一份，接口取一次，之后靠推送（事件 ue-lua-build）追加输出，不轮询。
+ * 放进模块级的小仓库：一个项目一份，接口取一次，之后靠推送（事件 ue-lua-build）追加输出，不轮询；
+ * 推送断过又连上时重取一次快照，不然编译早就结束了还显示「编译中」。
  */
 export interface BuildCurrent extends LuaBuildRun {
   lines: string[]
@@ -41,6 +43,10 @@ interface Entry {
   loading?: boolean
   /** 加载途中又来了接不上的推送：加载完再取一次 */
   stale?: boolean
+  /** 推送断过、这个项目当时没在看：下次打开时重取，不拿断开前的那份 */
+  missed?: boolean
+  /** 正在看这个项目的组件数 */
+  users: number
   /** 增量编译时勾掉不编的文件 */
   skipped: Set<string>
 }
@@ -52,7 +58,7 @@ let version = 0
 
 const entry = (id: string) => {
   let e = byProject.get(id)
-  if (!e) byProject.set(id, (e = { skipped: new Set() }))
+  if (!e) byProject.set(id, (e = { skipped: new Set(), users: 0 }))
   return e
 }
 
@@ -74,12 +80,15 @@ export async function loadBuild(projectId: string): Promise<void> {
   }
   e.loading = true
   e.stale = false
+  e.missed = false
   emit()
   try {
     e.snap = await pget<BuildSnap>(projectId, 'lua-build')
     e.error = undefined
   } catch (err) {
     e.error = (err as Error).message
+    // 手上的还是旧的：下次打开时再取
+    e.missed = true
   } finally {
     e.loading = false
     emit()
@@ -141,16 +150,30 @@ function listen() {
     // 编完了：改过的文件、上次编译的记录都变了
     if (d.run && d.run.status !== 'running') void loadBuild(d.project)
   })
+  // 断开期间的输出和结束状态不会补推；输出也会在下一批对不上行号时重取，但编译要是已经结束就没有下一批了
+  onReconnect(h().events, () => {
+    for (const [id, e] of byProject)
+      if (e.users) void loadBuild(id)
+      else e.missed = true
+  })
 }
+
+/** 开始看这个项目的编译状态：第一次看、或者没在看的时候推送断过就取一次；返回「不看了」 */
+export function watchBuild(projectId: string) {
+  listen()
+  const e = entry(projectId)
+  e.users++
+  if ((!e.snap || e.missed) && !e.loading) void loadBuild(projectId)
+  return () => void e.users--
+}
+
+/** 现在手上的这一份（组件里用 useLuaBuild） */
+export const buildEntry = (projectId: string): Readonly<Entry> => entry(projectId)
 
 /** 取这个项目的编译状态；第一次用到时加载 */
 export function useLuaBuild(projectId: string) {
   useSyncExternalStore(subscribe, () => version)
-  useEffect(() => {
-    listen()
-    const e = entry(projectId)
-    if (!e.snap && !e.loading) void loadBuild(projectId)
-  }, [projectId])
+  useEffect(() => watchBuild(projectId), [projectId])
   const e = entry(projectId)
   const files = e.snap?.changes.files ?? []
   const picked = files.filter((f) => !e.skipped.has(f.path)).map((f) => f.path)

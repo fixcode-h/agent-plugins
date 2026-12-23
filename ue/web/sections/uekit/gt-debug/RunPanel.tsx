@@ -94,7 +94,7 @@ export function RunPanel({
         )}
         {tab === 'report' &&
           (showTime ? (
-            <RunLogList doc={doc} entries={debug.log.entries} onSelect={onSelect} />
+            <RunLogList doc={doc} entries={debug.log.entries} running={flow.active} onSelect={onSelect} />
           ) : (
             <RunReport
               project={project}

@@ -82,11 +82,15 @@ export function Outliner({
     0,
     `${kk}/list`,
   )
-  useExtEvents(project.id, (e) => {
-    if (e.event !== 'uelink.outliner') return
-    const worlds = (e.worlds as string[] | undefined) ?? []
-    if (e.all || !res.data || worlds.includes(res.data.world)) void res.reload()
-  })
+  useExtEvents(
+    project.id,
+    (e) => {
+      if (e.event !== 'uelink.outliner') return
+      const worlds = (e.worlds as string[] | undefined) ?? []
+      if (e.all || !res.data || worlds.includes(res.data.world)) void res.reload()
+    },
+    () => void res.reload(),
+  )
 
   const lines = useMemo(() => {
     const items = res.data?.items ?? []

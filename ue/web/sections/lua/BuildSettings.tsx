@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { LuaBuildConfig } from '../../../server/types.ts'
 import { ppost, useAction } from '../../api.ts'
 import { useUe } from '../../ctx.tsx'
+import { rebaseDraft } from '../../draft.ts'
 import { h, t } from '../../host.ts'
 import { Card, ErrorText } from '../../ui.tsx'
 import { loadBuild, useLuaBuild } from './build-store.ts'
@@ -18,8 +19,13 @@ export function LuaBuildSettings() {
   const { ui, toast } = h()
   const [form, setForm] = useState<LuaBuildConfig | undefined>(b.snap?.config)
   const saved = b.snap?.config
+  // 编译完、断线重连后都会重取：只换没改过的字段，填了一半的留着
+  const base = useRef(saved)
   useEffect(() => {
-    if (saved) setForm(saved)
+    if (!saved) return
+    const old = base.current
+    base.current = saved
+    setForm((f) => (f && old ? rebaseDraft(f, old, saved) : saved))
   }, [saved])
   if (!state?.unlua) return null
   // 共用设置的文件坏了（合并冲突）：说清是哪个文件，不能整块不见
@@ -44,6 +50,8 @@ export function LuaBuildSettings() {
       // 工具在上面选了就存了，这里只存下面这几项，免得拿表单里的旧值盖掉刚选的工具
       const { scriptDir, autoReload, editor } = form
       await ppost(project.id, 'lua-build/config', { scriptDir, autoReload, editor })
+      // 存好了：表单换成存进去的样子（服务端会去掉空格、空着的填默认值）
+      base.current = undefined
       await loadBuild(project.id)
       toast.success(t('已保存'))
     })

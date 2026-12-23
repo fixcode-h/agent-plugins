@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { applyFlowEvent, applyJob, emptyRun } from './run-state.ts'
+import { applyFlowEvent, applyJob, catchUpRun, emptyRun } from './run-state.ts'
 
 test('节点进出、循环换轮、守护次数', () => {
   let s = emptyRun()
@@ -62,4 +62,26 @@ test('子脚本里的步骤不记进这个脚本，跑到哪停在 call 步骤�
   assert.equal(s.at, 'c1')
   assert.deepEqual(Object.keys(s.steps), ['c1'])
   assert.equal(s.steps.c1.status, 'running')
+})
+
+test('推送断过又连上：跑完了收起运行态，停着的认出停在哪', () => {
+  let s = applyFlowEvent(emptyRun(), { runId: 'r', phase: 'enter', id: 's1' })
+  assert.equal(catchUpRun(s, { runId: 'r', busy: false }).active, false)
+  // 断开期间在 s2 停下了：停在哪认得出，变量清掉让调试页重新问
+  s = applyFlowEvent(s, { runId: 'r', phase: 'pause', id: 's1', vars: { a: 1 } })
+  const moved = catchUpRun(s, { runId: 'r', busy: true, status: 'paused', at: 's2' })
+  assert.deepEqual([moved.paused, moved.at, moved.vars], [true, 's2', undefined])
+  // 还停在原处，变量照旧；已经继续跑了就不再显示停着
+  assert.deepEqual(catchUpRun(s, { runId: 'r', busy: true, status: 'paused', at: 's1' }).vars, { a: 1 })
+  assert.equal(catchUpRun(s, { runId: 'r', busy: true, status: 'running', at: 's3' }).paused, false)
+})
+
+test('推送断过又连上：漏了「离开」的步骤不再标成在跑，已经有结果的留着', () => {
+  let s = applyFlowEvent(emptyRun(), { runId: 'r', phase: 'enter', id: 's0' })
+  s = applyFlowEvent(s, { runId: 'r', phase: 'leave', id: 's0', status: 'passed' })
+  s = applyFlowEvent(s, { runId: 'r', phase: 'enter', id: 's1' })
+  assert.deepEqual(Object.keys(catchUpRun(s, { runId: 'r', busy: false }).steps), ['s0'])
+  assert.deepEqual(Object.keys(catchUpRun(s, { runId: 'r', busy: true, status: 'running', at: 's2' }).steps), ['s0'])
+  // 还在原来那一步：它确实还在跑
+  assert.equal(catchUpRun(s, { runId: 'r', busy: true, status: 'running', at: 's1' }).steps.s1.status, 'running')
 })

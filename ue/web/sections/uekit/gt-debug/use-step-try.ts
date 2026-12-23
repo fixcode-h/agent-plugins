@@ -3,7 +3,7 @@ import type { GtPath, GtScript, GtStep } from '../../../../shared/gt-script/inde
 import { op } from '../../../api.ts'
 import { h, t } from '../../../host.ts'
 import { useExtEvents } from '../ListCol.tsx'
-import { loadReport } from '../gt-run/types.ts'
+import { loadJob, loadReport } from '../gt-run/types.ts'
 import { stepTryArgs, stepTryFromReport, stepTryOf, type StepTry } from './step-try.ts'
 
 /**
@@ -18,16 +18,28 @@ export function useStepTry(project: string, doc: GtScript | undefined, disk: boo
   const cur = useRef<StepTry>(undefined)
   cur.current = res
 
-  useExtEvents(project, (e) => {
-    const r = cur.current
-    if (e.event !== 'gt.job' || !r?.pending || (e as { runId?: string }).runId !== r.runId) return
-    if ((e as { phase?: string }).phase !== 'finished') return
+  const settle = (r: StepTry) =>
     loadReport(project, r.runId!, disk)
       .then((steps) => setRes((now) => (now?.n === r.n ? stepTryFromReport(now, steps) : now)))
       .catch((err: Error) =>
         setRes((now) => (now?.n === r.n ? { ...now, pending: undefined, ok: false, message: err.message } : now)),
       )
-  })
+  useExtEvents(
+    project,
+    (e) => {
+      const r = cur.current
+      if (e.event !== 'gt.job' || !r?.pending || (e as { runId?: string }).runId !== r.runId) return
+      if ((e as { phase?: string }).phase === 'finished') void settle(r)
+    },
+    // 推送断过：这一步可能已经跑完了；还在跑就接着等推送
+    () => {
+      const r = cur.current
+      if (!r?.pending) return
+      void loadJob(project, 1)
+        .then((j) => (j.busy && j.runId === r.runId ? undefined : settle(r)))
+        .catch(() => undefined)
+    },
+  )
 
   const run = useCallback(
     async (path: GtPath, step: GtStep) => {

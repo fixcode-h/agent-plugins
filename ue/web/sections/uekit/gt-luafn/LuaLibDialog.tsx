@@ -28,11 +28,25 @@ export function LuaLibDialog({ project, onClose }: { project: string; onClose: (
   const [saving, setSaving] = useState(false)
   const paneRef = useRef<HTMLElement>(null)
   const pane = usePane('gt-luafn-list', '240px', 180)
-  // 第一次读回来时拷一份当草稿：之后外面改了（Agent 改了文件）不覆盖正在改的。
+  // 读回来的拷一份当草稿：之后外面改了（Agent 改了文件、断线重连后补读），没动过的草稿跟着换，正在改的不覆盖。
+  // 没动过也不换的话，草稿停在旧的上面还显示成「有改动」，点保存就把外面改的盖掉了。
   // 文件坏了（合并冲突）时读回来的是空的，不能当草稿：等修好、重读到了，存的就是这份空的，把整个函数库盖掉
+  const base = useRef('')
+  // 草稿整份换过几次：参数输入框里是另存的一份文字，换了草稿要跟着重填
+  const [swaps, setSwaps] = useState(0)
   useEffect(() => {
-    if (lib.data && !lib.error && !draft) setDraft(lib.data.fns.map((f) => ({ ...f })))
-  }, [lib.data, lib.error, draft])
+    if (!lib.data || lib.error) return
+    const now = lib.data.fns
+    const next = JSON.stringify(now)
+    if (draft && (next === base.current || JSON.stringify(draft) !== base.current)) return
+    base.current = next
+    setDraft(now.map((f) => ({ ...f })))
+    setSwaps((n) => n + 1)
+    // 前面多了、少了几个函数：还停在原来看的那个上，它没了就停在最近的一个
+    const name = draft?.[cur]?.name
+    const at = now.findIndex((f) => f.name === name)
+    setCur(at >= 0 ? at : Math.min(cur, Math.max(0, now.length - 1)))
+  }, [lib.data, lib.error, draft, cur])
   const fns = draft ?? []
   const fn = fns[cur]
   const dirty = !!draft && JSON.stringify(draft) !== JSON.stringify(lib.data?.fns ?? [])
@@ -51,6 +65,7 @@ export function LuaLibDialog({ project, onClose }: { project: string; onClose: (
     setSaving(true)
     try {
       const r = await lib.save({ kind: 'gametest-lua', version: 1, fns })
+      base.current = JSON.stringify(r.fns)
       setDraft(r.fns.map((f) => ({ ...f })))
       setCur((i) => Math.min(i, Math.max(0, r.fns.length - 1)))
       h().toast.success(t('函数库存好了'))
@@ -62,7 +77,7 @@ export function LuaLibDialog({ project, onClose }: { project: string; onClose: (
   }
   const bad = issues.some((x) => x.length)
   const [paramText, setParamText] = useState('')
-  useEffect(() => setParamText(fn ? fn.params.join(', ') : ''), [cur, fn?.name]) // oxlint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => setParamText(fn ? fn.params.join(', ') : ''), [cur, fn?.name, swaps]) // oxlint-disable-line react-hooks/exhaustive-deps
 
   return (
     <ui.Modal

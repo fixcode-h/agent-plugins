@@ -46,7 +46,8 @@ import { GtSettings } from './GtSettings.tsx'
 import { GtEditor } from './gt-edit/index.ts'
 import { ApiLibrary } from './gt-api/ApiLibrary.tsx'
 import { loadJob, type GtJob, type GtRunSummary, type GtScenarioFile } from './gt-run/types.ts'
-import { ListCol, useExtEvents } from './ListCol.tsx'
+import { syncPage, syncRecord } from './gt-sync.ts'
+import { ListCol, useExtEvents, type ExtEvent } from './ListCol.tsx'
 import { NodeShelf } from './NodeShelf.tsx'
 import { nameTaken, uniqueName } from './gt-names.ts'
 import { NotInstalled } from './NotInstalled.tsx'
@@ -180,28 +181,13 @@ export function GameTest() {
 
   // 面板连没连上 UE 的推送通道（服务端 uekit/stream.ts 推的 link 事件）：断着时录到的步骤、计时都到不了页面
   const [linked, setLinked] = useState<boolean>()
-  // 推送断过又连上：断的这段时间录制可能已经在 UE 工具栏上停了、或录了好几步，按 UE 现在的状态重来一遍
-  const syncRec = () => {
-    void op<RecordStatus>(project.id, 'gt.record.status', { last: 200 })
-      .then((r) => {
-        setHandlerSource(r.handlerSource)
-        setRec((old) => {
-          if (r.recording) return { ...r, last: r.last ?? old?.last }
-          // 面板以为在录（游戏录制），UE 那边已经停了：退出录制界面
-          if (old?.recording && old.target !== 'editor') {
-            reload()
-            return undefined
-          }
-          return old
-        })
-      })
-      .catch(() => undefined)
-  }
+  // 推送断过又连上时按 UE 现在的状态重来一遍（gt-sync.ts）
+  const sync = { project: project.id, gtVersion, installed, live, reload, setJob, setRec, setHandlerSource, setLinked }
 
-  useExtEvents(project.id, (e) => {
+  const onEvent = (e: ExtEvent) => {
     if (e.event === 'link') {
       setLinked(!!e.connected)
-      if (e.connected && live) syncRec()
+      if (e.connected && live) syncRecord(sync)
     } else if (e.event === 'gt.job') {
       const j = e as unknown as GtJob & { phase?: string; lastStep?: GtJob['steps'][number] }
       setJob((old) => mergeJobEvent(old, j))
@@ -232,7 +218,8 @@ export function GameTest() {
           .then((s) => s.recording && setRec((old) => ({ ...s, last: s.last ?? old?.last })))
           .catch(() => undefined)
     }
-  })
+  }
+  useExtEvents(project.id, onEvent, (linked) => syncPage(sync, linked))
 
   // 每个场景最近一次 run：GameTest 1.2 起按场景文件认（场景重名也分得清），旧版本按名字
   const lastRun = useMemo(() => {
@@ -312,15 +299,17 @@ export function GameTest() {
     // 每个项目只在列表第一次读回来时看一次；go 每次渲染都是新函数
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [list, project.id])
+  // 按路径，不按 selected：列表每次重拉都是新对象，那样会把「有没存的改动」清掉，换脚本就不问了
+  const openPath = selected?.relativePath
   useEffect(() => {
-    if (!selected) return
+    if (!openPath) return
     dirty.current = false
     try {
-      localStorage.setItem(lastKey(project.id), selected.relativePath)
+      localStorage.setItem(lastKey(project.id), openPath)
     } catch {
       // 存不了就下次打开第一个
     }
-  }, [selected, project.id])
+  }, [openPath, project.id])
   // 已经出现在最近运行里的 run 一定跑完了：推送丢了、页面晚连上时也不会一直停在「运行中」
   const batch = job?.batch && job.batch.id !== closedBatch ? job.batch : undefined
   const batchActive = !!job?.batch?.active
@@ -620,12 +609,14 @@ export function GameTest() {
           </>
         }
       >
-        {error ? (
-          <ErrorText>{error}</ErrorText>
-        ) : !list ? (
-          <div className="ue:flex ue:justify-center ue:p-6 ue:text-subtle">
-            <Loader2 className="ue:h-4 ue:w-4 ue:animate-spin" />
-          </div>
+        {/* 重读失败时手上的列表照旧列着，原因写在上面 */}
+        <ErrorText>{error}</ErrorText>
+        {!list ? (
+          !error && (
+            <div className="ue:flex ue:justify-center ue:p-6 ue:text-subtle">
+              <Loader2 className="ue:h-4 ue:w-4 ue:animate-spin" />
+            </div>
+          )
         ) : tab === 'objects' ? (
           <ObjectsTab project={project.id} live={live} q={q} />
         ) : tab === 'runs' ? (
