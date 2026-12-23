@@ -41,6 +41,11 @@ const p4Mods = () =>
 
 type Mods = NonNullable<Awaited<ReturnType<typeof p4Mods>>>
 
+/** 这个进程里删掉、改名走的位置：文件又冒出来时（UE 里重录了同名脚本）下一次存盘顺带查一下。模块状态：丢了只是少查一次 */
+const dropped = new Set<string>()
+const slotKey = (abs: string) => path.resolve(abs).toLowerCase()
+const markDropped = (files: Known[] = []) => files.forEach((f) => dropped.add(slotKey(f.file)))
+
 /** 一个 P4 工作区目录：里面的方法都返回出错原因（没有就是成功） */
 class P4 {
   private run: P4Run
@@ -50,13 +55,18 @@ class P4 {
     this.run = mods[1].p4Runner(cwd)
   }
 
-  /** P4 认识 abs（或它下面）的哪些文件；问不到（连不上、没登录）时 error 是原因 */
-  async known(abs: string, dir: boolean): Promise<{ files: Known[]; error?: string }> {
+  private async fstat(what: string) {
     // depotFile 用不上也要带：parseZtag 靠每条记录开头那个键分条，不带的话改过名的文件是 movedFile 开头，会并进上一条
     const fields = 'depotFile,clientFile,headAction,haveRev,action,change,movedFile'
-    const r = await this.run(['-ztag', 'fstat', '-T', fields, spec(abs, dir)])
+    const r = await this.run(['-ztag', 'fstat', '-T', fields, what])
+    return { recs: this.mods[1].parseZtag(r.out), err: r.err }
+  }
+
+  /** P4 认识 abs（或它下面）的哪些文件；问不到（连不上、没登录）时 error 是原因 */
+  async known(abs: string, dir: boolean): Promise<{ files: Known[]; error?: string }> {
+    const r = await this.fstat(spec(abs, dir))
     const files: Known[] = []
-    for (const x of this.mods[1].parseZtag(r.out)) {
+    for (const x of r.recs) {
       const gone = /delete/.test(x.action ?? x.headAction ?? '')
       if (!x.clientFile || gone || (!x.action && !x.haveRev)) continue
       files.push({ file: x.clientFile, action: x.action ?? '', change: x.change ?? '', movedFrom: x.movedFile ?? '' })
@@ -103,6 +113,25 @@ class P4 {
   }
 
   /**
+   * 又有新内容的位置，P4 里还挂着没提交的删除（刚删掉又建同名的、改名走了又把别的改成这个名字）：改记成对它的改动。
+   * 不管的话 p4 add / move 不肯、只在 stdout 上说一句，提交时库里照样删掉，新内容只在本机
+   */
+  async revive(file: string) {
+    const x = (await this.fstat(esc(file))).recs[0]
+    dropped.delete(slotKey(file))
+    if (!/delete/.test(x?.action ?? '')) return ''
+    const change = x.change || 'default'
+    // 改名走的（move/delete）只能从新名字那头取消，两头一起退；新名字那份再记成新增，内容照样交得上去，只是历史不连着。
+    // movedFile 是库路径，p4 给的时候已经转义过
+    const to = x.action === 'move/delete' ? x.movedFile : ''
+    return why([
+      await this.cmd(['revert', '-k'], [to || esc(file)]),
+      to ? await this.cmd(['add', '-c', change], [to]) : '',
+      await this.cmd(['edit', '-c', change], [esc(file)]),
+    ])
+  }
+
+  /**
    * 记成改名。p4 move 不肯的（新位置那个文件刚标了删除、还没提交）记成「旧的删除 + 新的改动」：
    * 内容一样能交上去，只是历史不连着。不用 -f：它会盖过去，但旧文件留在库里
    */
@@ -115,9 +144,7 @@ class P4 {
     const bad: string[] = []
     for (const f of left.files) {
       const dest = dir ? path.join(to, path.relative(from, f.file)) : to
-      bad.push(await this.drop([f]))
-      // 新位置没打开的话会说「没打开」，不算错
-      await this.run(['revert', '-k', esc(dest)])
+      bad.push(await this.drop([f]), await this.revive(dest))
       const plan = await this.mods[2].p4WritePlan(this.run, [dest])
       bad.push(plan.error ?? '', await this.open('edit', plan.edit), await this.open('add', plan.add))
     }
@@ -144,6 +171,12 @@ function said(reason: string, what: string) {
   return reason
 }
 
+/** 目录下（含子目录）的全部文件，绝对路径 */
+const filesIn = async (dir: string) =>
+  (await readdir(dir, { withFileTypes: true, recursive: true }))
+    .filter((e) => e.isFile())
+    .map((e) => path.join(e.parentPath, e.name))
+
 /** 改名或移动一个文件 / 文件夹。返回 P4 没记上的原因（磁盘上已经改好了）；磁盘上改不了抛错 */
 export async function moveDocPath(from: string, to: string): Promise<string | undefined> {
   const dir = (await stat(from)).isDirectory()
@@ -159,8 +192,21 @@ export async function moveDocPath(from: string, to: string): Promise<string | un
     await p4?.cmd(['revert', '-a'], closed.map(esc))
     throw e
   }
+  // P4 没签出来的还是只读，而新位置库里没有、以后也签不出来：不去掉只读，Windows 上这份就再也存不进去
+  if (st?.error || checkout)
+    for (const f of dir ? await filesIn(to) : [to]) await chmod(f, 0o644).catch(() => undefined)
   const moved = p4 && st?.files.length ? await p4.move(from, to, dir) : ''
+  markDropped(st?.files)
   return said(why([st?.error, checkout, moved]), '改名')
+}
+
+/** 这个位置可能挂着没提交的删除：刚新建出来的，或者这个进程里标过删除的 */
+export const maybeDropped = (abs: string) => !exists(abs) || dropped.has(slotKey(abs))
+
+/** 写完一份 maybeDropped 的文件后调：P4 里还标着删除的改记成改动（见 P4.revive） */
+export async function reviveDocPath(abs: string): Promise<void> {
+  const p4 = await p4Of(abs)
+  if (p4) said(await p4.revive(abs), '重新建的文件')
 }
 
 /** 删一个文件 / 文件夹（连同里面的全部）。返回 P4 没记上的原因；磁盘上删不掉抛错 */
@@ -169,7 +215,9 @@ export async function removeDocPath(abs: string): Promise<string | undefined> {
   const p4 = await p4Of(abs)
   const st = await p4?.known(abs, dir)
   await rm(abs, { recursive: dir })
-  return said(why([st?.error, st?.files.length ? await p4?.drop(st.files) : '']), '删除')
+  const failed = st?.files.length ? await p4?.drop(st.files) : ''
+  markDropped(st?.files)
+  return said(why([st?.error, failed]), '删除')
 }
 
 /**
@@ -178,9 +226,7 @@ export async function removeDocPath(abs: string): Promise<string | undefined> {
  */
 export async function copyIntoDocs(from: string, to: string): Promise<void> {
   const fresh: string[] = []
-  for (const e of await readdir(from, { withFileTypes: true, recursive: true })) {
-    if (!e.isFile()) continue
-    const src = path.join(e.parentPath, e.name)
+  for (const src of await filesIn(from)) {
     const dest = path.join(to, path.relative(from, src))
     if (exists(dest)) continue
     await mkdir(path.dirname(dest), { recursive: true })

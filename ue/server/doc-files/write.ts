@@ -1,5 +1,7 @@
+import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { c, keyedQueue, t, writeText } from '../util.ts'
+import { maybeDropped, reviveDocPath } from './move.ts'
 
 /**
  * 写项目文档根（AgentPanel/UE、GameTest、AssetForge）里团队共用的文件，只走这里：原子写，在 P4 工作区里先签出、
@@ -33,8 +35,13 @@ export function writeDocFile(file: string, text: string): Promise<void> {
   // 同一个文件按先后写：签出要问 P4 服务器，两次保存挨得近时后一次可能先写完，再被前一次的旧内容盖掉
   return queue(abs, async () => {
     const write = localOnly(abs) ? undefined : (await panel())?.writeTracked
+    const check = !!write && maybeDropped(abs)
+    // 内容没变就不写：写就要签出，变更列表里会多出没改动的文件（只改了对象列表时，gm.json 是原样再存一遍）
+    if (!check && (await readFile(abs, 'utf8').catch(() => undefined)) === text) return
     try {
       await (write ?? writeText)(abs, text)
+      // 刚删掉（还没提交）又建同名的：统一写入口看它已经打开着就不动了，不改过来提交时会把新内容当成删除交上去
+      if (check) await reviveDocPath(abs)
     } catch (e) {
       const { code, message } = e as NodeJS.ErrnoException
       if (!code || !DENIED.has(code)) throw e

@@ -1,5 +1,5 @@
 // 假的 p4（单测用）：只认 doc-files 用到的几条命令，回的话照真的 p4 2025.1 抄。
-// 状态放在同目录的 state.json：{ root, down, depot: { 本地路径: 1 }, opened: { 本地路径: { action, change, from } }, calls: [] }
+// 状态放在同目录的 state.json：{ root, down, depot: { 本地路径: 1 }, opened: { 本地路径: { action, change, from, to } }, calls: [] }
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
@@ -59,7 +59,8 @@ if (verb === 'move') {
     }
     opened[dest] = o.action === 'add' ? o : { action: 'move/add', change: o.change, from: o.from ?? f }
     delete opened[f]
-    if (o.action === 'edit') opened[f] = { action: 'move/delete', change: o.change }
+    if (o.action === 'edit') opened[f] = { action: 'move/delete', change: o.change, to: dest }
+    else if (o.from) opened[o.from].to = dest
     console.log(`${depotOf(dest)}#1 - moved from ${depotOf(f)}#1`)
   }
 } else
@@ -76,7 +77,7 @@ if (verb === 'move') {
           console.log(
             [
               `... depotFile ${depotOf(f)}`,
-              ...(o?.from ? [`... movedFile ${depotOf(o.from)}`] : []),
+              ...(o?.from || o?.to ? [`... movedFile ${depotOf(o.from ?? o.to)}`] : []),
               `... clientFile ${f}`,
               ...(depot[f] ? ['... headAction add', '... headRev 1', '... haveRev 1'] : []),
               ...(o ? [`... action ${o.action}`, `... change ${o.change}`] : []),
@@ -88,16 +89,20 @@ if (verb === 'move') {
           )
       } else if (verb === 'edit') {
         if (!depot[f]) err(`${f} - file(s) not on client.`)
+        else if (o && /delete/.test(o.action)) refuse(`${depotOf(f)} - can't edit (already opened for ${o.action})`)
         else if (o) console.log(`${depotOf(f)}#1 - currently opened for edit`)
         else {
           opened[f] = { action: 'edit', change }
           if (existsSync(f)) chmodSync(f, 0o644)
         }
       } else if (verb === 'add') {
-        if (o) console.log(`${depotOf(f)}#1 - currently opened for ${o.action}`)
+        if (o && /delete/.test(o.action)) refuse(`${depotOf(f)} - can't add (already opened for ${o.action})`)
+        else if (o) console.log(`${depotOf(f)}#1 - currently opened for ${o.action}`)
+        else if (depot[f]) refuse(`${depotOf(f)} - can't add existing file`)
         else opened[f] = { action: 'add', change }
       } else if (verb === 'revert') {
         if (!o) err(`${f} - file(s) not opened on this client.`)
+        else if (o.to) console.log(`${depotOf(f)}#1 - has been moved, not reverted`)
         else {
           if (o.from) delete opened[o.from]
           delete opened[f]

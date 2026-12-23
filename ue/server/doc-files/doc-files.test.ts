@@ -23,6 +23,7 @@ const { forgeCreateConfig, forgeSaveConfig } = await import('../uekit/forge-conf
   ...a,
   ...(await import('../uekit/forge-files.ts')),
 }))
+const { writeGm } = await import('../store.ts')
 const { writeDocFile } = await import('./write.ts')
 const { copyIntoDocs } = await import('./move.ts')
 
@@ -32,7 +33,7 @@ interface State {
   root: string
   down?: boolean
   depot: Record<string, 1>
-  opened: Record<string, { action: string; change: string; from?: string }>
+  opened: Record<string, { action: string; change: string; from?: string; to?: string }>
   calls: string[][]
 }
 const stateFile = path.join(bin, 'state.json')
@@ -205,13 +206,65 @@ test('删掉一个再把别的改成它的名字：p4 move 不肯，记成旧的
   assert.equal(read('old.json').name, 'old')
 })
 
-test('P4 连不上时改名、删除照样做，返回里说明没记进 P4', posix, async () => {
+test('还挂着没提交的删除、又有了新内容的位置：记成改动，不会提交成删除', posix, async () => {
+  // 两个脚本换名字：a → tmp、b → a、tmp → b
   inDepot('a.json')
   inDepot('b.json')
+  await lib('move', { path: 'a.json', name: 'tmp' })
+  await lib('move', { path: 'b.json', name: 'a' })
+  assert.deepEqual(opened(), { 'a.json': 'edit', 'b.json': 'delete', 'tmp.json': 'add' })
+  await lib('move', { path: 'tmp.json', name: 'b' })
+  assert.deepEqual(opened(), { 'a.json': 'edit', 'b.json': 'edit' })
+  // 删掉（或改名走）又新建同名的；留在原来的变更列表
+  inDepot('c.json')
+  patch((s) => void (s.opened[at('c.json')] = { action: 'edit', change: '12' }))
+  await lib('delete', { path: 'c.json' })
+  await lib('create', { name: 'c', dir: '' })
+  assert.deepEqual(state().opened[at('c.json')], { action: 'edit', change: '12' })
+  inDepot('d.json')
+  await lib('move', { path: 'd.json', name: 'd2' })
+  await lib('create', { name: 'd', dir: '' })
+  assert.equal(opened()['d.json'], 'edit')
+  assert.equal(opened()['d2.json'], 'add')
+  // 删掉、改名走以后 UE 里重录了同名的：文件不是面板写的，下一次存盘时改过来
+  for (const [name, away] of [
+    ['e', () => lib('delete', { path: 'e.json' })],
+    ['f', () => lib('move', { path: 'f.json', name: 'f2' })],
+  ] as const) {
+    inDepot(`${name}.json`)
+    await away()
+    writeFileSync(at(`${name}.json`), `{"name":"${name}"}`)
+    await scenarioAction(project, { root, path: `${name}.json`, action: 'save', text: `{"name":"${name}","steps":[]}` })
+    assert.equal(opened()[`${name}.json`], 'edit')
+  }
+})
+
+test('内容没变的不写、不签出：只改了对象列表时 gm.json 不进变更列表', posix, async () => {
+  const p = { id: 'gm', root: project } as Parameters<typeof writeGm>[0]
+  setDocsRootForTest('gm', path.join(project, 'docs'))
+  const gm = await writeGm(p, { version: 2 })
+  // 当成都已经提交过
+  patch((s) => {
+    s.depot = { ...s.depot, ...(Object.fromEntries(Object.keys(s.opened).map((f) => [f, 1])) as Record<string, 1>) }
+    s.opened = {}
+  })
+  await writeGm(p, { ...gm, objects: [{ name: '背包', ref: { class: 'WBP_Bag_C' }, folder: 'UI' }] })
+  assert.deepEqual(
+    Object.keys(opened()).map((f) => path.basename(f)),
+    ['objects.json'],
+  )
+})
+
+test('P4 连不上时改名、删除照样做，返回里说明没记进 P4；移走的去掉只读，以后还存得进去', posix, async () => {
+  inDepot('a.json')
+  inDepot('b.json')
+  inDepot('dir/x.json')
   patch((s) => void (s.down = true))
   const moved = await lib('move', { path: 'a.json', name: 'a2' })
   assert.match(String(moved.p4), /Connect to server failed/)
   assert.ok(existsSync(at('a2.json')))
+  await lib('move', { path: 'dir', name: 'dir2' })
+  assert.ok(statSync(at('dir2/x.json')).mode & 0o200)
   const gone = await lib('delete', { path: 'b.json' })
   assert.match(String(gone.p4), /Connect to server failed/)
   assert.equal(existsSync(at('b.json')), false)
