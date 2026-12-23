@@ -27,6 +27,7 @@ import { c, setCtx, t } from './util.ts'
 import { TEST_LUA_HOOKS, testLuaDeny } from './uekit/gt-luafn/guard.ts'
 import { COVERS_HOOKS, coversHook } from './uekit/gt-covers/wire.ts'
 import { PARENT_HINT, isParentRun, noteRunKind } from './uekit/gt-parent.ts'
+import { COORDINATOR_HINT, collapsedIn, collapses, withDeferral } from './coordinator.ts'
 import { detectUe, enableRegisteredOnce, ueReady } from './capability.ts'
 import { engineFacts } from './engine-facts.ts'
 import { ueIndexRoots } from './file-index-roots.ts'
@@ -122,6 +123,8 @@ const activate: ActivateServer = async (ctx) => {
         return { skip: t('插件设置为只给 UE 角色挂，这个角色没有 {skills} 技能', { skills: UE_SKILLS.join(' / ') }) }
       // 钩子分不出父对话和 Bug 这类顶层对话，挂工具时按 kind 记下（uekit/gt-parent.ts）
       if (!run.dryRun) noteRunKind(run)
+      // 这一轮只读一次：中途改了参数，工具清单和用法说明也不会对不上
+      const config = ctx.config()
       return {
         servers: [
           {
@@ -130,14 +133,18 @@ const activate: ActivateServer = async (ctx) => {
             tools: () =>
               withExtensions(
                 project.root,
-                ueTools(project.id, project.root, run.agentName, { parent: isParentRun(run) }),
+                withDeferral(ueTools(project.id, project.root, run.agentName, { parent: isParentRun(run) }), config),
               ),
           },
         ],
         // 引擎版本和源码目录只在新会话开头给一次（续接的会话已经有了）；自检不读注册表、不起进程
         hint: run.resume
           ? undefined
-          : await withEngine(isParentRun(run) ? `${HINT}\n${PARENT_HINT}` : HINT, project, run.dryRun),
+          : await withEngine(
+              collapsedIn(run, config) ? COORDINATOR_HINT : isParentRun(run) ? `${HINT}\n${PARENT_HINT}` : HINT,
+              project,
+              run.dryRun,
+            ),
         notices: run.resume ? undefined : await bridgeNotice(project.root),
       }
     },
@@ -152,8 +159,15 @@ const activate: ActivateServer = async (ctx) => {
             ctx.config().attach === 'role'
               ? t('在 UE 页接入的项目里、带 UE 技能的角色的 Agent 对话（插件设置为只给 UE 角色）')
               : t('在 UE 页接入的项目里的 Agent 对话（Chat 页不挂）'),
-          hint: HINT,
-          tools: () => ueToolDefs().map(({ fn: _fn, targets: _t, ...d }) => d),
+          // 协调器拿到的是另一份，两份都给用户看
+          hint: collapses(ctx.config())
+            ? `${HINT}\n\n${t('面板支持收起工具时，协调器换成下面这份（插件参数里可以改回全部直接带）：')}\n\n${COORDINATOR_HINT}`
+            : HINT,
+          tools: () =>
+            withDeferral(
+              ueToolDefs().map(({ fn: _fn, targets: _t, ...d }) => d),
+              ctx.config(),
+            ),
         },
       ],
     }),
