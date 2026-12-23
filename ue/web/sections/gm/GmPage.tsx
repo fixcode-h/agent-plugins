@@ -176,18 +176,15 @@ export function GmPage() {
       setScanning(false)
     }
   }
-  const askAi = chat.available
-    ? async (mode: 'create' | 'fix', note = '') => {
-        try {
-          const r = await ppost<{ text: string }>(project.id, 'lua-gm/prompt', { mode, note })
-          chat.send(r.text)
-        } catch (e) {
-          toast.error((e as Error).message)
-        }
-      }
-    : undefined
+  const askAi = async (mode: 'create' | 'fix', note = '') => {
+    try {
+      const r = await ppost<{ text: string }>(project.id, 'lua-gm/prompt', { mode, note })
+      chat.send(r.text)
+    } catch (e) {
+      toast.error((e as Error).message)
+    }
+  }
   const fixScript = async () => {
-    if (!askAi) return
     const note = await ask({
       title: t('让 AI 改扫描脚本'),
       label: t('哪里扫得不对（例如：漏了 GMRole.lua 里的 GM、参数类型不对），可以不写'),
@@ -306,7 +303,7 @@ export function GmPage() {
       />
       <ErrorText>{d.gmError || d.cpp.error || d.lua.error}</ErrorText>
       <div className={SPLIT_ROW}>
-        {/* GM 树整栏放进左边二级面板（用户 2026-11-18 定）；面板太旧或二级面板收起时照旧是页里左边一栏 */}
+        {/* GM 树整栏放进左边二级面板（用户 2026-11-18 定）；二级面板收起时照旧是页里左边一栏 */}
         <DockCol
           body={tree}
           fallback={
@@ -341,7 +338,7 @@ export function GmPage() {
               obj={s}
               gt={gt}
               canRun={canRun}
-              toChat={chat.available ? chat.send : undefined}
+              toChat={chat.send}
               onEditBinding={(e, prm, current, paste) =>
                 paste
                   ? // 右键「粘贴关联」直接存，不开弹窗
@@ -398,7 +395,7 @@ export function GmPage() {
           scan={d.lua.data.scan}
           onClose={() => setSetup(false)}
           onSaved={(r) => d.lua.setData(r)}
-          askAi={askAi ? (mode) => void askAi(mode) : undefined}
+          askAi={(mode) => void askAi(mode)}
         />
       )}
       {bind && (

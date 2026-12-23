@@ -1,5 +1,6 @@
-import { readFile, stat, writeFile } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
+import { editingDoc, writeDocFile } from '../doc-files/write.ts'
 import { BridgeError } from '../instances.ts'
 import { t } from '../util.ts'
 import { insideProject, within } from './gt-paths.ts'
@@ -51,6 +52,10 @@ export async function keyRulesAction(projectRoot: string, b: Record<string, unkn
   const root = String(b.root ?? '')
   if (!root) throw new BridgeError(t('不知道场景根在哪：先刷新 GameTest 页'))
   const file = path.join(insideProject(projectRoot, root), '_settings.json')
+  return editingDoc(file, () => keyRulesOn(file, b))
+}
+
+async function keyRulesOn(file: string, b: Record<string, unknown>) {
   const doc = await readSettings(file)
   const current = (Array.isArray(doc.itemKeys) ? doc.itemKeys : []).map(tidy).filter((r): r is KeyRule => !!r)
   const action = String(b.action ?? 'read')
@@ -70,7 +75,7 @@ export async function keyRulesAction(projectRoot: string, b: Record<string, unkn
   const out = { ...doc }
   if (next.length) out.itemKeys = next
   else delete out.itemKeys
-  await writeFile(file, JSON.stringify(out, null, '\t') + '\n', 'utf8')
+  await writeDocFile(file, JSON.stringify(out, null, '\t') + '\n')
   return { rules: next }
 }
 
@@ -99,7 +104,7 @@ export async function replaceMany(abs: string, rel: string, doc: Record<string, 
     steps[at.index] = e.step as Record<string, unknown>
   }
   const version = typeof doc.schemaVersion === 'number' ? doc.schemaVersion : 1
-  await writeFile(abs, JSON.stringify({ ...out, schemaVersion: Math.max(version, 2) }, null, '\t') + '\n', 'utf8')
+  await writeDocFile(abs, JSON.stringify({ ...out, schemaVersion: Math.max(version, 2) }, null, '\t') + '\n')
   return { path: rel, steps: Array.isArray(out.steps) ? out.steps.length : 0, changed: edits.length }
 }
 

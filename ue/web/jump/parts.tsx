@@ -54,7 +54,7 @@ export function Kbd({ children }: { children: ReactNode }) {
   )
 }
 
-export function JumpFoot({ chat }: { chat: boolean }) {
+export function JumpFoot() {
   return (
     <div className="ue:flex ue:flex-wrap ue:items-center ue:gap-x-3 ue:gap-y-1 ue:border-t ue:border-line ue:pt-2 ue:text-caption ue:text-subtle">
       <span className="ue:flex ue:items-center ue:gap-1">
@@ -63,11 +63,9 @@ export function JumpFoot({ chat }: { chat: boolean }) {
       <span className="ue:flex ue:items-center ue:gap-1">
         <Kbd>↵</Kbd> {t('打开')}
       </span>
-      {chat && (
-        <span className="ue:flex ue:items-center ue:gap-1">
-          <Kbd>Ctrl ↵</Kbd> {t('发给对话')}
-        </span>
-      )}
+      <span className="ue:flex ue:items-center ue:gap-1">
+        <Kbd>Ctrl ↵</Kbd> {t('发给对话')}
+      </span>
       <span className="ue:flex ue:items-center ue:gap-1">
         <Kbd>Esc</Kbd> {t('关闭')}
       </span>

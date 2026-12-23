@@ -52,7 +52,7 @@ export function useGtSchedules(project: string) {
             }),
         )
       })
-      // 旧面板没有计划内容、接口出错：不显示这块，照样能手动新建
+      // 接口出错：不显示这块，照样能手动新建
       .catch(() => undefined)
     return () => {
       off = true

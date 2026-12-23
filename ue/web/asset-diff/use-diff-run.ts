@@ -6,7 +6,8 @@ import { h, t } from '../host.ts'
 
 /**
  * 版本差异的取数：点开一对版本才算（用户 2026-11-19），算过的这次打开里记着（左栏小标签从这里来）；
- * 读取中的分步进度经推送来（服务端 asset-diff/progress.ts），按请求号对上；能取消、能带「启动后台编辑器」重试
+ * 读取中的分步进度经推送来（服务端 asset-diff/progress.ts），按请求号对上，推送换了连接就接到新的上；
+ * 能取消、能带「启动后台编辑器」重试
  */
 export function useDiffRun(
   projectId: string,
@@ -21,6 +22,8 @@ export function useDiffRun(
   const [progress, setProgress] = useState<DiffProgress | undefined>()
   const [nonce, setNonce] = useState(0)
   const req = useRef('')
+  // 这次请求的进度现在推给哪条连接
+  const to = useRef('')
   const bg = useRef(false)
   const { events } = h()
 
@@ -28,12 +31,24 @@ export function useDiffRun(
     const p = d as DiffProgress
     if (p.req && p.req === req.current) setProgress(p)
   })
+  // 进度只推给发起时的那条连接：算到一半断开过（后台标签页让出、断线重连）、发起时还没连上的，换到现在这条。
+  // 已经算完的服务端不理；接不上也只是看不到分步进度，结果照样由那次请求带回来
+  useEffect(
+    () =>
+      events.onConnect((conn) => {
+        if (!req.current || to.current === conn) return
+        to.current = conn
+        void ppost(projectId, 'asset-diff/attach', { req: req.current, conn }).catch(() => undefined)
+      }),
+    [events, projectId],
+  )
 
   const key = pair?.key ?? ''
   useEffect(() => {
     if (!pair || done.current.has(pair.key)) return
     const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
     req.current = id
+    to.current = events.conn()
     setSince(Date.now())
     setFailed(null)
     setProgress(undefined)
@@ -45,7 +60,7 @@ export function useDiffRun(
       from: pair.from,
       to: pair.to,
       req: id,
-      conn: events.conn(),
+      conn: to.current,
       startBackground,
     }).then(
       (d) => {

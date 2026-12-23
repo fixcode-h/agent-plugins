@@ -1,5 +1,6 @@
-import { readFile, rename, writeFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import path from 'node:path'
+import { writeDocFile } from '../doc-files/write.ts'
 import type { TidyResult } from './gt-tidy-plan.ts'
 
 /**
@@ -58,7 +59,8 @@ export async function prepareGlobalGuards(scenarioRoot: string, guards: Obj[]) {
     } catch {
       v = undefined
     }
-    if (!isObj(v)) throw new Error('场景根的 _settings.json 不是合法的 JSON 对象：先在 GameTest 设置里修好，再应用全局守护')
+    if (!isObj(v))
+      throw new Error('场景根的 _settings.json 不是合法的 JSON 对象：先在 GameTest 设置里修好，再应用全局守护')
     settings = v
   }
   if (Array.isArray(settings.blockers))
@@ -66,9 +68,7 @@ export async function prepareGlobalGuards(scenarioRoot: string, guards: Obj[]) {
   const old = Array.isArray(settings.guards) ? (settings.guards as Obj[]) : []
   const next = { ...settings, guards: [...old, ...withIds(guards, old)] }
   return async () => {
-    const tmp = `${file}.tmp`
-    await writeFile(tmp, JSON.stringify(next, null, '\t') + '\n', 'utf8')
-    await rename(tmp, file)
+    await writeDocFile(file, JSON.stringify(next, null, '\t') + '\n')
     return file.replace(/\\/g, '/')
   }
 }

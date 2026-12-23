@@ -243,16 +243,20 @@ export async function assetDiffFor(
 ): Promise<AssetDiff> {
   const a = sideName(from)
   const b = sideName(to)
-  const mode = await readMode(project, pkg, opts.startBackground)
-  const readLabel = (v: string) => (mode === 'file' ? t('读 {v} 的结构', { v }) : t('UE 读 {v} 的结构', { v }))
+  // 先登记再去看由谁读：登记之前来的「换到新连接」「取消」会认不出这一次，进度就一直推给断掉的旧连接
   const tr = new DiffTracker(opts.req ?? '', opts.conn, [
     { id: 'fetch-a', label: t('取 {v} 的文件', { v: a }) },
     { id: 'fetch-b', label: t('取 {v} 的文件', { v: b }) },
-    { id: 'read-a', label: readLabel(a) },
-    { id: 'read-b', label: readLabel(b) },
+    { id: 'read-a', label: t('读 {v} 的结构', { v: a }) },
+    { id: 'read-b', label: t('读 {v} 的结构', { v: b }) },
     { id: 'compare', label: t('比较') },
   ])
   try {
+    const mode = await readMode(project, pkg, opts.startBackground)
+    if (mode === 'ue') {
+      tr.set('read-a', { label: t('UE 读 {v} 的结构', { v: a }) })
+      tr.set('read-b', { label: t('UE 读 {v} 的结构', { v: b }) })
+    }
     const ref: ReaderRef = { startBackground: opts.startBackground, mode }
     // 一开始就标出不用做的步骤，别让人以为还要等它
     if (!from) for (const id of ['fetch-a', 'read-a'] as const) tr.set(id, { state: 'skip', detail: t('这一版之前没有这个资源') })

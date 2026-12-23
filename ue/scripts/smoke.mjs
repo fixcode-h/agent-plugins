@@ -200,7 +200,7 @@ try {
     (await plugin.tools({ taskId: 'a', agentName: 'x', skills: [], resume: false, mode: 'chat' })).skip,
     /Chat 页/,
   )
-  // 旧面板把项目里的对话、子对话也交成 mode=chat：带着项目的照样挂
+  // 导入的旧对话可能带着项目却还存成 chat：带着项目的照样挂
   assert.deepEqual(
     (
       await plugin.tools({ taskId: 'a', agentName: 'x', skills: [], resume: false, projectId: 'p1', mode: 'chat' })

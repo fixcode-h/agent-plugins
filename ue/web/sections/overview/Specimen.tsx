@@ -2,11 +2,10 @@ import { Activity, Bug, FileText, Save, Sparkles, SquareTerminal, Wand2 } from '
 import { useState } from 'react'
 import { h } from '../../host.ts'
 import { JumpFoot, JumpGroup, JumpRow } from '../../jump/parts.tsx'
-import { JumpEntry } from '../../Side.tsx'
 import { AttentionRow, Readout, TimelineRow } from './parts.tsx'
 
 /**
- * 设置 →「组件」里的示例：概览的读数、「需要你处理」一行、时间线一行，跳转弹窗的分组和行、左栏的跳转入口。
+ * 设置 →「组件」里的示例：概览的读数、「需要你处理」一行、时间线一行，跳转弹窗的分组和行。
  * 用假数据，不碰 UE
  */
 export function OverviewSpecimen() {
@@ -62,10 +61,7 @@ export function OverviewSpecimen() {
             onHover={() => setSel(1)}
           />
         </JumpGroup>
-        <JumpFoot chat />
-      </div>
-      <div className="ue:max-w-60">
-        <JumpEntry onClick={noop} />
+        <JumpFoot />
       </div>
     </div>
   )

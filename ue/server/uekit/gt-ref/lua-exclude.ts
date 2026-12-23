@@ -1,6 +1,7 @@
 import { ueDocFile } from '../../doc-root.ts'
 import type { UeProject } from '../../types.ts'
-import { readJson, t, writeJson } from '../../util.ts'
+import { editingDoc, writeDocJson } from '../../doc-files/write.ts'
+import { readJson, t } from '../../util.ts'
 
 /**
  * 选对象面板 Lua 类树里排除的目录（用户 2026-11-21：右键文件夹排除，排除的放在树最下面「排除」分类里、不参与搜索）。
@@ -24,12 +25,15 @@ export async function readLuaExclude(p: P): Promise<{ dirs: string[]; file: stri
 }
 
 /** 按动作改（add / remove），不整份覆盖：文件是团队共用的 */
-export async function editLuaExclude(p: P, b: { action?: unknown; dir?: unknown }) {
+export const editLuaExclude = (p: P, b: { action?: unknown; dir?: unknown }) =>
+  editingDoc(ueDocFile(p, 'lua-class-exclude.json').write, () => editLuaExcludeNow(p, b))
+
+async function editLuaExcludeNow(p: P, b: { action?: unknown; dir?: unknown }) {
   const { dirs, file } = await readLuaExclude(p)
   const dir = norm(b.dir)
   if (!dir) throw new Error(t('没给目录'))
   if (b.action !== 'add' && b.action !== 'remove') throw new Error(t('不认识的操作：{a}', { a: String(b.action) }))
   const next = clean(b.action === 'add' ? [...dirs, dir] : dirs.filter((x) => x !== dir))
-  await writeJson(file, { dirs: next })
+  await writeDocJson(file, { dirs: next })
   return { dirs: next, file }
 }

@@ -20,8 +20,8 @@ export interface AttnInput {
   lastRun?: GtRunSummary
   upgrades: Upgrade[]
   go: (section: string, sub?: string) => void
-  /** 交给 Agent：旧面板没有「发给对话」时为空，不给这个按钮 */
-  toChat?: (text: string) => void
+  /** 交给 Agent */
+  toChat: (text: string) => void
   undoAll: () => void
   fmt: (iso: string) => string
 }
@@ -52,9 +52,7 @@ export function attentionItems(x: AttnInput): AttnItem[] {
       detail: crash.error.split('\n')[0] || crash.id,
       actions: [
         { label: t('看崩溃记录'), run: () => x.go('logs', 'crash') },
-        ...(x.toChat
-          ? [{ label: t('交给 Agent 诊断'), icon: Sparkles, primary: true, run: () => x.toChat!(crashPrompt(crash)) }]
-          : []),
+        { label: t('交给 Agent 诊断'), icon: Sparkles, primary: true, run: () => x.toChat(crashPrompt(crash)) },
       ],
     })
   const dirty = x.badges?.dirty ?? 0

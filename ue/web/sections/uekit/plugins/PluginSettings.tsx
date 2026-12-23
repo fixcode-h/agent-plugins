@@ -34,8 +34,7 @@ import { ShortcutList } from '../gt-edit/ShortcutList.tsx'
  * UE 插件页里每个插件自己的设置页（卡片上的「设置」，地址 plugins/<插件名>）。
  * 用户 2026-11-17：「每个插件都增加自己专属的设置」——原来 GameTest 的运行设置在 GameTest 页的弹窗里，
  * 录制截图和 OCR 在面板设置 → 插件参数 → UE 里，UELink 的更新源也在那，找起来要翻好几处。这里按插件收拢：
- * - 面板参数（清单 settings）按分组挑出来用面板的表单画（host.ui.PluginParams），和设置页改的是同一份值；
- *   旧面板没有这个组件时给去设置页的按钮。
+ * - 面板参数（清单 settings）按分组挑出来用面板的表单画（host.ui.PluginParams），和设置页改的是同一份值。
  * - 跟着项目走的（GameTest 的 _settings.json）用原来的表单（按节拆成几张卡片，和面板参数同一种两栏行）；UE 项目设置里的目录只读显示，不改 ini。
  */
 export const SETTINGS_PLUGINS = ['UELink', 'AssetForge', 'GameTest'] as const
@@ -53,21 +52,10 @@ interface Paths {
   gtOutputRoot: PathEntry
 }
 
-/** 面板参数里的几个分组：新面板直接画表单，旧面板给去设置页的入口 */
+/** 面板参数里的几个分组：用面板的表单画 */
 function PanelParams({ groups }: { groups: string[] }) {
-  const { ui, hooks } = h()
-  const nav = hooks.useNav()
-  if (ui.PluginParams) return <ui.PluginParams groups={groups} />
-  return (
-    <div className="ue:flex ue:items-center ue:gap-3 ue:px-4 ue:py-3.5">
-      <p className="ue:min-w-0 ue:flex-1 ue:text-body ue:text-subtle">
-        {t('这几项在面板设置里改（升级面板后可以直接在这里改）')}
-      </p>
-      <ui.Button size="sm" variant="secondary" onClick={() => nav.openSettings('pparam:ue')}>
-        <Settings2 className="ue:h-3.5 ue:w-3.5" /> {t('打开设置')}
-      </ui.Button>
-    </div>
-  )
+  const Params = h().ui.PluginParams!
+  return <Params groups={groups} />
 }
 
 /** 只读的目录行：实际用的路径、是设置里填的还是按约定找的、在不在；怎么改写在问号里 */

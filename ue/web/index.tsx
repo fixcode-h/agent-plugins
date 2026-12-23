@@ -94,12 +94,12 @@ const activate: ActivateWeb = (host) => {
         Panel: ({ task }) => <TaskPanel taskId={task.id} projectId={task.projectId} />,
       },
     ],
-    // 对话里的文件标记、文件浏览页点 .uasset：弹窗里看 DataTable、DataAsset、蓝图默认值（旧面板没有这一项，照旧交给系统打开）
+    // 对话里的文件标记、文件浏览页点 .uasset：弹窗里看 DataTable、DataAsset、蓝图默认值
     fileViewers: [{ id: 'asset', exts: ['uasset'], icon: GamepadIcon, Viewer: AssetFile }],
     Status,
-    // 对话里 Agent 跑 GameTest 脚本的那一行（面板 2026-11-26 的 toolCards，旧面板不画）：跑的哪个脚本、状态、展开看每步
+    // 对话里 Agent 跑 GameTest 脚本的那一行（面板 2026-11-26 的 toolCards）：跑的哪个脚本、状态、展开看每步
     toolCards: [{ id: 'gt-run', tool: 'ue_gametest', match: (a) => a.action === 'run', Card: GtToolCard }],
-    // 面板「计划」里的一种内容（面板 2026-11-30 的 scheduleContents，旧面板没有）：定时跑 GameTest 回归集（GameTest 全面审视 M1）
+    // 面板「计划」里的一种内容（面板 2026-11-30 的 scheduleContents）：定时跑 GameTest 回归集（GameTest 全面审视 M1）
     scheduleContents: [
       {
         id: GT_SCHEDULE_ID,
@@ -126,14 +126,7 @@ const activate: ActivateWeb = (host) => {
       {
         id: 'gt-flow',
         label: t('GameTest · 流程图'),
-        // 「流程图运行连线」是面板 0.29.x 后加的：旧面板没有这一项（没有它的默认变量）时不列，免得调节面板认不得
-        tune: [
-          'canvas',
-          'countBadge',
-          'flowNode',
-          'flowPin',
-          ...(getComputedStyle(document.documentElement).getPropertyValue('--c-flowEdge-speed') ? ['flowEdge'] : []),
-        ],
+        tune: ['canvas', 'countBadge', 'flowNode', 'flowPin', 'flowEdge'],
         Specimen: FlowSpecimen,
       },
       // GameTest 脚本编辑页（定稿 9.2–9.5）：列表视图、检查器、条件组编辑器，跟面板「行」「输入框」「菜单」的调节项

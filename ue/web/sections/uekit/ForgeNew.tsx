@@ -37,7 +37,6 @@ export function ForgeNew({
   configRoot,
   dirOf,
   init,
-  canAi,
   managedBy,
   onClose,
   onCreated,
@@ -51,7 +50,6 @@ export function ForgeNew({
   dirOf: (kind: string) => string
   init?: ForgeNewInit
   /** 面板有「发给对话」时才能让 AI 写 */
-  canAi: boolean
   /** 资产路径 → 已经管着它的配置（相对配置根），没有就 undefined */
   managedBy: (asset: string) => string | undefined
   onClose: () => void
@@ -65,7 +63,7 @@ export function ForgeNew({
 }) {
   const { ui } = h()
   const from = init?.from
-  const [mode, setMode] = useState<ForgeNewMode>(from ? 'copy' : init?.mode === 'ai' && canAi ? 'ai' : 'template')
+  const [mode, setMode] = useState<ForgeNewMode>(from ? 'copy' : init?.mode === 'ai' ? 'ai' : 'template')
   const projectTpls = useProjectTemplates(project, configRoot)
   const all = useMemo(() => [...projectTpls, ...FORGE_TEMPLATES], [projectTpls])
   const firstTpl = FORGE_TEMPLATES.find((x) => x.kind === init?.kind) ?? FORGE_TEMPLATES[0]
@@ -175,7 +173,7 @@ export function ForgeNew({
       }
     >
       <div className="ue:flex ue:min-h-0 ue:flex-col ue:gap-3">
-        {canAi && mode !== 'copy' && (
+        {mode !== 'copy' && (
           <ui.Segmented
             size="sm"
             label={t('新建方式')}

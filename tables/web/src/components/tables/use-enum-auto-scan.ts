@@ -3,9 +3,10 @@ import { t } from '@shared/i18n'
 import type { TableDoc, TableSchema } from '@shared/tables'
 import { diffEmpty, diffLine, isSheetFrom, scanName, sheetRuleUses, type ScanRun } from '@shared/table-enum-scan'
 import type { EnumRename } from '@shared/table-enum-rename'
+import { onReconnect } from '../../../../../sdk/reconnect.ts'
 import type { WebHost } from '../../../../../sdk/web.ts'
 import { tablesApi } from '@/lib/tables-api'
-import { putTableSchema, tableSchemaOf } from '@/lib/table-schema'
+import { putTableSchema, rereadTableSchemas, tableSchemaOf } from '@/lib/table-schema'
 import { toast } from '@/lib/toast'
 
 /** 同一条规则同一个错误只提醒一次（每次打开表格页都弹会很烦；错误还在规则那行显示着）。手动扫的照常报 */
@@ -68,10 +69,11 @@ export async function afterScan(projectId: string, schema: TableSchema, runs: Sc
 
 /**
  * 「盯着改动」的规则由服务端在文件变了时扫完推过来（enum-scan 事件）：不管开着哪个页面都更新结构文件、提示变化。
- * 插件 activate 时登记一次
+ * 推送断过又连上时把手上的结构文件重读一遍，不然下拉和检查还是扫描前的。插件 activate 时登记一次
  */
 export function listenEnumScanPush(host: WebHost) {
-  return host.events.on('enum-scan', (data) => {
+  const offBack = onReconnect(host.events, () => void rereadTableSchemas())
+  const offPush = host.events.on('enum-scan', (data) => {
     const d = data as { projectId?: string; runs?: ScanRun[] }
     if (!d?.projectId || !d.runs?.length) return
     const pid = d.projectId
@@ -80,6 +82,10 @@ export function listenEnumScanPush(host: WebHost) {
       .then((s) => afterScan(pid, s, d.runs!))
       .catch(() => undefined)
   })
+  return () => {
+    offBack()
+    offPush()
+  }
 }
 
 /**

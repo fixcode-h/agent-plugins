@@ -31,7 +31,7 @@ export function Lua() {
           <a.View key={a.id} />
         ))}
       </PageHead>
-      {/* 宽屏放进左边二级面板（方案 B），面板太旧或二级面板收起时照旧是这一排页签 */}
+      {/* 宽屏放进左边二级面板（方案 B），二级面板收起时照旧是这一排页签 */}
       <SubNav
         fallback={
           <div className="ue:border-b ue:border-line ue:px-4 ue:py-2">

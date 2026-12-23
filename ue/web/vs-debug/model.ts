@@ -1,9 +1,9 @@
-import type { VsBreakpoint, VsDebugFrame, VsDebugState } from '../../server/types.ts'
+import type { VsBreakpoint, VsDebugState } from '../../server/types.ts'
 import { t } from '../host.ts'
 
 /**
  * VS 调试卡片的纯逻辑：状态一句话、停下原因、按状态哪些按钮能点、启动参数的本机记忆。
- * 和界面分开放：卡片、左栏一行、设置里的示例都用这一份，判断只写一次
+ * 和界面分开放：卡片、目标小块、设置里的示例都用这一份，判断只写一次
  */
 
 export type Phase = 'off' | 'design' | 'building' | 'launching' | 'run' | 'break'
@@ -37,7 +37,7 @@ export function reasonLabel(r: string | undefined) {
 
 export type DotTone = 'ok' | 'warn' | 'danger' | 'run' | 'muted'
 
-/** 状态一句话和状态点颜色（卡片头、左栏一行共用） */
+/** 状态一句话和状态点颜色（卡片头、目标小块共用） */
 export function phaseLine(vs: VsDebugState | undefined): { tone: DotTone; text: string } {
   const p = phaseOf(vs)
   const s = vs?.status
@@ -77,12 +77,6 @@ export function canDo(p: Phase) {
 }
 
 const base = (f: string) => f.replace(/\\/g, '/').split('/').pop() || f
-
-/** 帧的位置：Foo.cpp:12（没有文件时空） */
-export function frameAt(f: VsDebugFrame | undefined) {
-  if (!f?.file) return ''
-  return f.line ? `${base(f.file)}:${f.line}` : base(f.file)
-}
 
 /** 断点的显示名：文件:行，或函数断点的函数名 */
 export function bpLabel(b: VsBreakpoint) {

@@ -44,7 +44,7 @@ export function CsvView({
 }: {
   capture: Capture
   s: CsvSummary
-  onAgent?: (extra: string) => void
+  onAgent: (extra: string) => void
 }) {
   const { project } = useUe()
   const { cn } = h()
@@ -322,24 +322,22 @@ export function CsvView({
           <Note tone="info">
             {t('CSV 只有每帧的汇总列，看不到函数调用堆栈；先用它找出哪一段、哪个线程慢，再针对那一段排查。')}
           </Note>
-          {onAgent && (
-            <LinkBtn
-              onClick={() =>
-                onAgent(
-                  cur
-                    ? t('重点看「{name}」这一段（{from} – {to} 秒）。', {
-                        name: cur.from,
-                        from: cur.at,
-                        to: Math.round((cur.at + cur.seconds) * 10) / 10,
-                      })
-                    : '',
-                )
-              }
-            >
-              <MessageSquare className="ue:h-3.5 ue:w-3.5" />{' '}
-              {cur ? t('让 Agent 分析「{name}」段', { name: cur.from }) : t('让 Agent 分析')}
-            </LinkBtn>
-          )}
+          <LinkBtn
+            onClick={() =>
+              onAgent(
+                cur
+                  ? t('重点看「{name}」这一段（{from} – {to} 秒）。', {
+                      name: cur.from,
+                      from: cur.at,
+                      to: Math.round((cur.at + cur.seconds) * 10) / 10,
+                    })
+                  : '',
+              )
+            }
+          >
+            <MessageSquare className="ue:h-3.5 ue:w-3.5" />{' '}
+            {cur ? t('让 Agent 分析「{name}」段', { name: cur.from }) : t('让 Agent 分析')}
+          </LinkBtn>
         </div>
       </div>
     </div>

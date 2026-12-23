@@ -295,7 +295,7 @@ function RowDetail({ path, row }: { path: string; row: string }) {
     ].join('\n')
   return (
     <div className="ue:flex ue:flex-col">
-      {chat.available && data.data && (
+      {data.data && (
         <div className="ue:flex ue:justify-end ue:px-3 ue:pt-2">
           <LinkBtnChat onClick={() => chat.send(describe())} />
         </div>

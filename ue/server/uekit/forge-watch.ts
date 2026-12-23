@@ -10,6 +10,7 @@ import { c, t } from '../util.ts'
  * - 一个页面连接只盯一份（右栏只显示一份）；换了选中项整份替换，取消选中就不盯了。连接断了面板回调 onClose，一起清掉。
  * - 监听走面板共用的 server/watch/files（面板 ADR 0074）：盯所在目录（改名替换保存不丢）、停手后比修改时间，同一次保存只推一次。
  * - 配置 include 了片段文件（设计稿 4.3.4）时页面把片段一起报上来（extra）：片段存盘也算这份配置变了，推的还是主文件的路径。
+ * - 页面断线期间存的盘推不到：登记时回这几份文件现在的样子（stamp），页面重连后带着它重新登记，对不上就补推一次。
  */
 /** 同时最多盯这么多个页面连接 */
 const MAX_CONNS = 64
@@ -39,19 +40,39 @@ function stop(conn: string) {
 }
 onPageGone(stop)
 
+/** 这几份文件现在的样子：各自的修改时间拼起来，不在的记 - */
+async function stampOf(files: string[]) {
+  const one = (f: string) =>
+    stat(f).then(
+      (s) => (s.isFile() ? String(s.mtimeMs) : '-'),
+      () => '-',
+    )
+  return (await Promise.all(files.map(one))).join('|')
+}
+
 /** 主文件或片段任何一个变了：推主文件现在的修改时间 */
 async function changed(conn: string, s: Sub) {
   if (subs.get(conn) !== s) return
   const st = await stat(s.files[0]).catch(() => undefined)
   const mtime = st?.isFile() ? st.mtime.toISOString() : ''
-  s.push({ project: s.project, event: 'forge.file', path: s.rel, ...(mtime ? { mtime } : { missing: true }) }, conn)
+  const stamp = await stampOf(s.files)
+  s.push(
+    { project: s.project, event: 'forge.file', path: s.rel, stamp, ...(mtime ? { mtime } : { missing: true }) },
+    conn,
+  )
 }
 
 /**
  * 页面登记要盯的配置：rootAbs 是配置根（forge.health 的 configRoot，调用方已核对在项目或 ProjectDoc 里），
- * b.path 相对它；path 为空 = 不盯了。只认配置根里的 .json（和右键菜单的本机动作同一条规矩）
+ * b.path 相对它；path 为空 = 不盯了。只认配置根里的 .json（和右键菜单的本机动作同一条规矩）。
+ * b.stamp 是页面上次知道的样子（断线重连后重新登记时带），和现在不一样就马上推一次
  */
-export async function forgeWatch(project: string, rootAbs: string, b: Record<string, unknown>, push: PushTo) {
+export async function forgeWatch(
+  project: string,
+  rootAbs: string,
+  b: Record<string, unknown>,
+  push: PushTo,
+): Promise<{ watching: boolean; stamp?: string }> {
   const conn = String(b.conn ?? '')
   if (!conn || !c().pages.open(conn)) return { watching: false }
   const rel = String(b.path ?? '').replace(/\\/g, '/')
@@ -75,7 +96,8 @@ export async function forgeWatch(project: string, rootAbs: string, b: Record<str
   const files = [full, ...new Set(extra)]
 
   const cur = subs.get(conn)
-  if (cur && cur.project === project && cur.files.join('\n') === files.join('\n')) return { watching: true }
+  if (cur && cur.project === project && cur.files.join('\n') === files.join('\n'))
+    return { watching: true, stamp: await stampOf(files) }
   stop(conn)
   if (subs.size >= MAX_CONNS) return { watching: false }
 
@@ -91,7 +113,9 @@ export async function forgeWatch(project: string, rootAbs: string, b: Record<str
   }
   sub.close = w.close
   subs.set(conn, sub)
-  return { watching: true }
+  const stamp = await stampOf(files)
+  if (b.stamp && b.stamp !== stamp) void changed(conn, sub)
+  return { watching: true, stamp }
 }
 
 /** 插件停掉时关掉所有 watcher */

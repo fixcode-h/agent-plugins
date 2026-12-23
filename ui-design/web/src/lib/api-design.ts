@@ -4,7 +4,6 @@ import type {
   Design,
   DesignTurnInput,
   DesignDoc,
-  DesignJob,
   DesignMeta,
   DesignProject,
   DesignProjectInput,
@@ -73,7 +72,6 @@ export const designApi = {
   /** bg：页面在后台标签页，服务端优先交给前台页或无头浏览器 */
   designCaptureWait: (id: string, signal: AbortSignal, bg = false) =>
     request<{ capture: CaptureRequest | null }>(`/designs/${id}/capture/wait${bg ? '?bg=1' : ''}`, { signal }),
-  stopDesign: (id: string) => request<DesignJob | null>(`/designs/${id}/stop`, json('POST', {})),
   uploadDesignImage: (id: string, body: { data: string; name?: string; imageId?: string }) =>
     request<DesignFull>(`/designs/${id}/images`, json('POST', body)),
   /** 图片资源的本地处理（缩放、高清化、裁透明边），结果是这张图的新一版 */
@@ -104,9 +102,6 @@ export const designApi = {
     request<{ prompts: Omit<ProjectPrompt, 'id' | 'enabled'>[] }>('/designs/prompts/ai', json('POST', input)),
   styles: () => request<SavedStyle[]>('/styles'),
   createStyle: (input: SavedStyleInput) => request<SavedStyle>('/styles', json('POST', input)),
-  updateStyle: (id: string, patch: Partial<SavedStyleInput>) =>
-    request<SavedStyle>(`/styles/${id}`, json('PUT', patch)),
-  deleteStyle: (id: string) => request<void>(`/styles/${id}`, { method: 'DELETE' }),
   /** 让 CLI 总结设计的整体风格（还没存） */
   extractStyle: (designId: string, scope: string) =>
     request<Omit<SavedStyleInput, 'kind'>>(`/designs/${designId}/extract-style`, json('POST', { scope })),

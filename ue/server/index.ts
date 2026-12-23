@@ -58,7 +58,7 @@ const HINT = `## UE 工具
 - 工具报错原样告诉用户，不要绕过权限或换别的办法偷偷重试；运行时修改和没保存的资源修改可以 ue_undo 撤回。`
 
 /**
- * 新对话开头提醒用户桥接可以更新（面板插件框架改进 C1，旧面板不显示 notices）：只提醒、不拦，
+ * 新对话开头提醒用户桥接可以更新（面板插件框架改进 C1 的 notices）：只提醒、不拦，
  * 旧桥接上用不到新操作的功能照常能用，用到时 rpc 会说清楚要更新（instances.ts 的 oldBridgeError）
  */
 async function bridgeNotice(root: string) {
@@ -113,8 +113,7 @@ const activate: ActivateServer = async (ctx) => {
 
     async tools(run) {
       // 设计文档 3.6：只认 Agent 模式（项目里执行）的对话，聊天和设计模式不挂。
-      // 旧面板把项目里的对话、子对话也交成 mode=chat（它们存的 task.mode 就是 chat），只看 mode 会让所有项目对话都不挂：
-      // Chat 页的对话没有项目，带着项目的一律当项目里的对话
+      // Chat 页的对话没有项目；导入的旧对话、手改过的对话文件可能带着项目却还存成 chat，按项目里的对话算（和面板 isChatMode 同一条规则）
       if (run.mode === 'chat' && !run.projectId) return { skip: t('Chat 页的对话不挂，只在项目里的 Agent 对话挂') }
       if (run.pluginTask) return { skip: t('其他插件的设计模式对话不挂') }
       const project = await projectForRun(run.projectId, run.cwd)
@@ -159,16 +158,16 @@ const activate: ActivateServer = async (ctx) => {
       ],
     }),
 
-    // 评审看 .uasset 的改动：前后两版经桥接转成文本再比较（面板 7e0339f 起有这个接口，旧面板不调）
+    // 评审看 .uasset 的改动：前后两版经桥接转成文本再比较
     textify: ueTextifier,
 
-    // 项目文件索引（面板插件接口 16）：引擎的 Engine 目录也收进面板的文件索引，旧面板不调
+    // 项目文件索引（面板插件接口 16）：引擎的 Engine 目录也收进面板的文件索引
     fileIndexRoots: ueIndexRoots,
 
-    // 找代码的路（面板插件接口 21）：C++ 走 VS 的 UEToVS、Lua 走 EmmyLua 插件的 lua_code，面板的 find 按语言挑、自己去调；旧面板不调
+    // 找代码的路（面板插件接口 21）：C++ 走 VS 的 UEToVS、Lua 走 EmmyLua 插件的 lua_code，面板的 find 按语言挑、自己去调
     findSources: ueFindSources,
 
-    // 等用户进到玩法点（面板插件接口 22）：盯 GameTest 统一条件，到了面板自动叫醒 Agent；旧面板不调
+    // 等用户进到玩法点（面板插件接口 22）：盯 GameTest 统一条件，到了面板自动叫醒 Agent
     arrival: ueArrival,
 
     // 项目能力（插件接口 9）：新建项目时按目录推荐，打开了但没接入、没装桥接时提示

@@ -1,20 +1,18 @@
 import { z } from 'zod'
 import { compactTree, usedImages, walk, type Widget } from './umg.ts'
 import type { ToolUse } from './schema.ts'
-import type { Design, DesignMessage, ReplyPart } from './design.ts'
+import type { Design, DesignMessage } from './design.ts'
 import { fmtDuration } from './duration.ts'
 import { clip } from './text.ts'
 
 /**
  * AI 分析：检查当前设计对话和生成的 UI 是否合理，以及 AI 生成能力还能加强哪里。
- * 提示词、结果解析和设计状态摘要都放在这里，服务端、演示和前端共用。
+ * 提示词、设计状态摘要和存下来的结论的格式都放在这里。
  */
 
 export const ANALYSIS_AREAS = ['process', 'ui', 'capability'] as const
-export type AnalysisArea = (typeof ANALYSIS_AREAS)[number]
 
 export const ANALYSIS_PRIORITIES = ['high', 'medium', 'low'] as const
-export type AnalysisPriority = (typeof ANALYSIS_PRIORITIES)[number]
 
 export const AnalysisFinding = z.object({
   area: z.enum(ANALYSIS_AREAS),
@@ -30,138 +28,11 @@ export const AnalysisFinding = z.object({
 export type AnalysisFinding = z.infer<typeof AnalysisFinding>
 
 export const DesignAnalysis = z.object({
-  /** 总体结论，解析时优先用 JSON 前面那段话 */
+  /** 总体结论 */
   summary: z.string().trim().max(8000).default(''),
   findings: z.array(AnalysisFinding).max(40).default([]),
 })
 export type DesignAnalysis = z.infer<typeof DesignAnalysis>
-
-const AREA_ALIAS: Record<string, AnalysisArea> = {
-  process: 'process',
-  对话: 'process',
-  对话过程: 'process',
-  过程: 'process',
-  ui: 'ui',
-  UI: 'ui',
-  界面: 'ui',
-  结果: 'ui',
-  界面结果: 'ui',
-  'ui 结果': 'ui',
-  capability: 'capability',
-  能力: 'capability',
-  生成能力: 'capability',
-  改进: 'capability',
-  improve: 'capability',
-}
-
-const PRIORITY_ALIAS: Record<string, AnalysisPriority> = {
-  high: 'high',
-  高: 'high',
-  高优先级: 'high',
-  medium: 'medium',
-  中: 'medium',
-  中优先级: 'medium',
-  low: 'low',
-  低: 'low',
-  低优先级: 'low',
-}
-
-const str = (v: unknown) => (typeof v === 'string' ? v : '')
-
-/** 模型偶尔会把 area / priority 写成中文或别的写法，尽量认出来；认不出按对话过程处理 */
-function normalizeArea(v: unknown): AnalysisArea {
-  const s = str(v).trim()
-  return AREA_ALIAS[s] ?? AREA_ALIAS[s.toLowerCase()] ?? 'process'
-}
-
-function normalizePriority(v: unknown): AnalysisPriority {
-  const s = str(v).trim()
-  return PRIORITY_ALIAS[s] ?? PRIORITY_ALIAS[s.toLowerCase()] ?? 'medium'
-}
-
-function normalizeFinding(raw: any): AnalysisFinding | null {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
-  const title = str(raw.title ?? raw.name ?? raw.issue).trim()
-  const detail = str(raw.detail ?? raw.description ?? raw.desc).trim()
-  const evidence = str(raw.evidence ?? raw.reason ?? raw.proof).trim()
-  const suggestion = str(raw.suggestion ?? raw.fix ?? raw.prompt ?? raw.action).trim()
-  // 标题、说明、证据、建议全空的不算一条
-  if (!title && !detail && !evidence && !suggestion) return null
-  return {
-    area: normalizeArea(raw.area ?? raw.section ?? raw.kind),
-    title: (title || detail).slice(0, 200),
-    detail: detail.slice(0, 3000),
-    evidence: evidence.slice(0, 2000),
-    suggestion: suggestion.slice(0, 4000),
-    priority: normalizePriority(raw.priority),
-  }
-}
-
-/** 从一段文字里取最后一个能解析的 JSON 对象/数组（模型可能把它放在代码块里） */
-function lastJson(text: string): { data: any; block: string } | undefined {
-  const blocks = [...text.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)].map((m) => m[1].trim())
-  for (const body of [...blocks].reverse()) {
-    try {
-      return { data: JSON.parse(body), block: body }
-    } catch {}
-  }
-  // 没有代码块：从第一个 { 或 [ 到最后一个 } 或 ] 试一次
-  const start = text.search(/[[{]/)
-  const end = Math.max(text.lastIndexOf('}'), text.lastIndexOf(']'))
-  if (start >= 0 && end > start) {
-    const body = text.slice(start, end + 1)
-    try {
-      return { data: JSON.parse(body), block: body }
-    } catch {}
-  }
-  return undefined
-}
-
-/**
- * 把 AI 的分析回复拆成总体结论文本和结构化的检查项。
- * 没有按格式输出 JSON 时，整段作为结论，findings 为空（界面照样把文字显示出来）。
- */
-export function parseDesignAnalysis(text: string): DesignAnalysis {
-  const raw = text.trim()
-  if (!raw) return { summary: '', findings: [] }
-  const found = lastJson(raw)
-  if (!found) return { summary: raw, findings: [] }
-  const data = found.data
-  const list = Array.isArray(data)
-    ? data
-    : Array.isArray(data?.findings)
-      ? data.findings
-      : Array.isArray(data?.suggestions)
-        ? data.suggestions
-        : []
-  const findings = (list as any[])
-    .map((x) => normalizeFinding(x))
-    .filter((x): x is AnalysisFinding => !!x)
-    .slice(0, 40)
-  // JSON 前面那段话是总体结论；删掉 JSON 代码块，别在回复里重复显示
-  const before = found.block ? raw.replace(found.block, '').replace(/```(?:json)?\s*```/gi, '') : raw
-  const summary = before.trim() || str(data?.summary).trim()
-  return { summary: summary.slice(0, 8000), findings }
-}
-
-/** 显示时去掉 JSON：分析卡片会单独显示检查项，回复里不用再出现一遍原始 JSON */
-export function stripAnalysisJson(text: string) {
-  let s = text.replace(/```(?:json)?\s*[\s\S]*?```/gi, '')
-  // 没有代码块时，把末尾那段能解析出 findings / suggestions 的 JSON 也去掉
-  const at = s.search(/{\s*"(?:summary|findings|suggestions)"/)
-  if (at >= 0) {
-    try {
-      const data = JSON.parse(s.slice(at).trim())
-      if (data && (Array.isArray(data.findings) || Array.isArray(data.suggestions))) s = s.slice(0, at)
-    } catch {}
-  }
-  return s.replace(/\n{3,}/g, '\n\n').trim()
-}
-
-/** 回复的分段同样去掉 JSON 代码块，思考和工具调用照常保留 */
-export function cleanAnalysisParts(parts: ReplyPart[]): ReplyPart[] {
-  return parts.map((p) => ({ ...p, text: p.text ? stripAnalysisJson(p.text) : p.text }))
-}
 
 /** 对话和这一轮的输出按顺序写进提示词：从最近的对话里看出哪一步重复、哪一步在等 */
 export function conversationTrace(messages: DesignMessage[], limit = 8): string {
@@ -293,21 +164,4 @@ get_design、get_tree（in 写子控件名）、find_widgets、check、screensho
 - evidence 必须引用这次对话里的具体内容：第几次工具调用、工具名和参数、控件名、尺寸或图片名。不要写「存在一些问题」这种没有依据的话。
 - suggestion 是能直接交给设计 AI 执行的完整要求，不要写「建议优化」「检查一下」；不需要改设计的设计/能力建议，也写清楚下一步该让 AI 做什么。
 - 用中文回答。不要修改文件、不要运行命令、不要改设计。`
-}
-
-/** 「AI 分析」按钮当前该显示什么：可以开始分析、正在分析（可以取消）、还是这一轮结束后才能分析 */
-export type AnalyzeButtonState = 'analyze' | 'stop' | 'busy' | 'disabled'
-
-export function analysisButtonState(o: {
-  running?: boolean
-  /** 当前这一轮的任务类型：分析中的任务点按钮是取消 */
-  mode?: 'chat' | 'analyze'
-  sending?: boolean
-  /** AI 正在等用户回答问题：先回答，别插一轮分析 */
-  asking?: boolean
-}): AnalyzeButtonState {
-  if (o.sending) return 'disabled'
-  if (o.running) return o.mode === 'analyze' ? 'stop' : 'busy'
-  if (o.asking) return 'disabled'
-  return 'analyze'
 }

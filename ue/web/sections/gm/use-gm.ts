@@ -1,5 +1,6 @@
 import { FileCode } from 'lucide-react'
 import { useEffect, useMemo } from 'react'
+import { useReconnect } from '../../../../sdk/reconnect.ts'
 import type { LuaGmConfig, LuaGmScan } from '../../../server/lua-gm/types.ts'
 import type { GmRun, LocalState } from '../../../server/store.ts'
 import type { GmStore } from '../../../server/types.ts'
@@ -50,7 +51,7 @@ registerJumpSource({
 /**
  * GM 页的数据：C++ GM（要 UE 在运行）、Lua GM（扫描结果，UE 没开也有）、gm.json v2（模块、自定义 GM、对象列表、常用、宏、表格关联）、
  * 本机的最近执行和控制台历史。Lua 扫描结果变了服务端推 lua-gm 事件、gm.json 变了（含 Agent 改的、别人提交拉下来的）推 gm 事件，
- * 这里收到再取，不轮询
+ * 这里收到再取，不轮询；推送断过（后台标签页让出连接、面板重启）又连上时三份都补取一次
  */
 export function useGm(nonce: number) {
   const { project } = useUe()
@@ -94,6 +95,11 @@ export function useGm(nonce: number) {
     // lua.reload、store.reload、local.reload 是稳定的；只按项目重新订阅
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [project.id])
+  useReconnect(h().events, () => {
+    void lua.reload()
+    void store.reload()
+    void local.reload()
+  })
 
   const gm = store.data ?? EMPTY
   const consoleCmds = useMemo(

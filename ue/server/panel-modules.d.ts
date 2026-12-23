@@ -138,6 +138,9 @@ declare module '@panel/server/exec/vcs-history' {
   export const MOVING_REV: RegExp
   export function fileHistory(dir: string, rel: string, max?: number): Promise<FileHistory>
   export function fileAt(dir: string, rel: string, rev: string): Promise<Buffer | null>
+  /** 一次提交里改了的文件，路径相对 dir，最多列 CHANGED_FILES_MAX 个 */
+  export function changedFiles(dir: string, change: string): Promise<string[]>
+  export const CHANGED_FILES_MAX: number
 }
 
 /** 网页：版本差异弹窗的外壳（左边版本列表可拖宽，面板 web/src/components/ui/version-diff.tsx，表格插件也用） */
@@ -156,8 +159,8 @@ declare module '@panel/web/src/components/ui/version-diff' {
     error?: string
   }
   export type VersionPick = 'local' | number
-  /** 面板认 navExtra（新面板才有，旧面板 undefined） */
-  export const VERSION_DIFF_NAV_EXTRA: boolean | undefined
+  /** 设置 → 组件「版本差异」里不是 CSS 的几项 */
+  export function useVersionDiffPrefs(): { busySec: number; historyMax: number; sameCommitOpen: boolean }
   export function VersionDiffShell(props: {
     open: boolean
     onClose: () => void
@@ -239,6 +242,8 @@ declare module '@panel/server/vcs/p4-plan' {
     stale: P4Stale[]
     error?: string
   }
+  /** 说明文件不归这个 client 管的报错（不在视图里、不在工作区根下）：跳过，不算出错 */
+  export const P4_NOT_OURS: RegExp
   export function p4WritePlan(run: P4Run, files: string[], exists?: (f: string) => boolean): Promise<P4WritePlan>
   export function p4Open(run: P4Run, verb: 'edit' | 'add', files: string[]): Promise<string | undefined>
 }
@@ -246,6 +251,8 @@ declare module '@panel/server/vcs/p4-plan' {
 /** 在目录里跑 p4（走版本管理服务的统一入口） */
 declare module '@panel/server/p4-split' {
   export function p4Runner(cwd: string): import('@panel/server/vcs/p4-plan').P4Run
+  /** p4 -ztag 的输出拆成一条条记录 */
+  export function parseZtag(out: string): Record<string, string>[]
 }
 
 /** 文件监听：盯几个文件的内容改动（共用目录监听、停手 300 毫秒、比修改时间，面板 ADR 0074） */
@@ -707,7 +714,7 @@ declare module '@panel/server/custom-tools/host' {
     id: string,
     r: { ok: boolean; ms: number; summary?: string },
   ): void
-  /** 项目工具跑完（Agent 直接调、按钮起的都算）；旧面板没有这个导出，用前先判断 */
+  /** 项目工具跑完（Agent 直接调、按钮起的都算） */
   export function onProjectToolRun(
     fn: (e: { projectId: string; id: string; ok: boolean; ms: number }) => void,
   ): () => void

@@ -1,5 +1,6 @@
 import { Search } from 'lucide-react'
 import { useEffect, useRef, type MouseEvent, type ReactNode } from 'react'
+import { onConnected } from '../../../../sdk/reconnect.ts'
 import { ppost } from '../../api.ts'
 import { h } from '../../host.ts'
 import { DockCol, SubNavAside } from '../../nav/slot.tsx'
@@ -115,7 +116,7 @@ export function ListCol({
     </>
   )
   return (
-    // 整栏放进左边二级面板（用户 2026-11-18 定：列表和二级面板并到一起）；面板太旧或二级面板收起时照旧是页里左边一栏。
+    // 整栏放进左边二级面板（用户 2026-11-18 定：列表和二级面板并到一起）；二级面板收起时照旧是页里左边一栏。
     // 放进面板时抵掉面板自己的内边距，栏里的排版不用改
     <DockCol
       body={() => (
@@ -144,23 +145,30 @@ export interface ExtEvent {
 
 /**
  * 订阅这个项目的 forge.* / gt.* 实时事件：每次连上面板推送都向服务端登记一次（服务端据此连 UE 的推送通道），
- * 收到的事件按项目过滤后交给 fn。不轮询（面板规则：实时数据用推送）
+ * 收到的事件按项目过滤后交给 fn。不轮询（面板规则：实时数据用推送）。
+ * onBack：推送断过、重新登记好之后调一次，把断开期间漏掉的补取回来（作业跑完了、选中变了，都不会补推）；
+ * 界面上留着状态的都要给，只为触发一下动作的不用。linked 是现在面板连没连着 UE 的推送通道
  */
-export function useExtEvents(project: string, fn: (e: ExtEvent) => void) {
+export function useExtEvents(project: string, fn: (e: ExtEvent) => void, onBack?: (linked: boolean) => void) {
   const { events } = h()
-  const cb = useRef(fn)
-  cb.current = fn
+  const cb = useRef({ fn, onBack })
+  cb.current = { fn, onBack }
   useEffect(() => {
-    const register = (conn: string) => void ppost(project, 'ext/watch', { conn }).catch(() => undefined)
-    const offConnect = events.onConnect(register)
-    if (events.conn()) register(events.conn())
-    const off = events.on('uekit', (d) => {
+    let off = false
+    const offConnect = onConnected(events, (conn, again) => {
+      // 先登记再补取：反过来的话，补取之后、登记之前的那一下会漏
+      void ppost<{ connected?: boolean }>(project, 'ext/watch', { conn })
+        .catch(() => undefined)
+        .then((r) => again && !off && cb.current.onBack?.(!!r?.connected))
+    })
+    const offEvent = events.on('uekit', (d) => {
       const e = d as ExtEvent
-      if (e?.project === project) cb.current(e)
+      if (e?.project === project) cb.current.fn(e)
     })
     return () => {
+      off = true
       offConnect()
-      off()
+      offEvent()
     }
   }, [project, events])
 }

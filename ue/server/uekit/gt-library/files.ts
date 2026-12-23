@@ -1,5 +1,6 @@
-import { readdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { readdir, readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
+import { writeDocFile } from '../../doc-files/write.ts'
 import { t } from '../../util.ts'
 import { indexedDirs, indexedTree } from '../../file-index.ts'
 import { insideProject, within } from '../gt-paths.ts'
@@ -101,7 +102,8 @@ export async function readJsonFile(abs: string): Promise<JsonFile | undefined> {
   }
 }
 
-export async function writeJsonFile(abs: string, f: JsonFile) {
+/** write：默认写场景根（P4 先签出）；Saved 里只给本机用的给 util.ts 的 writeText */
+export async function writeJsonFile(abs: string, f: JsonFile, write = writeDocFile) {
   const text = JSON.stringify(f.doc, null, f.indent) + '\n'
-  await writeFile(abs, f.eol === '\r\n' ? text.replace(/\n/g, '\r\n') : text, 'utf8')
+  await write(abs, f.eol === '\r\n' ? text.replace(/\n/g, '\r\n') : text)
 }

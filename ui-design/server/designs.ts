@@ -2442,13 +2442,6 @@ export function designsApi(deps: {
       return c.json(meta(d))
     })
     .get('/:id/job', async (c) => c.json(view(jobs.get(c.req.param('id')))))
-    .post('/:id/stop', async (c) => {
-      const id = c.req.param('id')
-      const j = jobs.get(id)
-      // 停的是不经 AI 的活（出图）；AI 这一轮由面板的对话停
-      j?.abort.abort()
-      return c.json(view(j))
-    })
     .get('/:id/export', async (c) => {
       const d = await get(c.req.param('id'))
       if (!d) return bad(c, t('设计不存在'), 404)

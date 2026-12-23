@@ -49,8 +49,6 @@ export function useGtAgentChat() {
 
   return {
     hasRole: !!role,
-    /** 没有角色、面板也没有「发给对话」钩子时用不了 */
-    available: !!role || chat.available,
     start: (prompt: string) => void start(prompt),
     dialog: chat.dialog,
   }

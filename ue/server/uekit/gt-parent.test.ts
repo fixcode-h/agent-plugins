@@ -6,16 +6,12 @@ import { isParentRun, isParentTask, noteRunKind, parentDenied } from './gt-paren
 
 test('只有项目里的顶层对话算父对话；子对话、Bug、工作流、AI 分析都能跑', () => {
   assert.equal(isParentRun({ kind: 'parent' }), true)
-  assert.equal(isParentRun({ kind: 'child', parentTaskId: 'p' }), false)
-  assert.equal(isParentRun({ kind: 'bug', parentTaskId: 'p' }), false)
+  assert.equal(isParentRun({ kind: 'child' }), false)
+  assert.equal(isParentRun({ kind: 'bug' }), false)
   assert.equal(isParentRun({ kind: 'bug' }), false)
   assert.equal(isParentRun({ kind: 'analysis' }), false)
-  assert.equal(isParentRun({ kind: 'flow-run', parentTaskId: 'p' }), false)
+  assert.equal(isParentRun({ kind: 'flow-run' }), false)
   assert.equal(isParentRun({ kind: 'workflow' }), false)
-  // 旧面板没有 kind
-  assert.equal(isParentRun({ mode: 'agent' }), true)
-  assert.equal(isParentRun({ parentTaskId: 'p', mode: 'agent' }), false)
-  assert.equal(isParentRun({ mode: 'workflow' }), false)
 })
 
 test('只拦跑测试，写脚本、校验、查找不拦', () => {

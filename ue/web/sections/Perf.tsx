@@ -82,7 +82,7 @@ export function Perf() {
       e,
       captureItems(project.id, c, {
         onOpen: sel === c.id ? undefined : () => setSel(c.id),
-        onAgent: chat.available ? () => askAgent(c) : undefined,
+        onAgent: () => askAgent(c),
         onRename: () => setRen(c),
         onDelete: () => setDel(c),
         onPick: () => toggle(c),
@@ -142,7 +142,7 @@ export function Perf() {
       </PageHead>
       {sel === 'live' && inst && buf && <StatsBar items={liveItems(buf)} badge="stat unit" />}
       <div className="ue:flex ue:min-h-0 ue:flex-1 ue:flex-col ue:md:flex-row">
-        {/* 记录列表整栏放进左边二级面板（用户 2026-11-18 定）；面板太旧或二级面板收起时照旧是页里左边一栏 */}
+        {/* 记录列表整栏放进左边二级面板（用户 2026-11-18 定）；二级面板收起时照旧是页里左边一栏 */}
         <DockCol
           body={() => <div className="ue:-mx-2.5 ue:-mb-2.5 ue:flex ue:min-h-0 ue:flex-1 ue:flex-col">{sessions}</div>}
           fallback={
@@ -184,7 +184,6 @@ export function Perf() {
               <Detail
                 key={cur.id}
                 capture={cur}
-                canAgent={chat.available}
                 onAgent={(extra) => askAgent(cur, extra)}
                 onDelete={() => setDel(cur)}
                 onMenu={(e) => menuFor(e, cur)}

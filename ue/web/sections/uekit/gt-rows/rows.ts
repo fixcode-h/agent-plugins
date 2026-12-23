@@ -1,7 +1,7 @@
-import { getAt, parsePath, slotsOf, type GtStep } from '../../../../shared/gt-script/index.ts'
+import { parsePath } from '../../../../shared/gt-script/index.ts'
 
 /**
- * 场景详情页的步骤行：把场景摊成一行一行，块里的步骤（录完装成的录制段、如果、循环）也各占一行。
+ * 场景详情页的步骤行怎么认：块里的步骤（录完装成的录制段、如果、循环）也各占一行。
  * 一行按路径认（`steps.3`、`steps.1.do.0`），不按平铺序号：录制段里的第 1 步和顶层第 1 步是两行。
  * 逐步工具（换标识、跳过条件、截图认字、步骤历史、插入删除）都拿行上的 slot + i 改文件（ext/gt/file 的 slot）
  */
@@ -33,31 +33,6 @@ export interface RowPlace {
   depth: number
   /** 这一步是块（有子步骤） */
   block?: boolean
-}
-
-/** 场景里的全部步骤，按显示顺序摊平（块行在前，里面的步骤跟在后面）。一个块的几个槽（那么 / 否则）接着数序号 */
-export function placeRows<T extends Record<string, unknown>>(steps: T[]): (RowPlace & { def: T })[] {
-  const out: (RowPlace & { def: T })[] = []
-  const visit = (items: unknown[], slot: string, depth: number, noOf: (i: number) => string) =>
-    items.forEach((raw, i) => {
-      if (!raw || typeof raw !== 'object') return
-      const def = raw as T
-      const key = `${slot}.${i}`
-      const no = noOf(i)
-      const refs = typeof def.action === 'string' ? slotsOf(def as unknown as GtStep) : []
-      out.push({ i, key, slot, no, depth, block: refs.length > 0 || undefined, def })
-      // 同一块的几个槽接着数：「那么」1、2，「否则」接 3，序号在这一块里不重
-      let n = 0
-      for (const r of refs) {
-        const arr = getAt(def, r.key)
-        if (!Array.isArray(arr)) continue
-        const from = n
-        visit(arr, `${key}.${r.key.join('.')}`, depth + 1, (k) => `${no}.${from + k + 1}`)
-        n += arr.length
-      }
-    })
-  visit(steps, 'steps', 0, (i) => String(i + 1))
-  return out
 }
 
 /**

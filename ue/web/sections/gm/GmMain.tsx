@@ -37,7 +37,7 @@ export function GmMain(p: {
   obj: ObjCallState
   gt: { installed: boolean; known: boolean; live: boolean }
   canRun: string
-  toChat?: (text: string) => void
+  toChat: (text: string) => void
   onEditBinding: (entry: GmEntry, p: GmParam, current?: LuaGmBinding, paste?: LuaGmBinding) => void
   onMacro: (e: GmEntry) => void
   onOpenObjCall: (c: GmCustom) => void

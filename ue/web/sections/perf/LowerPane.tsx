@@ -39,7 +39,7 @@ export function LowerPane({
   hasLua: boolean
   laneName: (lane: number) => string
   actions: PanelActions
-  onAgent?: (extra: string) => void
+  onAgent: (extra: string) => void
 }) {
   // 要计时器的页签在没选计时器时退到火焰图（有 Lua）或提示
   const cur: Lower | 'none' = timer
@@ -98,7 +98,7 @@ export function LowerPane({
           </Empty>
         )}
       </div>
-      {onAgent && <AgentLink onAgent={onAgent} r={r} timer={timer} picked={picked} laneName={laneName} />}
+      <AgentLink onAgent={onAgent} r={r} timer={timer} picked={picked} laneName={laneName} />
     </div>
   )
 }

@@ -122,13 +122,6 @@ export function sourceLabel(src: string | undefined, list: boolean | undefined) 
   }
 }
 
-/** 用某个条件改写 target：把 from 前缀换成 base[cond]（cond 空 = 按位置 pos）。前缀对不上返回 undefined */
-export function applyKey(target: string, key: StepKey, cond: string | undefined) {
-  if (!key.from || !target.startsWith(key.from)) return undefined
-  const from = cond ? `${key.base}[${cond}]` : key.pos
-  return { target: from + target.slice(key.from.length), from }
-}
-
 /** 规则存的字段：条件 `@item.ItemId=1001,@#Slot=3` → `["@item.ItemId", "@#Slot"]` */
 export function fieldsOfCond(cond: string) {
   return cond
@@ -147,26 +140,6 @@ export function byLabel(by: string) {
   if (by === 'index') return t('只按第几个')
   if (by === 'text') return t('先按文字找')
   return by
-}
-
-/** 同一列表（条目类 + 容器）：和 GameTest 录制器、规则一样，类名带不带 _C 算同一个，不分大小写 */
-export function listIdOf(k: StepKey) {
-  const entry = (k.entry ?? '').replace(/_C$/, '')
-  return entry ? `${entry}|${k.base}`.toLowerCase() : ''
-}
-
-/**
- * 录完以后按字段给另一步拼条件：用那一步录制时存下的候选（hint.key.cands）里同名字段的值。
- * 候选里没有某个字段（录制时排在后面没存）就拼不出，返回 undefined。
- */
-export function condFromCands(k: StepKey, fields: string[]) {
-  const parts: string[] = []
-  for (const f of fields) {
-    const c = (k.cands ?? []).find((x) => !x.combo && x.cond && x.by.toLowerCase() === f.toLowerCase())
-    if (!c?.cond) return undefined
-    parts.push(c.cond)
-  }
-  return parts.length ? parts.join(',') : undefined
 }
 
 /** gt.record.key 的返回（GameTest 1.5.0 起有 applied / skipped） */

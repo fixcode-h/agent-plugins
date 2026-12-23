@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import path from 'node:path'
 import { ueDocFile } from '../doc-root.ts'
 import type { UeProject } from '../types.ts'
+import { editingDoc, writeDocJson } from '../doc-files/write.ts'
 import { c, now, readJson, readJsonLoose, t, writeJson } from '../util.ts'
 
 /**
@@ -69,14 +70,17 @@ export async function listSnippets(p: UeProject): Promise<{ items: SnippetView[]
 }
 
 async function writeSnippets(p: UeProject, items: Snippet[]) {
-  await writeJson(snippetFile(p).write, { snippets: items })
+  await writeDocJson(snippetFile(p).write, { snippets: items })
 }
 
 /**
  * 网页上改片段：save 新建或改（oldName 是改名前的名字）；remove 删；approve 批准 / 撤销批准（on）。
  * 按动作改而不是整份覆盖：文件是团队共用的，别人刚加的不被网页上的旧列表盖掉
  */
-export async function editSnippets(p: UeProject, b: Record<string, unknown>) {
+export const editSnippets = (p: UeProject, b: Record<string, unknown>) =>
+  editingDoc(snippetFile(p).write, () => editSnippetsNow(p, b))
+
+async function editSnippetsNow(p: UeProject, b: Record<string, unknown>) {
   const { items } = await listSnippets(p)
   const list: Snippet[] = items.map(({ approved: _a, ...s }) => s)
   const name = String(b.name ?? '').trim()
@@ -121,6 +125,6 @@ export async function editSnippets(p: UeProject, b: Record<string, unknown>) {
     if (b.on === false) delete ok[name]
     else ok[name] = snippetHash(s)
   } else throw new Error(t('不认识的动作：{a}', { a: String(b.action) }))
-  await writeJson(approvedFile(p.id), ok)
+  await writeJson(approvedFile(p.id), ok) // doc-write-ok: 批准记录在插件数据目录
   return listSnippets(p)
 }

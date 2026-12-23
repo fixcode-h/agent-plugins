@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { applyKey, fieldsOfCond, filterKeys, keyOf, type StepKey } from './gt-key.ts'
+import { fieldsOfCond, filterKeys, keyOf, type StepKey } from './gt-key.ts'
 
 const key: StepKey = {
   from: 'WBP_Bag:Root/ItemList[6]',
@@ -8,26 +8,6 @@ const key: StepKey = {
   pos: 'WBP_Bag:Root/ItemList[6]',
   by: 'pending',
 }
-
-test('applyKey 把前缀换成按标识的写法，后面的路径不动', () => {
-  const r = applyKey('WBP_Bag:Root/ItemList[6]>BtnUse', key, '@item.ItemId=1001')
-  assert.deepEqual(r, {
-    target: 'WBP_Bag:Root/ItemList[@item.ItemId=1001]>BtnUse',
-    from: 'WBP_Bag:Root/ItemList[@item.ItemId=1001]',
-  })
-})
-
-test('applyKey 条件空 = 按位置', () => {
-  const k = { ...key, from: 'WBP_Bag:Root/ItemList[@item.ItemId=1001]' }
-  assert.equal(
-    applyKey('WBP_Bag:Root/ItemList[@item.ItemId=1001]>BtnUse', k, '')?.target,
-    'WBP_Bag:Root/ItemList[6]>BtnUse',
-  )
-})
-
-test('applyKey target 被手改过对不上前缀时不改', () => {
-  assert.equal(applyKey('WBP_Other:Root/Btn', key, '@item.ItemId=1'), undefined)
-})
 
 test('fieldsOfCond 取条件左边', () => {
   assert.deepEqual(fieldsOfCond('@item.ItemId=1001, @#Slot=3'), ['@item.ItemId', '@#Slot'])

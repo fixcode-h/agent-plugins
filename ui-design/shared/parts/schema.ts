@@ -22,7 +22,6 @@ export const PART_KINDS = [
   'portrait',
   'deco',
 ] as const
-export type PartKind = (typeof PART_KINDS)[number]
 
 /** 一件的几种状态：中件拆解图里同一个控件的各态排一行，从左到右常态、悬停、按下、禁用 / 选中 */
 export const PART_STATES = ['normal', 'hover', 'pressed', 'disabled', 'selected'] as const
@@ -176,10 +175,6 @@ export type PartRef = z.infer<typeof PartRef>
 
 /** 对位分低于它的件标「要看」，界面上默认先列出来 */
 export const PARTS_MIN_SCORE = 0.6
-
-/** 这张模板的件已经确认（或已经拼好了）：不用再拆 */
-export const partsSettled = (p: PartsManifest | undefined, concept: string) =>
-  !!p && p.concept === concept && (p.status === 'confirmed' || p.status === 'built')
 
 /** 要用户看一眼的件：对位分低、没对上位置、从原画抠的 */
 export const partNeedsLook = (e: PartsElement) =>

@@ -30,7 +30,7 @@ export function NewBroken({
 }: {
   lines: GtOverviewLine[]
   onOpen: (scenario: string, runId?: string) => void
-  onAsk?: (line: GtOverviewLine) => void
+  onAsk: (line: GtOverviewLine) => void
 }) {
   const { ui } = h()
   return (
@@ -39,7 +39,10 @@ export function NewBroken({
         lines.map((l) => {
           const c = l.cells[0]
           return (
-            <div key={l.key} className="ue:flex ue:flex-col ue:gap-1.5 ue:border-t ue:border-line/55 ue:px-4 ue:py-2.5 ue:first:border-t-0">
+            <div
+              key={l.key}
+              className="ue:flex ue:flex-col ue:gap-1.5 ue:border-t ue:border-line/55 ue:px-4 ue:py-2.5 ue:first:border-t-0"
+            >
               <div className="ue:flex ue:items-center ue:gap-2 ue:text-body">
                 <span className="ue:truncate ue:text-fg">
                   {l.name}
@@ -61,12 +64,10 @@ export function NewBroken({
                 <ui.Button size="sm" variant="secondary" onClick={() => onOpen(l.scenario, c?.runId)}>
                   {t('看报告')}
                 </ui.Button>
-                {onAsk && (
-                  <ui.Button size="sm" variant="secondary" onClick={() => onAsk(l)}>
-                    <Sparkles className="ue:h-3.5 ue:w-3.5" />
-                    {t('让 Agent 看')}
-                  </ui.Button>
-                )}
+                <ui.Button size="sm" variant="secondary" onClick={() => onAsk(l)}>
+                  <Sparkles className="ue:h-3.5 ue:w-3.5" />
+                  {t('让 Agent 看')}
+                </ui.Button>
               </div>
             </div>
           )
@@ -86,7 +87,7 @@ export function AgentErrors({
 }: {
   stats: GtAgentStats
   suggest: GtAgentError[]
-  onSuggest?: (prompt: string) => void
+  onSuggest: (prompt: string) => void
 }) {
   const { ui } = h()
   const max = Math.max(1, ...stats.top.map((x) => x.count))
@@ -128,7 +129,7 @@ export function AgentErrors({
             })}
           </span>
         )}
-        {suggest.length > 0 && onSuggest && (
+        {suggest.length > 0 && (
           <span className="ue:flex ue:items-center ue:gap-2">
             <span className="ue:min-w-0 ue:flex-1">
               {t('{n} 种错误出现 3 次以上，可以补进技能', { n: suggest.length })}
@@ -150,9 +151,7 @@ function CoverageRow({ label, g, onList }: { label: string; g: GtCoverageGroup; 
     <div className="ue:grid ue:min-h-11 ue:grid-cols-[80px_minmax(0,1fr)_auto_auto] ue:items-center ue:gap-3 ue:border-t ue:border-line/55 ue:px-4 ue:text-footnote ue:first:border-t-0">
       <span className="ue:text-fg">{label}</span>
       <Bar value={g.total ? g.touched / g.total : 0} />
-      <span className="ue:text-muted ue:tabular-nums">
-        {t('{a} / {b} 被测试碰过', { a: g.touched, b: g.total })}
-      </span>
+      <span className="ue:text-muted ue:tabular-nums">{t('{a} / {b} 被测试碰过', { a: g.touched, b: g.total })}</span>
       <ui.Button size="sm" variant="secondary" disabled={!g.untouchedCount} onClick={onList}>
         {t('看没碰过的 {n} 个', { n: g.untouchedCount })}
       </ui.Button>
@@ -169,16 +168,16 @@ export function Coverage({ cov, loading }: { cov?: GtCoverage & { notes?: string
       icon={Target}
       title={t('覆盖（只算碰过）')}
       right={
-        cov
-          ? t('按跑过的 {n} 份脚本里引用的 WBP 和 GM 统计', { n: cov.scripts })
-          : loading
-            ? t('统计中…')
-            : undefined
+        cov ? t('按跑过的 {n} 份脚本里引用的 WBP 和 GM 统计', { n: cov.scripts }) : loading ? t('统计中…') : undefined
       }
     >
       {cov ? (
         <>
-          <CoverageRow label={t('界面 WBP')} g={cov.wbp} onList={() => setList({ title: t('没被测试碰过的界面'), g: cov.wbp })} />
+          <CoverageRow
+            label={t('界面 WBP')}
+            g={cov.wbp}
+            onList={() => setList({ title: t('没被测试碰过的界面'), g: cov.wbp })}
+          />
           <CoverageRow label="GM" g={cov.gm} onList={() => setList({ title: t('没被测试碰过的 GM'), g: cov.gm })} />
           {cov.notes?.map((n) => (
             <p key={n} className="ue:border-t ue:border-line/55 ue:px-4 ue:py-2 ue:text-footnote ue:text-warning">

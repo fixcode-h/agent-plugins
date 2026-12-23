@@ -58,7 +58,7 @@ export function MacroPane({
   onSave: (m: GmMacro) => Promise<unknown>
   onDelete: () => void
   canRun: string
-  toChat?: (text: string) => void
+  toChat: (text: string) => void
 }) {
   const { project, target } = useUe()
   const { ui, cn } = h()
@@ -245,11 +245,9 @@ export function MacroPane({
           >
             <Play className="ue:h-3.5 ue:w-3.5" /> {t('执行全部')}
           </ui.Button>
-          {toChat && (
-            <ui.Button size="sm" variant="secondary" onClick={() => toChat(`${t('宏')}「${macro.name}」\n${text}`)}>
-              <MessageSquarePlus className="ue:h-3.5 ue:w-3.5" /> {t('发给对话')}
-            </ui.Button>
-          )}
+          <ui.Button size="sm" variant="secondary" onClick={() => toChat(`${t('宏')}「${macro.name}」\n${text}`)}>
+            <MessageSquarePlus className="ue:h-3.5 ue:w-3.5" /> {t('发给对话')}
+          </ui.Button>
           <span className="ue:text-caption ue:text-subtle">
             {canRun ||
               (macro.onFail === 'skip'

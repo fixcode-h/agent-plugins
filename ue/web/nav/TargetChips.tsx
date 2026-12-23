@@ -37,7 +37,7 @@ export function TargetChips({ bar = false }: { bar?: boolean } = {}) {
       group: groupOf(i),
     })),
   ])
-  // 下拉里的进程（组名或它下面的世界）右键：关闭编辑器（面板的 Select 支持 onOptionContextMenu 才有，旧面板没有）
+  // 下拉里的进程（组名或它下面的世界）右键：关闭编辑器
   const optionMenu = (o: { value: string }, e: MouseEvent) => {
     const i = list.find((x) => x.pid === Number(o.value.split('|')[0]))
     if (i) close.menu(e, i)

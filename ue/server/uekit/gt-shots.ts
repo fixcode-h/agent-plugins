@@ -1,5 +1,6 @@
-import { readdir, readFile, rm, rmdir, stat, writeFile } from 'node:fs/promises'
+import { readdir, readFile, rm, rmdir, stat } from 'node:fs/promises'
 import path from 'node:path'
+import { editingDoc, writeDocFile } from '../doc-files/write.ts'
 import { ocrInstalled, ocrPng } from '../ocr/engine.ts'
 import { pickLabel } from '../ocr/pick.ts'
 import { dirSize } from '../ocr/files.ts'
@@ -83,6 +84,11 @@ export async function ocrScenario(projectRoot: string, b: { root?: unknown; path
     results.set(shot, pickLabel(await ocrPng(file), h.shotBox))
   }
   if (!results.size) return { installed: true, named: 0, total }
+  const named = await editingDoc(f.abs, () => writeOcr(f, results))
+  return { installed: true, named, total }
+}
+
+async function writeOcr(f: { abs: string; rel: string }, results: Map<string, string | undefined>) {
   const fresh = await readSteps(f.abs, f.rel)
   let named = 0
   let changed = false
@@ -98,8 +104,8 @@ export async function ocrScenario(projectRoot: string, b: { root?: unknown; path
     changed = true
   }
   // UE 写场景用 tab 缩进：照它写回，diff 只有 ocr 那几行
-  if (changed) await writeFile(f.abs, JSON.stringify(fresh.doc, null, '\t') + '\n', 'utf8')
-  return { installed: true, named, total }
+  if (changed) await writeDocFile(f.abs, JSON.stringify(fresh.doc, null, '\t') + '\n')
+  return named
 }
 
 /** 截图根：Saved/<输出目录>/shots */
@@ -120,7 +126,7 @@ export async function deleteShots(projectRoot: string, b: { scope?: unknown; roo
   const root = await shotsRoot(projectRoot)
   if (b.scope === 'all') {
     const size = await dirSize(root)
-    await rm(root, { recursive: true, force: true })
+    await rm(root, { recursive: true, force: true }) // doc-write-ok: 截图在 Saved
     return { size }
   }
   const f = scenarioFile(projectRoot, String(b.root ?? ''), String(b.path ?? ''))
@@ -139,7 +145,7 @@ export async function deleteShots(projectRoot: string, b: { scope?: unknown; roo
   const dirs = new Set<string>()
   for (const file of files) {
     size += (await stat(file).catch(() => undefined))?.size ?? 0
-    await rm(file, { force: true })
+    await rm(file, { force: true }) // doc-write-ok: 同上
     dirs.add(path.dirname(file))
   }
   for (const d of dirs) await pruneEmpty(d, root)

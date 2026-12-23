@@ -1,40 +1,7 @@
 // 场景详情页的步骤行。用法：node scripts/test.mjs ue web/sections/uekit/gt-rows/rows.test.ts
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { numOf, placeRows, resultKey, runStart } from './rows.ts'
-
-const doc = [
-  { action: 'pie.start' },
-  {
-    action: 'group',
-    name: '录制段',
-    do: [
-      { action: 'click', target: 'A' },
-      { action: 'if', cond: {}, then: [{ action: 'key' }], else: [{ action: 'wait' }] },
-    ],
-  },
-  { action: 'key', key: 'Escape' },
-]
-
-describe('placeRows', () => {
-  it('块里的步骤按路径各占一行，序号带上外层', () => {
-    const rows = placeRows(doc)
-    assert.deepEqual(
-      rows.map((r) => [r.key, r.no, r.depth, r.slot, r.i]),
-      [
-        ['steps.0', '1', 0, 'steps', 0],
-        ['steps.1', '2', 0, 'steps', 1],
-        ['steps.1.do.0', '2.1', 1, 'steps.1.do', 0],
-        ['steps.1.do.1', '2.2', 1, 'steps.1.do', 1],
-        ['steps.1.do.1.then.0', '2.2.1', 2, 'steps.1.do.1.then', 0],
-        ['steps.1.do.1.else.0', '2.2.2', 2, 'steps.1.do.1.else', 0],
-        ['steps.2', '3', 0, 'steps', 2],
-      ],
-    )
-    assert.equal(rows[1].block, true)
-    assert.equal(rows[0].block, undefined)
-  })
-})
+import { numOf, resultKey, runStart } from './rows.ts'
 
 describe('resultKey', () => {
   it('有 path 按路径，没有按顶层序号', () => {

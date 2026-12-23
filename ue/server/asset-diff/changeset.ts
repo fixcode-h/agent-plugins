@@ -43,20 +43,16 @@ async function classesOf(project: UeProject, assets: string[]): Promise<Record<s
 }
 
 /**
- * truncated：面板一次最多列 CHANGED_FILES_MAX 个文件（旧面板 500 个、没导出这个数），列满了就当被截断，界面提示「只列了前 N 个」
+ * truncated：面板一次最多列 CHANGED_FILES_MAX 个文件，列满了就当被截断，界面提示「只列了前 N 个」
  */
 export async function changeSet(
   project: UeProject,
   change: string,
 ): Promise<{ assets: string[]; others: number; classes?: Record<string, string>; truncated?: number }> {
   if (!change) throw new BridgeError(t('缺少提交号'))
-  const vh = (await import('@panel/server/exec/vcs-history')) as Record<string, unknown>
-  // 旧面板没有 changedFiles：不报错，只是不列
-  const fn = vh.changedFiles as ((dir: string, change: string) => Promise<string[]>) | undefined
-  if (typeof fn !== 'function') return { assets: [], others: 0 }
-  const files = await fn(project.root, change)
+  const { changedFiles, CHANGED_FILES_MAX } = await import('@panel/server/exec/vcs-history')
+  const files = await changedFiles(project.root, change)
   const assets = [...new Set(files.map(packageOfRel).filter(Boolean))]
-  const max = typeof vh.CHANGED_FILES_MAX === 'number' ? vh.CHANGED_FILES_MAX : 500
-  const truncated = files.length >= max ? max : undefined
+  const truncated = files.length >= CHANGED_FILES_MAX ? CHANGED_FILES_MAX : undefined
   return { assets, others: files.length - assets.length, classes: await classesOf(project, assets), truncated }
 }

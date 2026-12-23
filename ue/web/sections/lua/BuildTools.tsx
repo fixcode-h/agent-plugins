@@ -98,20 +98,18 @@ export function BuildToolPick({ compact }: { compact?: boolean }) {
       {(snap.tools?.broken ?? []).map((x) => (
         <ErrorText key={x.file}>{t('{file} 读不进来：{msg}', { file: x.file, msg: x.error })}</ErrorText>
       ))}
-      {chat.available && (
-        <div className="ue:flex ue:flex-wrap ue:gap-x-4 ue:gap-y-1">
-          {(['incremental', 'full', 'reload'] as const).map((m) => (
-            <LinkBtn key={m} onClick={() => chat.send(makePrompt(m, snap))}>
-              <Sparkles className="ue:h-3.5 ue:w-3.5" />{' '}
-              {m === 'incremental'
-                ? t('让 Agent 做增量编译工具')
-                : m === 'full'
-                  ? t('让 Agent 做全编译工具')
-                  : t('让 Agent 分析项目做取脚本工具')}
-            </LinkBtn>
-          ))}
-        </div>
-      )}
+      <div className="ue:flex ue:flex-wrap ue:gap-x-4 ue:gap-y-1">
+        {(['incremental', 'full', 'reload'] as const).map((m) => (
+          <LinkBtn key={m} onClick={() => chat.send(makePrompt(m, snap))}>
+            <Sparkles className="ue:h-3.5 ue:w-3.5" />{' '}
+            {m === 'incremental'
+              ? t('让 Agent 做增量编译工具')
+              : m === 'full'
+                ? t('让 Agent 做全编译工具')
+                : t('让 Agent 分析项目做取脚本工具')}
+          </LinkBtn>
+        ))}
+      </div>
       {chat.dialog}
     </div>
   )

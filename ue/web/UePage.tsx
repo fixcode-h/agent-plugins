@@ -20,7 +20,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { AssetDiffHost } from './asset-diff/AssetDiffDialog.tsx'
-import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react'
+import { useEffect, useMemo, useState, type ComponentType } from 'react'
 import type { ProjectState, UeProject } from '../server/types.ts'
 import { AddProject } from './AddProject.tsx'
 import { get, pget, ppost, useLoad } from './api.ts'
@@ -46,15 +46,14 @@ import { Forge } from './sections/uekit/Forge.tsx'
 import { GameTest } from './sections/uekit/GameTest.tsx'
 import { Plugins } from './sections/uekit/Plugins.tsx'
 import { Watch } from './sections/Watch.tsx'
-import { SplitHandle, usePane } from '@panel/web/src/components/ui/split-pane'
 import { usePendingPie } from './launch.ts'
 import { useLaunchEvents } from './launch-progress/store.ts'
 import { Jump } from './Jump.tsx'
 import { useJumpKeys } from './jump/keys.ts'
 import { loadIndex } from './jump/index-data.ts'
 import { ShotDialog } from './Shot.tsx'
-import { JumpEntry, NavItem, ProjectCard, SideFoot, TargetCard } from './Side.tsx'
-import { RailLayout } from './nav/RailLayout.tsx'
+import { ProjectCard } from './Side.tsx'
+import { RailLayout, type NavCount } from './nav/RailLayout.tsx'
 import { Skeleton } from '@panel/web/src/components/ui/motion/index'
 
 /**
@@ -116,7 +115,7 @@ const SECTIONS: Section[] = [
 
 /**
  * project：从侧栏「项目工具」打开时面板给的当前项目（插件接口 9 的 scope = project），页面里不再切项目；
- * 旧面板不给，照旧按地址里的项目或第一个接入的
+ * 刚用不带项目的旧地址打开、面板还没补上时没有，先按地址里的项目或第一个接入的
  */
 export function UePage({ path, project: fixed }: { path: string; project?: string }) {
   const { ui, hooks } = h()
@@ -127,9 +126,6 @@ export function UePage({ path, project: fixed }: { path: string; project?: strin
   const sub = rest.join('/')
   const projects = useLoad(() => get<{ projects: UeProject[] }>('/projects').then((r) => r.projects), [])
   const [adding, setAdding] = useState(false)
-  // 左边分区栏宽度可拖（md 以上），右边内容至少留 480px
-  const nav = usePane('nav', '232px', 180)
-  const navRef = useRef<HTMLElement>(null)
   const list = projects.data ?? []
   const project = fixed ? list.find((p) => p.id === fixed) : (list.find((p) => p.id === pid) ?? list[0])
 
@@ -188,7 +184,6 @@ export function UePage({ path, project: fixed }: { path: string; project?: strin
 
   const projectCard = (
     <ProjectCard
-      pinned={!!fixed}
       list={list}
       onAdd={() => setAdding(true)}
       onPick={(id) => route.go('main', `${encodeURIComponent(id)}/${sectionId}`)}
@@ -220,7 +215,7 @@ export function UePage({ path, project: fixed }: { path: string; project?: strin
             openShot: () => setShot(true),
             openJump: () => setJump(true),
             setWide,
-            switcher: ui.SectionRail && !fixed ? projectCard : undefined,
+            switcher: fixed ? undefined : projectCard,
           }
         : null,
     // go、list 每次渲染都是新的，按数据变化重建就够
@@ -267,12 +262,11 @@ export function UePage({ path, project: fixed }: { path: string; project?: strin
   // 有条件的分区：条件不满足时不列，但地址直接指向它时照样打开（页面里会说明为什么用不了）
   const visible = SECTIONS.filter((s) => !s.when || s.when(state.data) || s.id === sectionId)
   const section = SECTIONS.find((s) => s.id === sectionId) ?? SECTIONS[0]
-  const groups = [...new Set(visible.map((s) => s.group()))]
   const View = section.View
   const b = badges.data
   // 徽标统一写成「数字 + 一个词」：错误红、待处理黄、其他灰（设计稿三.4）
   const ups = upgradesOf(state.data, ext.data?.items).length
-  const counts: Record<string, Parameters<typeof NavItem>[0]['count']> = {
+  const counts: Record<string, NavCount> = {
     logs: b?.errors
       ? { text: t('{n} 错误', { n: b.errors }), tone: 'danger', title: t('本次日志 {n} 个错误', { n: b.errors }) }
       : undefined,
@@ -291,62 +285,19 @@ export function UePage({ path, project: fixed }: { path: string; project?: strin
     <Ctx.Provider value={ctx}>
       <PendingPie />
       <AssetDiffHost />
-      {ui.SectionRail ? (
-        // 方案 B（用户 2026-11-18 定）：图标轨 + 二级面板；面板太旧没有这几个组件时照旧画下面的左栏
-        <RailLayout
-          sections={visible.map((s) => ({ id: s.id, label: s.label(), icon: s.icon, group: s.group() }))}
-          current={{ id: section.id, label: section.label(), icon: section.icon, group: section.group() }}
-          counts={counts}
-          onPick={(id) => go(id, kept<string>(`${project.id}/sub/${id}`))}
-          pinned={!!fixed}
-          wide={wide}
-          onShot={() => setShot(true)}
-          onJump={() => setJump(true)}
-        >
-          <View key={`${project.id}/${section.id}`} />
-        </RailLayout>
-      ) : (
-        <div className="ue:flex ue:h-full ue:min-h-0 ue:w-full ue:min-w-0 ue:flex-1 ue:flex-col ue:bg-bg ue:md:flex-row">
-          <aside
-            ref={navRef}
-            style={wide ? { display: 'none' } : nav.style('calc(100% - 480px)')}
-            className="ue:relative ue:flex ue:shrink-0 ue:flex-col ue:gap-2 ue:border-line ue:bg-panel ue:p-3 ue:md:w-(--pane-w) ue:md:max-w-(--pane-max) ue:md:overflow-y-auto ue:md:border-r"
-          >
-            {projectCard}
-            <TargetCard />
-            <JumpEntry onClick={() => setJump(true)} />
-            <nav
-              className="ue:flex ue:gap-1 ue:overflow-x-auto ue:md:mt-1 ue:md:flex-col ue:md:overflow-visible"
-              aria-label={t('UE 页分区')}
-            >
-              {groups.map((g) => (
-                <div key={g} className="ue:flex ue:gap-1 ue:md:flex-col">
-                  <div className="ue:hidden ue:px-2 ue:pt-3 ue:pb-1 ue:text-caption ue:text-subtle ue:md:block">
-                    {g}
-                  </div>
-                  {visible
-                    .filter((s) => s.group() === g)
-                    .map((s) => (
-                      <NavItem
-                        key={s.id}
-                        icon={s.icon}
-                        label={s.label()}
-                        on={s.id === section.id}
-                        onClick={() => go(s.id, kept<string>(`${project.id}/sub/${s.id}`))}
-                        count={counts[s.id]}
-                      />
-                    ))}
-                </div>
-              ))}
-            </nav>
-            <SideFoot onShot={() => setShot(true)} onAdd={() => setAdding(true)} />
-            <SplitHandle pane={nav} paneRef={navRef} reserve={() => 480} edge />
-          </aside>
-          <main className="ue:flex ue:min-h-0 ue:min-w-0 ue:flex-1 ue:flex-col ue:overflow-hidden">
-            <View key={`${project.id}/${section.id}`} />
-          </main>
-        </div>
-      )}
+      {/* 方案 B（用户 2026-11-18 定）：图标轨 + 二级面板 */}
+      <RailLayout
+        sections={visible.map((s) => ({ id: s.id, label: s.label(), icon: s.icon, group: s.group() }))}
+        current={{ id: section.id, label: section.label(), icon: section.icon, group: section.group() }}
+        counts={counts}
+        onPick={(id) => go(id, kept<string>(`${project.id}/sub/${id}`))}
+        pinned={!!fixed}
+        wide={wide}
+        onShot={() => setShot(true)}
+        onJump={() => setJump(true)}
+      >
+        <View key={`${project.id}/${section.id}`} />
+      </RailLayout>
       <AddProject
         open={adding}
         onOpenChange={setAdding}

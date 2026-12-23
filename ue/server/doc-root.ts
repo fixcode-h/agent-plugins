@@ -1,7 +1,8 @@
 import { existsSync } from 'node:fs'
-import { copyFile, mkdir } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { UeProject } from './types.ts'
+import { writeDocFile } from './doc-files/write.ts'
 import { syncDocsHint } from './uekit/docs-hint.ts'
 import { legacyDocsRoot } from './uekit/docs-sub.ts'
 import { c } from './util.ts'
@@ -13,7 +14,7 @@ import { c } from './util.ts'
  * 只需分析一次的 Lua GM 扫描脚本明明写过，GM 页还提示「还没设置」（用户 2026-11-20 报）。
  *
  * 面板的接口是异步的，这里的调用方多是同步取路径：registry 读项目时先 refreshDocsRoot 存一份，docsRoot 同步读它；
- * 旧面板没有这个接口、或者还没取到时退回旧规则
+ * 还没取到时退回旧规则
  */
 const cache = new Map<string, { root: string; p: P }>() // 模块状态：缓存，丢了重取
 /** 这次进程里已经把哪个文档根写给 UE 了：不必每次都读写一遍提示文件 */
@@ -29,7 +30,7 @@ export function docsRoot(p: P) {
 }
 
 /**
- * 问面板要文档根存起来；面板没有这个接口、项目不在了、出错都不报，退回旧规则。
+ * 问面板要文档根存起来；项目不在了、出错都不报，退回旧规则。
  * 取到一次就一直用：项目设置里改了文档根，面板会发 onDocRootChange（面板 server/docs/root-cache.ts），
  * 这里收到就重取——以前是 60 秒 TTL 加后台重取，改了设置最多一分钟才跟上
  */
@@ -53,7 +54,7 @@ function follow() {
       })
     },
     () => {
-      // 旧面板没有这个事件：取到的文档根一直用到插件重新加载
+      // 不在面板里跑（单测直接 node --test）时没有 @panel：取到的文档根一直用到插件重新加载
     },
   )
 }
@@ -108,7 +109,6 @@ export async function adoptProjectStore(p: P) {
   if (path.resolve(from) === path.resolve(to)) return
   for (const name of PROJECT_STORE_FILES) {
     if (!existsSync(path.join(from, name))) continue
-    await mkdir(to, { recursive: true })
-    await copyFile(path.join(from, name), path.join(to, name))
+    await writeDocFile(path.join(to, name), await readFile(path.join(from, name), 'utf8'))
   }
 }
