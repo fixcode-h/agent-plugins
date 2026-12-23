@@ -11,13 +11,14 @@ type Body = Record<string, unknown>
 
 /**
  * 扫描结果配上设置给页面。设置文件坏了（合并冲突）给空的设置、原因放进扫描结果的 error：
- * 扫描结果可能是坏之前缓存的，不能只靠 scan.ts 那次报。这时保存会被 patchConfig 拒绝
+ * 扫描结果可能是坏之前缓存的，不能只靠 scan.ts 那次报。这时保存会被 patchConfig 拒绝，
+ * 设置弹窗也按 configBroken 不让存（LuaSetup.tsx）：开着弹窗把文件修好了，再存的就是弹窗里那份空的
  */
 async function withConfig(p: OpCtx['project'], r: LuaGmScan): Promise<{ scan: LuaGmScan; config: LuaGmConfig }> {
   try {
     return { scan: r, config: await readConfig(p) }
   } catch (e) {
-    return { scan: { ...r, error: (e as Error).message }, config: { files: [], bindings: {} } }
+    return { scan: { ...r, error: (e as Error).message, configBroken: true }, config: { files: [], bindings: {} } }
   }
 }
 

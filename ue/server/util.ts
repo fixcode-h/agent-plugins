@@ -43,6 +43,18 @@ export const badVersion = (file: string, version: unknown) =>
         }),
   )
 
+/** 按契约解析读到的内容；字段对不上（合并时漏删一行、手改错了）时 zod 只说哪个字段，这里带上文件名，才知道去修哪个 */
+export function shaped<T>(file: string, parse: () => T): T {
+  try {
+    return parse()
+  } catch (e) {
+    const issues = (e as { issues?: { path: PropertyKey[]; message: string }[] }).issues
+    if (!issues) throw e
+    const why = issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('；')
+    throw new JsonFileError(file, t('{file} 的格式不对：{why}', { file, why }))
+  }
+}
+
 /**
  * 读 JSON：只有文件不存在才用默认值；解析不了、没权限读都抛错（JsonFileError）。
  * 用户要保留的东西（gm.json、收藏、片段、函数库、设置……）都走这个：以前读不出来当成空的，有合并冲突标记的文件

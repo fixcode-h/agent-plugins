@@ -119,10 +119,16 @@ export function useGm(nonce: number) {
   luaSeen.items = entries.filter((e) => e.src === 'lua')
   /**
    * 整份存回去（服务端按契约校验，存完推 gm 事件）：页面上马上生效；存成了返回 true，出错已经提示过、返回 false。
-   * 没存成退回原来的样子：文件坏了（合并冲突）时重读也读不到，不退回的话页面上像是已经改好了
+   * 没存成退回原来的样子：文件坏了（合并冲突）时重读也读不到，不退回的话页面上像是已经改好了。
+   * 还没读到、上次没读出来时不存：手上这份是空的或坏之前的，文件一修好就会把它整份盖掉
    */
   const saveGm = async (next: GmStore) => {
     const before = store.data
+    if (store.error || !before) {
+      h().toast.error(store.error || t('GM 还没读完，等一下再存'))
+      void store.reload()
+      return false
+    }
     store.setData(next)
     try {
       store.setData(await ppost<GmStore>(project.id, 'gm', next))

@@ -3,7 +3,7 @@ import path from 'node:path'
 import { emptyObjLib, OBJ_LIB_VERSION, ObjLib, parseObjLib, type ObjLib as Lib } from '../../shared/obj-lib/schema.ts'
 import { docsRoot } from '../doc-root.ts'
 import type { UeProject } from '../types.ts'
-import { badVersion, c, readJson, writeJson } from '../util.ts'
+import { badVersion, c, readJson, shaped, writeJson } from '../util.ts'
 
 type P = Pick<UeProject, 'id' | 'root' | 'gmStore'>
 
@@ -21,13 +21,15 @@ export async function readObjLib(p: P, gmFile: string, gmRaw?: unknown): Promise
   const file = objLibFile(p)
   if (existsSync(file)) {
     const cur = await readJson<unknown>(file, null)
-    const lib = parseObjLib(cur)
+    const lib = shaped(file, () => parseObjLib(cur))
     if (!lib) throw badVersion(file, (cur as { version?: unknown }).version)
     return lib
   }
   const raw = (gmRaw === undefined ? await readJson<unknown>(gmFile, null) : gmRaw) as Record<string, unknown> | null
   if (!raw || typeof raw !== 'object' || !('objects' in raw || 'objFolders' in raw)) return emptyObjLib()
-  const lib = ObjLib.parse({ version: OBJ_LIB_VERSION, objects: raw.objects ?? [], objFolders: raw.objFolders ?? [] })
+  const lib = shaped(gmFile, () =>
+    ObjLib.parse({ version: OBJ_LIB_VERSION, objects: raw.objects ?? [], objFolders: raw.objFolders ?? [] }),
+  )
   await writeJson(file, lib)
   const { objects: _o, objFolders: _f, ...rest } = raw
   await writeJson(gmFile, rest)

@@ -4,7 +4,7 @@ import { GmStore as GmSchema, isOldGm, parseGm, type GmStore } from '../shared/g
 import { docsRoot, legacyDocsRoot } from './doc-root.ts'
 import { readObjLib, writeObjLib } from './obj-lib/store.ts'
 import type { UeProject } from './types.ts'
-import { badVersion, c, readJson, readJsonLoose, writeJson } from './util.ts'
+import { badVersion, c, readJson, readJsonLoose, shaped, writeJson } from './util.ts'
 
 /**
  * GM 的东西（gm.json v2：宏、表格关联、对象列表、自定义 GM、模块、常用，契约见 shared/gm/schema.ts）：
@@ -56,7 +56,7 @@ async function adoptOldGm(p: P, file: string) {
 }
 
 const gmOf = (raw: unknown, file: string): GmStore => {
-  const g = parseGm(raw)
+  const g = shaped(file, () => parseGm(raw))
   if (!g) throw badVersion(file, (raw as { version?: unknown }).version)
   return g
 }

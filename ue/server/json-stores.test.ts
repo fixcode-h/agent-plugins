@@ -12,7 +12,9 @@ import { editFavs, readFavs } from './favorites.ts'
 import { saveLuaBuildConfig } from './lua-build/config.ts'
 import { startLuaBuild } from './lua-build/run.ts'
 import { editSnippets, listSnippets } from './lua-debug/snippets.ts'
+import { luaGmRoute } from './lua-gm/api.ts'
 import { patchConfig, readConfig } from './lua-gm/config.ts'
+import type { LuaGmScan } from './lua-gm/types.ts'
 import { ensureLuaConfig, readLuaSettings, saveLuaSettings } from './lua/settings.ts'
 import { objLibFile, readObjLib, writeObjLib } from './obj-lib/store.ts'
 import type { OpCtx } from './ops.ts'
@@ -116,6 +118,32 @@ test('版本不认识的不当成空的：gm.json、objects.json、函数库都�
     assert.equal(await readFile(file, 'utf8'), NEWER)
     await writeFile(file, 'null')
   }
+})
+
+test('字段对不上（合并时漏了一行）：报出是哪个文件的哪个字段，保存被拒绝、文件不变', async () => {
+  const { p, dir } = await project('shape')
+  await mkdir(dir, { recursive: true })
+  const gm = JSON.stringify({ version: 2, common: [{ label: 'stat fps' }] })
+  await writeFile(gmFile(p), gm)
+  const named = (file: string, at: string) => (e: Error) =>
+    e.message.startsWith(file) && e.message.includes('格式不对') && e.message.includes(at)
+  await assert.rejects(readGm(p), named(gmFile(p), 'common.0.key'))
+  await assert.rejects(writeGm(p, { version: 2 }), named(gmFile(p), 'common.0.key'))
+  assert.equal(await readFile(gmFile(p), 'utf8'), gm)
+
+  await writeFile(gmFile(p), JSON.stringify({ version: 2 }))
+  await writeFile(objLibFile(p), JSON.stringify({ version: 1, objects: [{ name: 1 }] }))
+  await assert.rejects(readGm(p), named(objLibFile(p), 'objects.0.name'))
+})
+
+test('lua-gm.json 坏了：扫描结果标明是配置坏了，设置弹窗靠它锁住保存', async () => {
+  const { p, dir } = await project('lua-gm-scan')
+  await mkdir(dir, { recursive: true })
+  const file = path.join(dir, 'lua-gm.json')
+  await writeFile(file, CONFLICT)
+  const { scan } = (await luaGmRoute({ project: p } as OpCtx, 'GET lua-gm', {})) as { scan: LuaGmScan }
+  assert.equal(scan.configBroken, true)
+  assert.ok(scan.error?.startsWith(file))
 })
 
 test('整份存 GM：objects.json 坏了时 gm.json 也不写，不留下一份新一份旧', async () => {
