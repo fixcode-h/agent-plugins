@@ -605,10 +605,12 @@ declare module '@panel/server/project-data/index' {
   export interface ProjectData {
     shared: string
     local: string
-    write: (file: string, data: string | object) => Promise<void>
+    /** 返回值同 writeTracked */
+    write: (file: string, data: string | object) => Promise<string | undefined>
   }
   export function projectData(projectId: string, name: string): Promise<ProjectData>
-  export function writeTracked(file: string, text: string): Promise<void>
+  /** 写进去了但没记进 P4 时返回原因（面板 v0.29.297 起；旧面板一直是 undefined） */
+  export function writeTracked(file: string, text: string): Promise<string | undefined>
 }
 
 declare module '@panel/shared/text-match/index' {
