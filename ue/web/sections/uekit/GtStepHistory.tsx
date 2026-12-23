@@ -50,7 +50,7 @@ export function GtStepHistory({
             f: count('f'),
             s: count('n'),
           })}
-          {count('u') > 0 && t('，{u} 次是旧记录、分不出段里哪一步', { u: count('u') })}
+          {count('u') > 0 && t('，{u} 次分不出（中途停止，或旧记录没写段里哪一步）', { u: count('u') })}
         </span>
       </div>
       {fails.map((r) => (

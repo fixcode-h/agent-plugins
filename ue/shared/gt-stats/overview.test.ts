@@ -25,6 +25,21 @@ test('线的状态：新坏、一直红、时好时坏、正常，前置不满�
   assert.equal(lineState([{ outcome: 'flaky' }, run('p')]).state, 'flaky')
 })
 
+test('人停的（GameTest 2.21.0 cancelled）：不算结论，矩阵那一格单独标出来', () => {
+  const lines = buildLines({ 'a.json': [run('a', { cancelled: true }), run('p')] }, [
+    { relativePath: 'a.json', name: 'A', tags: [] },
+  ])
+  assert.deepEqual(
+    lines[0].cells.map((c) => [c.outcome, c.cancelled]),
+    [
+      ['aborted', true],
+      ['passed', undefined],
+    ],
+  )
+  assert.equal(lines[0].passRate, 1)
+  assert.equal(lines[0].state, 'ok')
+})
+
 test('矩阵：删掉的脚本不进、按 tag 筛、按表跑的行单独一条、要先看的排前面', () => {
   const lines = buildLines(
     {

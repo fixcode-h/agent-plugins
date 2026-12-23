@@ -89,6 +89,23 @@ test('游戏被停（GameTest 2.10.0 outcome: aborted）：卡片显示「游戏
   assert.equal(runPhase({ calling: false, failed: false, runId: 'r1', tally }), 'aborted')
 })
 
+test('人按了停止（GameTest 2.21.0 aborted + cancelled）：卡片显示「已停止」，不写第一个失败', () => {
+  const job = {
+    runId: 'r1',
+    status: 'finished',
+    busy: false,
+    total: 3,
+    failed: 1,
+    steps: [],
+    outcome: 'aborted' as const,
+    cancelled: true,
+  }
+  assert.equal(runPhase({ calling: false, failed: false, runId: 'r1', job }), 'cancelled')
+  const tally = tallyOf([{ index: 0, action: 'wait', status: 'failed', message: '已取消' }], 'aborted', true)
+  assert.equal(tally.first, undefined)
+  assert.equal(runPhase({ calling: false, failed: false, runId: 'r1', tally }), 'cancelled')
+})
+
 test('跑完的摘要：总用时按顶层步骤加，第一个失败的步骤带段和上级块（卡片收起后那一行）', () => {
   const tally = tallyOf([
     { status: 'succeeded', path: 'setup.0', setup: true, title: '准备 NPC', durationMs: 7000 },

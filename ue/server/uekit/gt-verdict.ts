@@ -33,6 +33,12 @@ export function gtVerdict(r: Record<string, unknown>): McpResult['verified'] {
 export function withBlockedHint(r: Record<string, unknown>): Record<string, unknown> {
   if (r.outcome === 'aborted') {
     const why = typeof r.abortedReason === 'string' && r.abortedReason ? `（${r.abortedReason}）` : ''
+    // 人按了停止（GameTest 2.21.0 的 cancelled）：多半是用户自己停的，不能催 Agent 马上重跑
+    if (r.cancelled === true)
+      return {
+        ...r,
+        next: `${r.abortedReason || '测试被人为停止，没跑完'}。不算失败，也不会自动重跑。不要改脚本；不是你自己停的就是用户停的，先问用户要不要重跑`,
+      }
     return {
       ...r,
       next: `游戏中途被停了${why}，测试没跑完，不代表脚本有错。不要改脚本，直接重跑（预备段会自动重开游戏）；是你自己停的 PIE 就等测试结束后再停`,

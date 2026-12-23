@@ -20,6 +20,8 @@ export interface GtJob {
   steps: GtStep[]
   /** 结论（GameTest 2.8.0）：blocked = 预备没通过（前置不满足）；aborted = 游戏中途被停（2.10.0），都不算测试失败 */
   outcome?: 'passed' | 'failed' | 'flaky' | 'blocked' | 'aborted'
+  /** 人按了停止（GameTest 2.21.0，outcome 仍是 aborted）：画成「已停止」 */
+  cancelled?: boolean
   blockedStep?: string
   blockedReason?: string
   abortedReason?: string
@@ -71,6 +73,7 @@ export interface GtRunSummary {
   outputDir?: string
   /** blocked / aborted（GameTest 2.10.0）：不是测试失败，按 gt-run/outcome.tsx 画 */
   outcome?: string
+  cancelled?: boolean
 }
 
 export interface GtScenarioFile {
@@ -118,11 +121,17 @@ export interface GtRunReport {
   steps: GtStep[]
   outcome?: GtJob['outcome']
   abortedReason?: string
+  /** 人按了停止（GameTest 2.21.0） */
+  cancelled?: boolean
+  /** 报告没写进磁盘的原因（GameTest 2.21.0）：这次还能看，关了编辑器就没了 */
+  reportError?: string
   pie?: GtPieInfo
   environment?: GtEnvEvent[]
   /** 第几次跑（GameTest 2.13.0 rerunOnFail 自动重跑时 > 1）和第一次的 runId：时好时坏时看第一次的报告 */
   attempt?: number
   firstRunId?: string
+  /** onFail: retry 一共重做了几次（GameTest 2.21.0）：通过了但不为 0，说明有步骤偶尔失败 */
+  retried?: number
   /** 失败停住后在现场改过写法的步骤 id（gt.debug retry）：这次能过只说明改法对 */
   patched?: string[]
   /** 这次的随机种子（GameTest 2.13.0，没固定时也记）；seedFixed 是运行配置或 gt.run 固定的 */
@@ -151,9 +160,12 @@ const pick = (r: ReportJson, steps: GtStep[]): GtRunReport => ({
   steps,
   ...(r.outcome && { outcome: r.outcome }),
   ...(r.abortedReason && { abortedReason: r.abortedReason }),
+  ...(r.cancelled && { cancelled: true }),
+  ...(r.reportError && { reportError: r.reportError }),
   ...(r.pie && { pie: r.pie }),
   ...(Array.isArray(r.environment) && r.environment.length && { environment: r.environment }),
   ...(r.attempt && r.attempt > 1 && { attempt: r.attempt, firstRunId: r.firstRunId }),
+  ...(r.retried && { retried: r.retried }),
   ...(Array.isArray(r.patched) && r.patched.length && { patched: r.patched }),
   ...(typeof r.seed === 'number' && { seed: r.seed, seedFixed: r.seedFixed === true }),
   ...(typeof r.timeScale === 'number' && r.timeScale !== 1 && { timeScale: r.timeScale }),

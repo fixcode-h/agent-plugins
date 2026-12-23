@@ -1,15 +1,14 @@
 import type { ComponentType, ReactNode } from 'react'
-import type { GtOverviewLine, GtRunOutcome } from '../../../../shared/gt-stats/overview.ts'
+import type { GtOverviewLine } from '../../../../shared/gt-stats/overview.ts'
 import { h, t } from '../../../host.ts'
 import { OUTCOME_BG, OUTCOME_LABEL, type RunOutcome } from '../gt-run/outcome.tsx'
 import { ms } from '../gt-run/step-parts.tsx'
 
 /**
  * 回归总览（GameTest 全面审视 M1，效果图 3）的小部件：数字块、卡片外框、矩阵一行。
- * 颜色只用结论的共用色（gt-run/outcome.tsx），flaky 是包 C 加的第五种结论，outcome.tsx 还没有时按琥珀色画
+ * 颜色和说法只用结论的共用一份（gt-run/outcome.tsx）
  */
-const bgOf = (o: GtRunOutcome) => (OUTCOME_BG as Record<string, string>)[o] ?? 'ue:bg-warning'
-const labelOf = (o: GtRunOutcome) => (OUTCOME_LABEL as Record<string, () => string>)[o]?.() ?? t('时好时坏')
+const outcomeOfCell = (c: GtOverviewLine['cells'][number]): RunOutcome => (c.cancelled ? 'cancelled' : c.outcome)
 
 export function Tile({
   icon: Icon,
@@ -131,7 +130,7 @@ export function MatrixRow({
             type="button"
             onClick={() => onOpen(line.scenario, c.runId)}
             title={[
-              labelOf(c.outcome),
+              OUTCOME_LABEL[outcomeOfCell(c)](),
               c.at ? new Date(c.at).toLocaleString() : '',
               c.ms !== undefined ? ms(c.ms) : '',
               c.step ? t('第 {n} 步', { n: c.step }) : '',
@@ -139,7 +138,10 @@ export function MatrixRow({
             ]
               .filter(Boolean)
               .join(' · ')}
-            className={cn('ue:h-4 ue:w-4 ue:cursor-pointer ue:rounded-[3px] ue:hover:opacity-80', bgOf(c.outcome))}
+            className={cn(
+              'ue:h-4 ue:w-4 ue:cursor-pointer ue:rounded-[3px] ue:hover:opacity-80',
+              OUTCOME_BG[outcomeOfCell(c)],
+            )}
           />
         ))}
       </span>
@@ -156,9 +158,9 @@ export function MatrixRow({
   )
 }
 
-/** 矩阵上方的图例：只列共用的四种结论 */
+/** 矩阵上方的图例 */
 export function Legend() {
-  const outcomes: RunOutcome[] = ['passed', 'failed', 'blocked', 'aborted']
+  const outcomes: RunOutcome[] = ['passed', 'failed', 'blocked', 'aborted', 'cancelled']
   return (
     <span className="ue:flex ue:flex-wrap ue:items-center ue:gap-3">
       {outcomes.map((o) => (

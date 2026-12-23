@@ -3,9 +3,11 @@ import { useState } from 'react'
 import { op, useAction } from '../../api.ts'
 import { useUe } from '../../ctx.tsx'
 import { h, t } from '../../host.ts'
+import type { LuaReloadRes } from '../../../shared/lua-reload/result.ts'
 import { Badge, ErrorText } from '../../ui.tsx'
 import { SearchBox } from '@panel/web/src/components/ui/search-box'
 import { clock, useLuaErrors, useModules, useOpenLua, type LuaModule } from './lua-data.ts'
+import { toastReload } from './reload-toast.ts'
 
 /**
  * Lua 页「模块」页签（设计稿「UE 插件优化与扩展」二 P0、效果图 4）：已加载的模块、对应文件、绑定对象数、状态。
@@ -13,7 +15,7 @@ import { clock, useLuaErrors, useModules, useOpenLua, type LuaModule } from './l
  */
 export function LuaModules() {
   const { project, target } = useUe()
-  const { ui, cn, toast } = h()
+  const { ui, cn } = h()
   const mods = useModules()
   const errs = useLuaErrors()
   const open = useOpenLua()
@@ -39,16 +41,7 @@ export function LuaModules() {
   )
   const reload = (names: string[]) =>
     run(`reload${names.join(',')}`, async () => {
-      const r = await op<{ items: { module: string; ok: boolean; error?: string }[] }>(
-        project.id,
-        'lua.reload',
-        { modules: names },
-        target,
-        60000,
-      )
-      const bad = r.items.filter((i) => !i.ok)
-      if (bad.length) toast.error(bad.map((i) => `${i.module}：${i.error}`).join('\n'))
-      else toast.success(t('已重载 {n} 个模块', { n: r.items.length }))
+      toastReload(await op<LuaReloadRes>(project.id, 'lua.reload', { modules: names }, target, 60000))
       void mods.reload()
     })
 
@@ -135,7 +128,9 @@ export function LuaModules() {
         <span className="ue:ml-auto">
           {mods.data?.reloader
             ? t('重载用项目接入的热重载')
-            : t('重载用 require 兜底：新函数换进旧模块表，模块顶部 local 会重新初始化；失败时保留旧代码')}
+            : t(
+                '重载用 require 兜底：新函数换进旧模块表，表里已有的数据保留，模块顶部 local 会重新初始化；失败时保留旧代码',
+              )}
         </span>
       </div>
     </div>
