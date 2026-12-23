@@ -22,7 +22,6 @@ export const PART_KINDS = [
   'portrait',
   'deco',
 ] as const
-export type PartKind = (typeof PART_KINDS)[number]
 
 /** 一件的几种状态：中件拆解图里同一个控件的各态排一行，从左到右常态、悬停、按下、禁用 / 选中 */
 export const PART_STATES = ['normal', 'hover', 'pressed', 'disabled', 'selected'] as const
