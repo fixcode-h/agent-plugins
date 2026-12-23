@@ -233,6 +233,20 @@ function FileRow({
   const { icon: Icon, tone } = assetIcon(guessClass(f.pkg) ?? (/\.umap$/i.test(f.rel) ? 'World' : ''))
   const [chipTone, chipText] = actionChip(f.action)
   const gone = chipTone === 'del'
+  // 提醒标签放第二行、挤路径（悬停能看全），不挤文件名：左栏只有 260–300 宽，全放行尾时两个标签就把名字挤没了。
+  // 落后和要先 resolve 会同时有（同步过一版、还没 resolve，别人又提交了一版）；不止一个时各自写短，细节在悬停里
+  const warns = [f.behind, f.unresolved, f.others?.length].filter(Boolean).length
+  const act = (
+    <span className="ue:flex ue:shrink-0 ue:items-center ue:gap-1">
+      {dirty && (
+        <span
+          title={t('编辑器里还有没保存的改动')}
+          className="ue:h-1.5 ue:w-1.5 ue:shrink-0 ue:rounded-full ue:bg-warning"
+        />
+      )}
+      <Chip tone={chipTone}>{chipText}</Chip>
+    </span>
+  )
   return (
     <div
       role="treeitem"
@@ -248,44 +262,46 @@ function FileRow({
       )}
     >
       <Icon className={cn('ue:h-3.5 ue:w-3.5 ue:shrink-0', gone ? 'ue:text-subtle' : tone)} />
-      <span className="ue:flex ue:min-w-0 ue:flex-1 ue:flex-col">
-        <span className={cn('ue:truncate ue:font-mono', gone ? 'ue:text-muted ue:line-through' : 'ue:text-fg')}>
-          {name}
-        </span>
-        <span className="ue:truncate ue:font-mono ue:text-caption ue:text-subtle">{dir}</span>
-      </span>
-      <span className="ue:flex ue:shrink-0 ue:items-center ue:gap-1">
-        {dirty && (
+      <span className={cn('ue:flex ue:min-w-0 ue:flex-1 ue:flex-col', !!warns && 'ue:gap-0.5')}>
+        <span className="ue:flex ue:min-w-0 ue:items-center ue:gap-2">
           <span
-            title={t('编辑器里还有没保存的改动')}
-            className="ue:h-1.5 ue:w-1.5 ue:shrink-0 ue:rounded-full ue:bg-warning"
-          />
-        )}
-        <Chip tone={chipTone}>{chipText}</Chip>
-        {f.behind && (
-          <Chip tone="warn" title={t('本地是 #{a}，库里已经到 #{b}', { a: f.have ?? 0, b: f.head ?? 0 })}>
-            <ArrowDown className="ue:h-2.5 ue:w-2.5" />
-            {t('落后 #{a}/#{b}', { a: f.have ?? 0, b: f.head ?? 0 })}
-          </Chip>
-        )}
-        {f.unresolved && (
-          <Chip tone="warn" title={t('同步过别人提交的新版本，还没 resolve：提交前先在 P4V 里对它点 Resolve')}>
-            <GitMerge className="ue:h-2.5 ue:w-2.5" />
-            {t('要先 resolve')}
-          </Chip>
-        )}
-        {!!f.others?.length && (
-          <Chip tone="warn" title={t('别人也打开着：{who}', { who: f.others.join('、') })}>
-            <Users className="ue:h-2.5 ue:w-2.5" />
-            <span className="ue:max-w-20 ue:truncate">{f.others[0]}</span>
-          </Chip>
-        )}
+            className={cn(
+              'ue:min-w-0 ue:flex-1 ue:truncate ue:font-mono',
+              gone ? 'ue:text-muted ue:line-through' : 'ue:text-fg',
+            )}
+          >
+            {name}
+          </span>
+          {!!warns && act}
+        </span>
+        <span className="ue:flex ue:min-w-0 ue:items-center ue:gap-1 ue:overflow-hidden">
+          <span className="ue:min-w-0 ue:flex-1 ue:truncate ue:font-mono ue:text-caption ue:text-subtle">{dir}</span>
+          {f.behind && (
+            <Chip tone="warn" title={t('本地是 #{a}，库里已经到 #{b}', { a: f.have ?? 0, b: f.head ?? 0 })}>
+              <ArrowDown className="ue:h-2.5 ue:w-2.5" />
+              {warns > 1 ? t('落后') : t('落后 #{a}/#{b}', { a: f.have ?? 0, b: f.head ?? 0 })}
+            </Chip>
+          )}
+          {f.unresolved && (
+            <Chip tone="warn" title={t('同步过别人提交的新版本，还没 resolve：提交前先在 P4V 里对它点 Resolve')}>
+              <GitMerge className="ue:h-2.5 ue:w-2.5" />
+              {t('要先 resolve')}
+            </Chip>
+          )}
+          {!!f.others?.length && (
+            <Chip tone="warn" title={t('别人也打开着：{who}', { who: f.others.join('、') })}>
+              <Users className="ue:h-2.5 ue:w-2.5" />
+              {warns === 1 && <span className="ue:max-w-20 ue:truncate">{f.others[0]}</span>}
+            </Chip>
+          )}
+        </span>
       </span>
+      {!warns && act}
     </div>
   )
 }
 
-/** 设置 →「组件」里的示例：P4 的三个变更列表（落后、要先 resolve、别人开着、新增、删除都有一行） */
+/** 设置 →「组件」里的示例：P4 的三个变更列表（落后、要先 resolve、两样都有、别人开着、新增、删除都有一行） */
 export function VcsListSpecimen() {
   const view: VcsPendingView = {
     vcs: 'p4',
@@ -337,6 +353,15 @@ export function VcsListSpecimen() {
             pkg: '/Game/Characters/Data/DA_MoveTuning',
             action: 'edit',
             others: ['zhang@ws2'],
+          },
+          {
+            rel: 'Content/Characters/Hero/BP_HeroCharacter.uasset',
+            pkg: '/Game/Characters/Hero/BP_HeroCharacter',
+            action: 'edit',
+            behind: true,
+            have: 12,
+            head: 13,
+            unresolved: true,
           },
         ],
       },

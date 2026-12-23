@@ -86,6 +86,10 @@ export function VcsSection({
         (f) =>
           `- ${f.rel}  ${f.action}${f.behind ? `  ${t('落后 #{a}/#{b}', { a: f.have ?? 0, b: f.head ?? 0 })}` : ''}${f.unresolved ? `  ${t('要先 resolve')}` : ''}`,
       ),
+      // 这段话是以用户的口气发出去的，「要先 resolve」会被 Agent 当成吩咐：合并要由人来看，和面板 vcs_status 里的说法一致
+      ...(g.files.some((f) => f.unresolved)
+        ? [t('标着「要先 resolve」的由我在 P4V 里处理，你不要跑 p4 resolve。')]
+        : []),
     ].join('\n')
 
   const groupMenu = (e: MouseEvent, g: Group) =>
