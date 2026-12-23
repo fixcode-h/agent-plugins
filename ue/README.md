@@ -9,7 +9,7 @@
   - GM 页把项目的 C++ GM 和 Lua GM 放在一起：引擎自带的调试命令默认不显示，同名分组合并，按名字、说明、参数搜；有收藏（连参数）、最近执行、宏（可以混 C++、Lua 和控制台命令）。Lua GM 由项目里的扫描脚本列出（第一次让 AI 读 GM 文件写成脚本，存在项目文档根的 `AgentPanel/UE/lua-gm-scan.mjs`，和资源页收藏同一个位置；文档根和面板「文档」角色同一个，P4 / SVN 项目是各分支共用的那份 ProjectDoc/docs，写一次各分支直接复用），GM 文件变了自动重扫；参数能关联表格的列，装了表格插件时下拉里按 Id 或名字搜。
   - 添加项目的弹窗。
   - 对话右栏的「UE」页签。
-  - `.uasset` 的查看窗口（面板 SDK 的 `fileViewers`，`web/AssetFile.tsx`）：对话里的文件标记、文件浏览页点 `.uasset` 时弹出，DataTable 显示成表格，DataAsset 等显示属性，蓝图多一页大纲和图表伪代码，都有「摘要与引用」；只看不改，底栏可以跳到资源分区去改。旧面板没有这个扩展点，照旧交给系统打开。
+  - `.uasset` 的查看窗口（面板 SDK 的 `fileViewers`，`web/AssetFile.tsx`）：对话里的文件标记、文件浏览页点 `.uasset` 时弹出，DataTable 显示成表格，DataAsset 等显示属性，蓝图多一页大纲和图表伪代码，都有「摘要与引用」；只看不改，底栏可以跳到资源分区去改。
   - Agent 工具。
 - **UE 端插件 UELink**（`bridge/UELink/`，C++，UEKit 插件库 [fixcode-h/UEKit](https://github.com/fixcode-h/UEKit) 里 UELink 发布版的副本，见 `bridge/VENDORED.md`）。安装时和插件库里 UELink 的最新正式版取高的，复制到 `<项目>/Plugins/UELink/`，并清掉旧的 `AgentPanelBridge`、`UEToVSLink`；更新源可在插件参数「UELink 更新源」里换成内网镜像或本机目录。
   - 进程里起一个只听 127.0.0.1 的 HTTP 服务，名片写在 `Saved/AgentPanel/instances/<PID>.json`。

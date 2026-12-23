@@ -32,16 +32,13 @@ export async function noteArtifacts(project: UeProject, kind: 'lua' | 'tables') 
   }
 }
 
-type OnRun = (fn: (e: { projectId: string; id: string; ok: boolean; ms: number }) => void) => () => void
-
 let off: (() => void) | undefined // 模块状态：订阅一次，插件停用时退
 
-/** 插件启用时调：订阅面板的「项目工具跑完」（旧面板没有这个接口时什么都不做） */
+/** 插件启用时调：订阅面板的「项目工具跑完」 */
 export async function watchArtifacts() {
   if (off) return
-  const m = (await import('@panel/server/custom-tools/host')) as { onProjectToolRun?: OnRun }
-  if (typeof m.onProjectToolRun !== 'function') return
-  off = m.onProjectToolRun((e) => {
+  const { onProjectToolRun } = await import('@panel/server/custom-tools/host')
+  off = onProjectToolRun((e) => {
     if (!e.ok) return
     void (async () => {
       const project = await getProject(e.projectId)

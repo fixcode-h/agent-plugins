@@ -3,7 +3,7 @@ import { c } from './util.ts'
 
 /**
  * 面板的项目文件索引（面板插件接口 16，ctx.files）：插件里按目录找文件的地方（跳转索引、资源文件夹、Lua 文件清单……）
- * 先问它，不再各自递归走目录。旧面板没有、项目关了索引、目录不在索引里（排除目录）时返回 undefined，调用方照旧自己走。
+ * 先问它，不再各自递归走目录。项目关了索引、目录不在索引里（排除目录）时返回 undefined，调用方照旧自己走。
  * 等就绪、按目录取、换相对路径都用面板开放的 server/file-index/indexed（和表格插件同一份），这里只把 ctx.files 接上、
  * 保留插件里一直在用的签名
  */
@@ -40,7 +40,7 @@ export async function indexedTree(
   return (await panel())?.indexedTree(files(), root, { want, idx, ext })
 }
 
-/** 插件写了文件（新建、导出、改名）：报给面板马上进索引；旧面板没有这个接口就算了 */
+/** 插件写了文件（新建、导出、改名）：报给面板马上进索引 */
 export function touchIndexed(paths: string[]) {
   try {
     c().files?.touch(paths)

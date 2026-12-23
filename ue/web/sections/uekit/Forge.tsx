@@ -192,7 +192,7 @@ export function Forge() {
 
   const fileOps: ForgeFileOps = {
     copy: (e) => setNewInit({ from: { config: (e.config ?? '').replace(/\\/g, '/'), kind: e.kind, asset: e.asset } }),
-    aiEdit: chat.available ? setAiEdit : undefined,
+    aiEdit: setAiEdit,
     saveTemplate: (e) => void saveAsTemplate(project.id, configRoot, e),
   }
   /** 资产路径 → 已经管着它的配置：新建时不让两份配置写同一个资产 */
@@ -245,7 +245,6 @@ export function Forge() {
       onReveal={menus.revealRoot}
       onAssets={() => go('assets')}
       onNew={(mode) => setNewInit({ mode })}
-      canAi={chat.available}
       createError={health?.createError}
     />
   )
@@ -437,7 +436,6 @@ export function Forge() {
           configRoot={configRoot}
           dirOf={dirOf}
           init={newInit}
-          canAi={chat.available}
           managedBy={managedBy}
           onClose={() => setNewInit(undefined)}
           onOpenConfig={(config) => {

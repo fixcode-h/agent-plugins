@@ -14,24 +14,22 @@ import type { Capture, CsvSummary, MemSummary } from './types.ts'
 /** 一份抓取的详情：顶上一条文件信息和操作，下面 trace / CSV / 内存报告各用自己的视图 */
 export function Detail({
   capture,
-  canAgent,
   onAgent,
   onDelete,
   onMenu,
 }: {
   capture: Capture
-  canAgent: boolean
   onAgent: (extra: string) => void
   onDelete: () => void
   onMenu: (e: MouseEvent) => void
 }) {
   return (
     <div className="ue:flex ue:min-h-0 ue:flex-1 ue:flex-col ue:motion-safe:animate-rise">
-      <DetailBar capture={capture} canAgent={canAgent} onAgent={onAgent} onDelete={onDelete} onMenu={onMenu} />
+      <DetailBar capture={capture} onAgent={onAgent} onDelete={onDelete} onMenu={onMenu} />
       {capture.kind === 'trace' ? (
-        <TraceView capture={capture} onAgent={canAgent ? onAgent : undefined} />
+        <TraceView capture={capture} onAgent={onAgent} />
       ) : (
-        <FileSummary capture={capture} onAgent={canAgent ? onAgent : undefined} />
+        <FileSummary capture={capture} onAgent={onAgent} />
       )}
     </div>
   )
@@ -45,13 +43,11 @@ const KIND = {
 
 function DetailBar({
   capture,
-  canAgent,
   onAgent,
   onDelete,
   onMenu,
 }: {
   capture: Capture
-  canAgent: boolean
   onAgent: (extra: string) => void
   onDelete: () => void
   onMenu: (e: MouseEvent) => void
@@ -75,7 +71,7 @@ function DetailBar({
           <ExternalLink className="ue:h-3.5 ue:w-3.5" /> {t('在 Unreal Insights 里打开')}
         </LinkBtn>
       )}
-      {canAgent && capture.kind !== 'trace' && (
+      {capture.kind !== 'trace' && (
         <LinkBtn onClick={() => onAgent('')}>
           <MessageSquare className="ue:h-3.5 ue:w-3.5" /> {t('让 Agent 分析')}
         </LinkBtn>
@@ -86,7 +82,7 @@ function DetailBar({
 }
 
 /** CSV 和内存报告：先读摘要 */
-function FileSummary({ capture, onAgent }: { capture: Capture; onAgent?: (extra: string) => void }) {
+function FileSummary({ capture, onAgent }: { capture: Capture; onAgent: (extra: string) => void }) {
   const { project } = useUe()
   const sum = useLoad(
     () => ppost<{ summary: CsvSummary | MemSummary }>(project.id, 'perf/summary', { id: capture.id }),

@@ -11,7 +11,7 @@ import { parseDoc } from './forge-doc.ts'
  */
 export interface ForgeFileOps {
   copy: (e: ForgeEntry) => void
-  aiEdit?: (e: ForgeEntry) => void
+  aiEdit: (e: ForgeEntry) => void
   saveTemplate: (e: ForgeEntry) => void
 }
 
@@ -47,7 +47,7 @@ export function fileOpItems(ops: ForgeFileOps | undefined, e: ForgeEntry): MenuI
   return [
     'sep',
     { label: t('复制一份…'), icon: CopyPlus, onClick: () => ops.copy(e) },
-    ...(ops.aiEdit ? [{ label: t('让 AI 改…'), icon: Sparkles, onClick: () => ops.aiEdit!(e) }] : []),
+    { label: t('让 AI 改…'), icon: Sparkles, onClick: () => ops.aiEdit(e) },
     { label: t('存为模板'), icon: BookmarkPlus, onClick: () => ops.saveTemplate(e) },
   ]
 }

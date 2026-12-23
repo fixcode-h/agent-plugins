@@ -65,8 +65,8 @@ export function TaskUeProvider({ projectId, children }: { projectId: string; chi
 export interface TaskPanelData {
   taskId: string
   data: ReturnType<typeof useOverviewData>
-  /** 插进这个对话的输入框；旧面板没有「发给对话」时为空 */
-  send?: (text: string) => void
+  /** 插进这个对话的输入框 */
+  send: (text: string) => void
 }
 
 export const TaskData = createContext<TaskPanelData | null>(null)

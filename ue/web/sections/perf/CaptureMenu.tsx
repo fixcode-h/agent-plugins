@@ -23,7 +23,7 @@ export function captureItems(
   c: Capture,
   o: {
     onOpen?: () => void
-    onAgent?: () => void
+    onAgent: () => void
     onRename: () => void
     onDelete: () => void
     onPick?: () => void
@@ -45,7 +45,7 @@ export function captureItems(
     },
     { label: t('在文件夹中显示'), icon: FolderOpen, onClick: () => void call('perf/reveal') },
     { label: t('重命名…'), icon: Pencil, onClick: o.onRename },
-    o.onAgent && { label: t('让 Agent 分析'), icon: MessageSquare, onClick: o.onAgent },
+    { label: t('让 Agent 分析'), icon: MessageSquare, onClick: o.onAgent },
     o.onPick &&
       c.kind !== 'trace' && {
         label: t('选来对比'),

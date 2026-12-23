@@ -15,11 +15,8 @@ export interface DeniedOp {
 
 export const PARENT_DENIED_OPS: DeniedOp[] = [{ tool: 'ue_gametest', actions: ['run', 'step'] }]
 
-/** 这一轮是不是父对话（项目里的顶层对话）：新面板看 kind，旧面板没有 kind 时看有没有父对话、是不是工作流 */
-export function isParentRun(run: Pick<PluginRun, 'kind' | 'parentTaskId' | 'mode' | 'pluginTask'>): boolean {
-  if (run.kind) return run.kind === 'parent'
-  return !run.parentTaskId && !run.pluginTask && run.mode !== 'workflow'
-}
+/** 这一轮是不是父对话（项目里的顶层对话）：只看面板给的 kind，不拿 mode、parentTaskId 自己拼 */
+export const isParentRun = (run: Pick<PluginRun, 'kind'>) => run.kind === 'parent'
 
 export const parentDenied = (tool: string, a: Record<string, unknown>) =>
   PARENT_DENIED_OPS.some((o) => o.tool === tool && o.actions.includes(String(a.action ?? '')))
@@ -29,18 +26,13 @@ export const parentDenied = (tool: string, a: Record<string, unknown>) =>
  * 挂工具时按 kind 记下每个对话是不是父对话，钩子按它判断；没记过的（面板刚重启、还没挂过工具）退回看有没有父对话
  */
 const parentTasks = new Map<string, boolean>()
-/** 同一时机记下是不是子对话（kind=child；旧面板没有 kind 时看有没有父对话且不是工作流）：子对话的 GameTest 要等评审修完（gt-covers/ask.ts） */
+/** 同一时机记下是不是子对话（kind=child）：子对话的 GameTest 要等评审修完（gt-covers/ask.ts） */
 const childTasks = new Map<string, boolean>()
 
-export function isChildRun(run: Pick<PluginRun, 'kind' | 'parentTaskId' | 'mode'>): boolean {
-  if (run.kind) return run.kind === 'child'
-  return !!run.parentTaskId && run.mode !== 'workflow'
-}
-
-export function noteRunKind(run: Pick<PluginRun, 'taskId' | 'kind' | 'parentTaskId' | 'mode' | 'pluginTask'>) {
+export function noteRunKind(run: Pick<PluginRun, 'taskId' | 'kind'>) {
   if (!run.taskId) return
   parentTasks.set(run.taskId, isParentRun(run))
-  childTasks.set(run.taskId, isChildRun(run))
+  childTasks.set(run.taskId, run.kind === 'child')
   // 只记最近的一批，长时间运行的面板不无限涨
   if (parentTasks.size > 500) parentTasks.delete(parentTasks.keys().next().value as string)
   if (childTasks.size > 500) childTasks.delete(childTasks.keys().next().value as string)

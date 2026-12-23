@@ -38,7 +38,7 @@ import type { Capture } from './types.ts'
  * 分析范围（帧条拖选、时间轴刻度条拖选、双击一块）一变，摘要、计时器、调用树、计数器、日志都只算这一段。
  * 第一次打开要等编辑器（或后台编辑器）用 TraceServices 分析完，分析中显示进度。
  */
-export function TraceView({ capture, onAgent }: { capture: Capture; onAgent?: (extra: string) => void }) {
+export function TraceView({ capture, onAgent }: { capture: Capture; onAgent: (extra: string) => void }) {
   const { project } = useUe()
   const { info, error, ready, rev } = useTraceInfo(project.id, capture.id)
   if (error)
@@ -83,7 +83,7 @@ function TraceBody({
   threads: { id: number; name: string; group: string }[]
   /** 还在分析（录制中跟着读，或第一次分析还没读完）：先显示已有的部分，rev 一变就刷新帧条、书签和末尾的时间轴 */
   growing?: { rev: number; live: boolean; note: string }
-  onAgent?: (extra: string) => void
+  onAgent: (extra: string) => void
 }) {
   const { project } = useUe()
   const id = capture.id

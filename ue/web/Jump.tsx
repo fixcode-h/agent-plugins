@@ -188,9 +188,8 @@ export function Jump({ onClose }: { onClose: () => void }) {
             onKeyDown={(e) => {
               if (e.key === 'ArrowDown') setSel((n) => Math.min(n + 1, all.length - 1))
               else if (e.key === 'ArrowUp') setSel((n) => Math.max(n - 1, 0))
-              else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-                if (chat.available) send(all[cur])
-              } else if (e.key === 'Enter') all[cur]?.run()
+              else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) send(all[cur])
+              else if (e.key === 'Enter') all[cur]?.run()
               else return
               e.preventDefault()
             }}
@@ -227,7 +226,7 @@ export function Jump({ onClose }: { onClose: () => void }) {
             </ui.Button>
           </div>
         )}
-        <JumpFoot chat={chat.available} />
+        <JumpFoot />
       </div>
     </ui.Modal>
   )

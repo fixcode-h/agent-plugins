@@ -91,7 +91,7 @@ export function VcsSection({
   const groupMenu = (e: MouseEvent, g: Group) =>
     openMenu(e, [
       { title: `${groupName(g)}${g.desc ? ` ${g.desc}` : g.kind === 'default' ? ` ${t('默认变更列表')}` : ''}` },
-      chat.available && {
+      {
         label: t('发给对话（{n} 个文件）', { n: g.files.length }),
         icon: MessageSquare,
         onClick: () => chat.send(describe(g)),

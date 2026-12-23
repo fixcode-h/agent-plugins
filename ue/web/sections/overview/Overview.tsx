@@ -40,20 +40,18 @@ export function Overview() {
   const attRef = useRef<HTMLElement>(null)
   const instRef = useRef<HTMLDivElement>(null)
   const chat = useToChat()
-  const d = useOverviewData({ project, state, badges, go, reloadBadges }, chat.available ? chat.send : undefined)
+  const d = useOverviewData({ project, state, badges, go, reloadBadges }, chat.send)
   const { busy, hist, ext, upgrades, items, live, lastRun } = d
   return (
     <div className="ue:flex ue:min-h-0 ue:flex-1 ue:flex-col">
       <PageHead title={t('概览')} desc={project.uproject}>
         <RunBar />
       </PageHead>
-      {/* 图标轨布局里目标卡在这里（用户 2026-11-18 定：二级面板不放项目卡和目标卡）；旧面板的左栏自己带目标卡 */}
-      {ui.SectionRail && (
-        <div className="ue:flex ue:flex-wrap ue:items-center ue:gap-3 ue:border-b ue:border-line ue:px-6 ue:py-2.5">
-          {switcher && <div className="ue:w-64 ue:max-w-full">{switcher}</div>}
-          <TargetChips bar />
-        </div>
-      )}
+      {/* 目标卡在这里（用户 2026-11-18 定：二级面板不放项目卡和目标卡） */}
+      <div className="ue:flex ue:flex-wrap ue:items-center ue:gap-3 ue:border-b ue:border-line ue:px-6 ue:py-2.5">
+        {switcher && <div className="ue:w-64 ue:max-w-full">{switcher}</div>}
+        <TargetChips bar />
+      </div>
       <div className={STACK}>
         <Readouts show={['procs', 'dirty', 'logs', 'frame']} live={live} badges={badges} lastRun={lastRun} go={go} />
         {/*

@@ -111,7 +111,7 @@ export function Assets() {
         </ui.Button>
       </PageHead>
       <div className={SPLIT_ROW}>
-        {/* 文件夹 / 搜索整栏放进左边二级面板（用户 2026-11-18 定）；面板太旧或二级面板收起时照旧是页里左边一栏 */}
+        {/* 文件夹 / 搜索整栏放进左边二级面板（用户 2026-11-18 定）；二级面板收起时照旧是页里左边一栏 */}
         <DockCol
           body={col}
           fallback={

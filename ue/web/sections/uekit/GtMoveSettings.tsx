@@ -3,7 +3,7 @@ import { SettingGroup, SettingRow } from '../../SettingRows.tsx'
 
 /**
  * 运行设置里的「移动」一节（GameTest 1.3.0，_settings.json 的 move 段）：move 步骤走不到时要不要瞬移、怎么推角色、
- * 录制快捷键开不开。场景顶层的 move 会覆盖这里。没认的字段原样保留（新版 GameTest 加的项，旧面板保存时不该丢）
+ * 录制快捷键开不开。场景顶层的 move 会覆盖这里。没认的字段原样保留（新版 GameTest 加的项，这里保存时不该丢）
  */
 export interface GtMoveConfig {
   /** 走不到时：none 失败（默认），teleport 瞬移兜底 */

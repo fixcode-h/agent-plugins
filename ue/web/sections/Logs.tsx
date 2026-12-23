@@ -143,7 +143,7 @@ export function Logs() {
     }
     tickRef.current = () => void tick()
     void tick()
-    // 推送登记不上（旧面板、盯不了目录）才退回每秒取
+    // 推送登记不上（盯不了目录、还没连上）才退回每秒取
     const id = watching ? undefined : setInterval(() => void tick(), 1000)
     return () => {
       stop = true
@@ -342,15 +342,13 @@ export function Logs() {
                 >
                   <Copy className="ue:h-3.5 ue:w-3.5" /> {t('复制')}
                 </button>
-                {chat.available && (
-                  <button
-                    type="button"
-                    onClick={() => chat.send(`${t('UE 日志：')}\n\`\`\`\n${pickedText()}\n\`\`\``)}
-                    className="ue:flex ue:h-7 ue:cursor-pointer ue:items-center ue:gap-1 ue:rounded-full ue:px-2.5 ue:hover:bg-hover"
-                  >
-                    <MessageSquare className="ue:h-3.5 ue:w-3.5" /> {t('发给对话')}
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => chat.send(`${t('UE 日志：')}\n\`\`\`\n${pickedText()}\n\`\`\``)}
+                  className="ue:flex ue:h-7 ue:cursor-pointer ue:items-center ue:gap-1 ue:rounded-full ue:px-2.5 ue:hover:bg-hover"
+                >
+                  <MessageSquare className="ue:h-3.5 ue:w-3.5" /> {t('发给对话')}
+                </button>
                 <button
                   type="button"
                   aria-label={t('取消选择')}

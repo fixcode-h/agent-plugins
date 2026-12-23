@@ -21,8 +21,8 @@ export function LuaSetup({
   scan: LuaGmScan
   onClose: () => void
   onSaved: (r: { config: LuaGmConfig; scan: LuaGmScan }) => void
-  /** 打开对话让 AI 写 / 改脚本；旧面板没有 toChat 时为空，按钮不出现 */
-  askAi?: (mode: 'create' | 'fix') => void
+  /** 打开对话让 AI 写 / 改脚本 */
+  askAi: (mode: 'create' | 'fix') => void
 }) {
   const { project } = useUe()
   const { ui } = h()
@@ -64,7 +64,7 @@ export function LuaSetup({
     try {
       const r = await ppost<{ config: LuaGmConfig; scan: LuaGmScan }>(project.id, 'lua-gm/config', { files })
       onSaved(r)
-      if (ai) askAi?.(r.scan.hasScript ? 'fix' : 'create')
+      if (ai) askAi(r.scan.hasScript ? 'fix' : 'create')
       onClose()
     } catch (e) {
       setErr((e as Error).message)
@@ -91,12 +91,10 @@ export function LuaSetup({
           <ui.Button variant="secondary" disabled={busy || broken} onClick={() => void save(false)}>
             {t('只保存文件列表')}
           </ui.Button>
-          {askAi && (
-            <ui.Button disabled={busy || broken || !found?.total} onClick={() => void save(true)}>
-              <Sparkles className="ue:h-3.5 ue:w-3.5" />
-              {scan.hasScript ? t('保存并让 AI 改扫描脚本') : t('保存并让 AI 写扫描脚本')}
-            </ui.Button>
-          )}
+          <ui.Button disabled={busy || broken || !found?.total} onClick={() => void save(true)}>
+            <Sparkles className="ue:h-3.5 ue:w-3.5" />
+            {scan.hasScript ? t('保存并让 AI 改扫描脚本') : t('保存并让 AI 写扫描脚本')}
+          </ui.Button>
         </>
       }
     >

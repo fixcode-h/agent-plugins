@@ -97,7 +97,7 @@ export function LogsBlock({ open, onToggle }: BlockProps) {
             { id: 'all' as const, label: t('全部') },
           ]}
         />
-        {send && rows.length > 0 && (
+        {rows.length > 0 && (
           <BarAction
             icon={MessageSquarePlus}
             label={t('带进对话')}

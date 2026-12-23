@@ -203,11 +203,9 @@ export function LuaBuild() {
                       <span className="ue:min-w-0 ue:flex-1 ue:font-mono ue:text-footnote ue:break-all">
                         {e.message}
                       </span>
-                      {chat.available && (
-                        <LinkBtn onClick={() => chat.send(errorText([e]))}>
-                          <Sparkles className="ue:h-3.5 ue:w-3.5" /> {t('交给 Agent')}
-                        </LinkBtn>
-                      )}
+                      <LinkBtn onClick={() => chat.send(errorText([e]))}>
+                        <Sparkles className="ue:h-3.5 ue:w-3.5" /> {t('交给 Agent')}
+                      </LinkBtn>
                     </li>
                   ))}
                 </ul>
@@ -254,7 +252,7 @@ export function LuaBuild() {
                   <RotateCw className="ue:h-3.5 ue:w-3.5" /> {t('再编一次')}
                 </ui.Button>
               )}
-              {chat.available && cur.errors.length > 0 && !b.running && (
+              {cur.errors.length > 0 && !b.running && (
                 <ui.Button size="sm" className="ue:ml-auto" onClick={() => chat.send(errorText(cur.errors))}>
                   <Sparkles className="ue:h-3.5 ue:w-3.5" /> {t('把 {n} 个错误交给 Agent 修', { n: cur.errors.length })}
                 </ui.Button>

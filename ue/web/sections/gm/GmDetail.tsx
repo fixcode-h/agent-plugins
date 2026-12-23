@@ -50,7 +50,7 @@ export function GmDetail({
   fav: boolean
   onFav: () => void
   onMacro: () => void
-  toChat?: (text: string) => void
+  toChat: (text: string) => void
   onEditBinding: (p: GmParam, current?: LuaGmBinding, paste?: LuaGmBinding) => void
   /** 参数预设条（ArgPresets），有参数时才给 */
   presets?: ReactNode
@@ -134,21 +134,19 @@ export function GmDetail({
               <ui.Button size="sm" variant="secondary" onClick={onMacro}>
                 <ListPlus className="ue:h-3.5 ue:w-3.5" /> {t('加到宏')}
               </ui.Button>
-              {toChat && (
-                <ui.Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={() =>
-                    toChat(
-                      `${entry.src === 'lua' ? 'Lua GM' : 'GM'} ${entry.name}（${where}）\n${t('执行')}：${pv.code}${
-                        out ? `\n${out.ok ? out.lines.join('\n') : out.error}` : ''
-                      }`,
-                    )
-                  }
-                >
-                  <MessageSquarePlus className="ue:h-3.5 ue:w-3.5" /> {t('发给对话')}
-                </ui.Button>
-              )}
+              <ui.Button
+                size="sm"
+                variant="secondary"
+                onClick={() =>
+                  toChat(
+                    `${entry.src === 'lua' ? 'Lua GM' : 'GM'} ${entry.name}（${where}）\n${t('执行')}：${pv.code}${
+                      out ? `\n${out.ok ? out.lines.join('\n') : out.error}` : ''
+                    }`,
+                  )
+                }
+              >
+                <MessageSquarePlus className="ue:h-3.5 ue:w-3.5" /> {t('发给对话')}
+              </ui.Button>
             </div>
             <span className="ue:text-caption ue:text-subtle">{canRun || t('Ctrl+Enter 执行')}</span>
           </form>

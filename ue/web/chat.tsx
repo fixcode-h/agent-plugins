@@ -6,17 +6,13 @@ import { h, t } from './host.ts'
 
 /**
  * 「发给对话」（设计稿「界面优化」第 16 条）：属性、对象路径、日志行、截图说明交给对话里的 Agent。
- * 面板的 hooks.useToChat 把内容接进对话输入框的草稿再打开那个对话，用户看过再发；旧面板没有这个钩子时按钮不出现。
+ * 面板的 hooks.useToChat 把内容接进对话输入框的草稿再打开那个对话，用户看过再发。
  * 这里先弹一个小窗选发给哪个对话：这个项目最近的几个，或者新对话
  */
-const noop = () => () => undefined
-
 export function useToChat() {
   const { project } = useUe()
   const { hooks } = h()
-  const has = !!hooks.useToChat
-  // 钩子有没有在面板加载后就不会变，条件调用不会打乱钩子顺序
-  const toChat = (hooks.useToChat ?? noop)()
+  const toChat = hooks.useToChat!()
   const [text, setText] = useState<string>()
   const dialog =
     text !== undefined ? (
@@ -28,7 +24,7 @@ export function useToChat() {
         }}
       />
     ) : null
-  return { available: has, send: (s: string) => setText(s), dialog }
+  return { send: (s: string) => setText(s), dialog }
 }
 
 function PickChat({ onClose, onPick }: { onClose: () => void; onPick: (taskId?: string) => void }) {

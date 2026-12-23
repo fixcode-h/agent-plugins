@@ -104,7 +104,7 @@ export function CustomDetail(p: {
   /** 参数预设条（ArgPresets），有可改的参数时才给 */
   presets?: ReactNode
   onOpenObjCall: () => void
-  toChat?: (text: string) => void
+  toChat: (text: string) => void
   gm: GmStore
   config?: LuaGmConfig
   onEditBinding: (entry: GmEntry, p: GmParam, current?: LuaGmBinding, paste?: LuaGmBinding) => void
@@ -210,22 +210,20 @@ export function CustomDetail(p: {
                 <Crosshair className="ue:h-3.5 ue:w-3.5" />
                 {t('在对象调用里打开')}
               </ui.Button>
-              {p.toChat && (
-                <ui.Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={() =>
-                    p.toChat!(
-                      `${t('自定义 GM')}「${c.name}」：${callText(c, p.args)}\n${t('定义')}：${JSON.stringify(c)}${
-                        p.out ? `\n${p.out.ok ? JSON.stringify(p.out.invoke) : p.out.error}` : ''
-                      }`,
-                    )
-                  }
-                >
-                  <MessageSquarePlus className="ue:h-3.5 ue:w-3.5" />
-                  {t('发给对话')}
-                </ui.Button>
-              )}
+              <ui.Button
+                size="sm"
+                variant="secondary"
+                onClick={() =>
+                  p.toChat(
+                    `${t('自定义 GM')}「${c.name}」：${callText(c, p.args)}\n${t('定义')}：${JSON.stringify(c)}${
+                      p.out ? `\n${p.out.ok ? JSON.stringify(p.out.invoke) : p.out.error}` : ''
+                    }`,
+                  )
+                }
+              >
+                <MessageSquarePlus className="ue:h-3.5 ue:w-3.5" />
+                {t('发给对话')}
+              </ui.Button>
             </div>
             {p.canRun && <span className="ue:text-caption ue:text-subtle">{p.canRun}</span>}
           </div>
