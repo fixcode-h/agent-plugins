@@ -33,17 +33,24 @@ export function DebugSnaps() {
         : Promise.resolve(undefined),
     [sel, target.instance, target.world],
   )
-  useExtEvents(project.id, (e) => {
-    if (e.event !== 'lua.snap') return
-    void list.reload()
-    if (Number(e.id) === sel && detail.data)
-      detail.setData({
-        ...detail.data,
-        hits: Number(e.hits),
-        active: !!e.active,
-        captures: [...(detail.data.captures ?? []), e.capture as SnapCapture],
-      })
-  })
+  useExtEvents(
+    project.id,
+    (e) => {
+      if (e.event !== 'lua.snap') return
+      void list.reload()
+      if (Number(e.id) === sel && detail.data)
+        detail.setData({
+          ...detail.data,
+          hits: Number(e.hits),
+          active: !!e.active,
+          captures: [...(detail.data.captures ?? []), e.capture as SnapCapture],
+        })
+    },
+    () => {
+      void list.reload()
+      void detail.reload()
+    },
+  )
 
   const add = () =>
     run('add', async () => {

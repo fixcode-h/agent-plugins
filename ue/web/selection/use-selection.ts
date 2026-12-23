@@ -36,11 +36,15 @@ export function useEditorSelection() {
     0,
     `${project.id}/editorSelection`,
   )
-  useExtEvents(project.id, (e) => {
-    if (e.event !== 'uelink.selection' || !supported) return
-    const ev = e as unknown as EditorSelection
-    res.setData({ ...ev, blueprint: res.data?.blueprint })
-  })
+  useExtEvents(
+    project.id,
+    (e) => {
+      if (e.event !== 'uelink.selection' || !supported) return
+      const ev = e as unknown as EditorSelection
+      res.setData({ ...ev, blueprint: res.data?.blueprint })
+    },
+    () => void res.reload(),
+  )
   return { ...res, supported, inst }
 }
 

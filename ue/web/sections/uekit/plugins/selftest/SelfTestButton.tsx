@@ -6,6 +6,7 @@ import { useUe } from '../../../../ctx.tsx'
 import { h, t } from '../../../../host.ts'
 import { useGtAgentChat } from '../../gt-author/useGtAgentChat.tsx'
 import { GtBatchBar, type GtBatch } from '../../GtBatch.tsx'
+import { loadJob } from '../../gt-run/types.ts'
 import { useExtEvents } from '../../ListCol.tsx'
 import { registerCardTool, type CardToolProps } from '../card-tools.ts'
 import { satisfies } from '../model.ts'
@@ -28,11 +29,17 @@ function SelfTestButton({ view, live }: CardToolProps) {
   const supported = satisfies(version, SELFTEST_MIN)
 
   // 只认自己起的这一批：GameTest 页同时在跑别的批量时不串
-  useExtEvents(project.id, (e) => {
-    if (e.event !== 'gt.job') return
-    const b = (e as { batch?: GtBatch }).batch
-    if (b && b.id === id.current) setBatch(b)
-  })
+  const take = (b: GtBatch | undefined) => b && b.id === id.current && setBatch(b)
+  useExtEvents(
+    project.id,
+    (e) => e.event === 'gt.job' && take((e as { batch?: GtBatch }).batch),
+    // 推送断过：自测可能已经跑完了
+    () =>
+      batch?.active &&
+      void loadJob(project.id, 1)
+        .then((j) => take(j.batch))
+        .catch(() => undefined),
+  )
 
   const start = async () => {
     setStarting(true)

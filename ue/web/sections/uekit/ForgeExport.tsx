@@ -26,13 +26,26 @@ export function ForgeExport({ asset }: { asset: string }) {
     [project.id, pkg, installed],
   )
   const [job, setJob] = useState('')
-  useExtEvents(project.id, (e) => {
-    if (e.event !== 'forge.job' || !job || e.id !== job || e.phase !== 'finished') return
+  const finish = (id: string, status: unknown) => {
+    if (id !== job) return
     setJob('')
-    if (e.status === 'done') toast.success(t('已导出到 JSON'))
+    if (status === 'done') toast.success(t('已导出到 JSON'))
     else toast.error(t('导出没成功：去 AssetForge 页看原因'))
     desc.reload()
-  })
+  }
+  useExtEvents(
+    project.id,
+    (e) => {
+      if (e.event === 'forge.job' && job && e.phase === 'finished') finish(String(e.id), e.status)
+    },
+    // 推送断过：导出可能已经结束了，不问一下按钮会一直转
+    () => {
+      if (!job) return
+      void op<{ job?: { status: string } }>(project.id, 'forge.job', { id: job })
+        .then((r) => r.job && r.job.status !== 'running' && finish(job, r.job.status))
+        .catch(() => undefined)
+    },
+  )
   if (!installed || !desc.data || !(desc.data.managed || desc.data.exportable)) return null
   const managed = !!desc.data.managed
   const exportNow = () =>

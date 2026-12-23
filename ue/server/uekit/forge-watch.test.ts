@@ -108,3 +108,29 @@ test('include 的片段文件（extra）存盘也推主配置的路径，出了�
   assert.equal(pushed[n].data.path, 'umg/A.json')
   assert.equal(pushed[n].to, 'c3')
 })
+
+test('页面断线期间存了盘：重连后带着上次的样子登记，对不上就补推一次', async () => {
+  const file = path.join(projectRoot(), root, 'umg', 'A.json')
+  const { stamp } = await watchIt('p4', { conn: 'c4', path: 'umg/A.json' })
+  closeCb?.('c4')
+  // 没变过就不推
+  const same = pushed.length
+  assert.equal((await watchIt('p4', { conn: 'c5', path: 'umg/A.json', stamp })).stamp, stamp)
+  await new Promise((res) => setTimeout(res, 50))
+  assert.equal(pushed.length, same)
+  closeCb?.('c5')
+  await writeFile(file, '{"revision":20}')
+  const r = await watchIt('p4', { conn: 'c6', path: 'umg/A.json', stamp })
+  await waitPushed(same + 1)
+  assert.equal(pushed.length, same + 1)
+  assert.deepEqual(
+    {
+      event: pushed[same].data.event,
+      path: pushed[same].data.path,
+      stamp: pushed[same].data.stamp,
+      to: pushed[same].to,
+    },
+    { event: 'forge.file', path: 'umg/A.json', stamp: r.stamp, to: 'c6' },
+  )
+  assert.notEqual(r.stamp, stamp)
+})

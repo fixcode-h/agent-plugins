@@ -70,9 +70,8 @@ export function useLuaErrors() {
     0,
     `${project.id}/lua/errors`,
   )
-  useExtEvents(project.id, (e) => {
-    if (e.event === 'uelink.luaErrors' && ok) void res.reload()
-  })
+  const again = () => ok && void res.reload()
+  useExtEvents(project.id, (e) => e.event === 'uelink.luaErrors' && again(), again)
   return { ...res, ok }
 }
 

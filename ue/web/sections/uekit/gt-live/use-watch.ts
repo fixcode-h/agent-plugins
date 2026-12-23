@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { op } from '../../../api.ts'
 import { h } from '../../../host.ts'
-import { useExtEvents } from '../ListCol.tsx'
+import { useExtEvents, type ExtEvent } from '../ListCol.tsx'
 
 /** gt.watch 的一项（GameTest 1.10.0，脚本协议第 10 节）：只能挂只读查询 */
 export interface WatchItem {
@@ -47,6 +47,7 @@ const EMPTY: LiveWatch = { results: {}, ready: false, unsupported: false, error:
 export function useLiveWatch(project: string, items: WatchItems | undefined): LiveWatch {
   const id = useMemo(() => `w${Math.random().toString(36).slice(2, 10)}`, [])
   const [state, setState] = useState<LiveWatch>(EMPTY)
+  const renewNow = useRef<() => void>(undefined)
   const key = items && Object.keys(items).length ? JSON.stringify(items) : ''
 
   useEffect(() => {
@@ -71,17 +72,19 @@ export function useLiveWatch(project: string, items: WatchItems | undefined): Li
           if (off) return
           setState((s) => ({ ...s, ready: false, unsupported: isUnsupported(e.message, 'gt.watch'), error: e.message }))
         })
+    renewNow.current = () => void arm()
     const start = setTimeout(() => void arm(), DEBOUNCE_MS)
     const renew = setInterval(() => void arm(), RENEW_MS)
     return () => {
       off = true
+      renewNow.current = undefined
       clearTimeout(start)
       clearInterval(renew)
       void op(project, 'gt.watch', { id, stop: true }).catch(() => undefined)
     }
   }, [project, key, id])
 
-  useExtEvents(project, (e) => {
+  const onEvent = (e: ExtEvent) => {
     if (e.event !== 'gt.watch' || e.id !== id) return
     const results = e.results as LiveWatch['results'] | undefined
     if (!results) return
@@ -91,7 +94,9 @@ export function useLiveWatch(project: string, items: WatchItems | undefined): Li
       for (const k of Object.keys(results)) changedAt[k] = now
       return { ...s, results: { ...s.results, ...results }, changedAt }
     })
-  })
+  }
+  // 推送断过：续一次租带回整份结果，不等下一个 20 秒
+  useExtEvents(project, onEvent, () => renewNow.current?.())
 
   return state
 }
