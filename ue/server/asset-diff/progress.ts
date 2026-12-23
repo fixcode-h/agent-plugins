@@ -5,10 +5,11 @@ import { c, t } from '../util.ts'
 /**
  * 版本差异的分步进度（设计稿「UE资源版本差异-修复与强化」3.1）：每一步变了就推给发起的那个页面（不轮询），
  * 网页能看出卡在取文件还是 UE 加载、由谁在读；「取消」让这一次不再等（UE 里正在加载的那一下打断不了，结果回来丢掉）。
+ * 页面中途断线重连、换了连接的，用 attachDiff 把进度接到新连接上。
  */
 export const DIFF_EVENT = 'ue-asset-diff'
 
-const running = new Map<string, () => void>() // 模块状态：正在算的请求 → 取消
+const running = new Map<string, DiffTracker>() // 模块状态：正在算的请求
 
 export class DiffTracker {
   private readonly p: DiffProgress
@@ -17,15 +18,22 @@ export class DiffTracker {
 
   constructor(
     req: string,
-    private readonly conn: string | undefined,
+    private conn: string | undefined,
     steps: { id: StepId; label: string }[],
   ) {
     this.p = { req, startedAt: Date.now(), steps: steps.map((s) => ({ ...s, state: 'wait' })) }
-    if (req)
-      running.set(req, () => {
-        this.cancelled = true
-        this.wake?.()
-      })
+    if (req) running.set(req, this)
+    this.push()
+  }
+
+  cancel() {
+    this.cancelled = true
+    this.wake?.()
+  }
+
+  /** 页面换了连接：之后推给新的，现在到哪一步马上推一次（断开期间的收不到了） */
+  attach(conn: string) {
+    this.conn = conn
     this.push()
   }
 
@@ -80,7 +88,13 @@ export class DiffTracker {
 }
 
 export function cancelDiff(req: string) {
-  const f = running.get(req)
-  f?.()
-  return { cancelled: !!f }
+  const run = running.get(req)
+  run?.cancel()
+  return { cancelled: !!run }
+}
+
+export function attachDiff(req: string, conn: string) {
+  const run = running.get(req)
+  if (conn) run?.attach(conn)
+  return { running: !!run }
 }
