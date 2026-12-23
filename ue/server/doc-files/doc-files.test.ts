@@ -268,10 +268,9 @@ test('AssetForge 配置：几处差不多同时改同一份，不互相盖掉', 
   const made = await Promise.allSettled(
     [1, 2].map((x) => forgeCreateConfig(project, { root, path: 'n.json', text: `{"x":${x}}` })),
   )
-  assert.deepEqual(
-    made.map((r) => r.status),
-    ['fulfilled', 'rejected'],
-  )
+  // 新建要先建目录再排队，哪个先排上不一定（CI 上偶尔反过来）：只能成一个，盘上是成的那份
+  assert.deepEqual(made.map((r) => r.status).sort(), ['fulfilled', 'rejected'])
+  assert.equal(read('n.json').x, made.findIndex((r) => r.status === 'fulfilled') + 1)
 })
 
 test('正在存的脚本马上改名：等存完再挪，不会在老地方又写出一份', posix, async () => {
