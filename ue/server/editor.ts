@@ -3,6 +3,7 @@ import path from 'node:path'
 import { liveCards, type Card } from './instances.ts'
 import { backgroundExitWhy, editorStartingWhy } from './launch/bg-guard.ts'
 import { watchForeground } from './launch/fg-watch.ts'
+import { forgetProcs } from './launch/proc-probe.ts'
 import { startProcess } from './launch/start-process.ts'
 import { childSource, trackLaunch } from './launch/track.ts'
 import { startViaVs, vsLaunchable } from './launch/via-vs.ts'
@@ -91,7 +92,9 @@ export async function ensureBackground(p: UeProject): Promise<Card> {
   const bg = bgs.get(p.id) ?? {}
   bgs.set(p.id, bg)
   if (bg.starting) return bg.starting
-  // 编辑器正在启动、或开着还没连上：不起第二个进程抢同一个项目，报一句等它就绪（不记成后台编辑器的错误）
+  // 编辑器正在启动、或开着还没连上：不起第二个进程抢同一个项目，报一句等它就绪（不记成后台编辑器的错误）。
+  // 查当下的进程，不用几秒前的
+  forgetProcs()
   const busy = await editorStartingWhy(p)
   if (busy) throw new Error(busy)
   // 正在编译：后台编辑器会加载项目模块的 DLL，链接写不进去（用户 2026-11-16「编译的时候后台编辑器关掉」）
@@ -170,6 +173,7 @@ export async function closeBackground(p: UeProject, why: string) {
   }
   const until = Date.now() + 15000
   while ([...pids].some(alive) && Date.now() < until) await new Promise((r) => setTimeout(r, 300))
+  forgetProcs()
 }
 
 export function stopAllBackground() {
@@ -195,8 +199,7 @@ export async function launchEditor(p: UeProject) {
   // 同时只开一个编辑器：先关后台编辑器再起前台（用户 2026-11-16）；经 VS 启动也一样，后台编辑器占着模块 DLL 时 F5 前的编译链接不上
   await closeBackground(p, 'launch')
   if (vs) return trackLaunch(p, await startViaVs(p, vs))
-  return trackLaunch(
-    p,
-    childSource(await startProcess(t('编辑器'), file, [p.uproject], { cwd: p.root, detached: true })),
-  )
+  const child = await startProcess(t('编辑器'), file, [p.uproject], { cwd: p.root, detached: true })
+  forgetProcs()
+  return trackLaunch(p, childSource(child))
 }

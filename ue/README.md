@@ -56,7 +56,7 @@ UEToVS（VS 扩展）0.8.0 起在 VS 进程里开一条调试控制管道，用 
 - **用 VS 打开这个项目**：VS 没开时用 vswhere 找 devenv，`devenv <sln>` 分离启动，按退避间隔检查发现文件和管道，最多等 3 分钟，连通后卡片随状态刷新自动连上。网页按钮和 Agent 的 start / attach / build 共用。
   - 写了 PID 而进程已经不在的发现文件（VS 关了或崩了没删）当作没有；外层目录里别的项目的 VS（项目和解决方案都对不上）不拿来调试这个项目。
   - UEToVS 0.9.5 起每个 VS 另写一份 `%LOCALAPPDATA%\UEToVS\Debug\instances\<PID>.json`（`server/vs-debug/instances.ts` 读）：有 VS 开着别的项目时，卡片弹窗让用户选在那个 VS 里打开（管道操作 `solution.open`，VS 先关当前解决方案、照常弹保存提示）还是新开一个 VS（`open-vs` 的 `into` 是那个 VS 的 PID）。
-  - 旧版 UEToVS 或设置关了调试控制的 VS 没有这份文件，从 `tasklist /v` 的 devenv 窗口标题（「<解决方案名> - Microsoft Visual Studio」，缓存 5 秒）认出「VS 开着这个项目但没调试控制」（`reason: no-control`）：卡片只提示去开设置，不再开第二个 VS。
+  - 旧版 UEToVS 或设置关了调试控制的 VS 没有这份文件，先用 `tasklist` 看有没有这样的 VS 进程，有才查 `tasklist /v` 的窗口标题（「<解决方案名> - Microsoft Visual Studio」，还是那几个 VS 时 5–15 秒复查一次）认出「VS 开着这个项目但没调试控制」（`reason: no-control`）：卡片只提示去开设置，不再开第二个 VS。
 - **状态**：`GET state` 的 `vsDebug`（status 带 5 帧栈 + 前 50 个断点），整体 1.5 秒拿不到就是 `available=false`，不拖慢刷新；没有 `.sln` 时不带。
 - **网页接口**：`POST vs-debug` `{op, args}` → `{result}` / `{error}`（原样转发，协议外的 op 拒绝）；`POST vs-debug/open-vs` `{into?}` → `{ok, opened}` / `{error}`。
 - **Agent 工具**：`ue_vs_debug`（会话：status、start、stop、restart、attach、build、pause、continue、step、wait；stop / restart 会结束 UE，先请用户确认）、`ue_vs_breakpoints`（list、add、remove、enable、clear）、`ue_vs_inspect`（stack、threads、locals、eval、output、dump）。用法写在 `ue-runtime-debug` 技能的「用 VS 断点调试」。
