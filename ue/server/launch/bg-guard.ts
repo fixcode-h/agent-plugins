@@ -44,7 +44,7 @@ type Blockers = Awaited<ReturnType<typeof editorBlockers>>
  * 留着复查是因为刚起来的进程有时还读不到命令行。
  * 编译前的检查（build-guard.ts）要当下的，不走这里
  */
-const blockers = heavyQuery<Blockers | undefined>(10_000, 5 * 60_000)
+const blockers = heavyQuery<Blockers>(10_000, 5 * 60_000)
 
 async function blockersCached(p: UeProject): Promise<Blockers | undefined> {
   if (process.platform !== 'win32' || !p.engine.dir) return undefined
@@ -54,7 +54,11 @@ async function blockersCached(p: UeProject): Promise<Blockers | undefined> {
   const pids = procs?.map((x) => x.pid).sort((a, b) => a - b)
   // 引擎目录、.uproject 在设置里改了也要重查：是不是「这个项目的编辑器」是按它们判断的
   return blockers.get(p.id, pids && [...pids, p.engine.dir, p.uproject].join('|'), () =>
-    editorBlockers(p).catch(() => undefined),
+    editorBlockers(p).then(
+      // PowerShell 超时、起不来时它给空列表加 error：那是没查成，不是没有编辑器
+      (r) => (r.error ? undefined : r),
+      () => undefined,
+    ),
   )
 }
 

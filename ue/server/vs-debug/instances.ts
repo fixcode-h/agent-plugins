@@ -92,10 +92,11 @@ async function devenvWindows(controlled: Set<number>): Promise<VsWindow[]> {
   // 登记了调试控制的 VS 从发现文件里就知道开着什么，不用看标题
   const pids = procs?.map((x) => x.pid).filter((x) => !controlled.has(x))
   if (pids && !pids.length) return []
-  return titles.get(TITLES, pids?.sort((a, b) => a - b).join('|'), async () => {
+  const list = await titles.get(TITLES, pids?.sort((a, b) => a - b).join('|'), async () => {
     const r = await run('tasklist', ['/v', '/fi', 'imagename eq devenv.exe', '/fo', 'csv', '/nh'], { timeout: 5000 })
-    return r.code === 0 ? parseTasklist(r.out) : []
+    return r.code === 0 ? parseTasklist(r.out) : undefined
   })
+  return list ?? []
 }
 
 const norm = (s: string) => path.resolve(s).replace(/\\/g, '/').toLowerCase()

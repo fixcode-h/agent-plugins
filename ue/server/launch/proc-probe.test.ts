@@ -33,7 +33,7 @@ if (!skip) {
   Object.defineProperty(process, 'platform', { value: 'win32' })
   process.env.PATH = `${bin}:${PATH}`
   script('tasklist', `case "$*" in */v*) cat '${dir}/titles' ;; *) cat '${dir}/procs' ;; esac`)
-  script('powershell.exe', `cat '${dir}/cim'`)
+  script('powershell.exe', `[ -f '${dir}/ps-fail' ] && exit 1\ncat '${dir}/cim'`)
   mock.timers.enable({ apis: ['Date'], now: Date.now() })
 }
 
@@ -152,6 +152,25 @@ test('tasklist 用不了：不当成「没有编辑器」，照旧用 PowerShell
   editorCim(process.pid)
   assert.deepEqual(await ticks(3, () => unlinkedEditorPid(project)), [process.pid])
 })
+
+test(
+  'PowerShell 没查成（机器忙，超时）：不当成「没有编辑器」，间隔不拉长，好了就认出来；认出来以后再查不成接着用上次的',
+  { skip },
+  async () => {
+    const ed = live()
+    const fail = path.join(dir, 'ps-fail')
+    procs(row('UnrealEditor.exe', ed.pid))
+    editorCim(ed.pid)
+    writeFileSync(fail, '')
+    await ticks(120, () => unlinkedEditorPid(project))
+    rmSync(fail)
+    // 没查成的按最短间隔（10 秒）重来
+    assert.equal((await ticks(12, () => unlinkedEditorPid(project))).at(-1), ed.pid)
+    writeFileSync(fail, '')
+    for (const pid of await ticks(120, () => unlinkedEditorPid(project))) assert.equal(pid, ed.pid)
+    rmSync(fail)
+  },
+)
 
 test('点了启动或关闭（forgetProcs）：不等间隔，下一次问就重新看进程', { skip }, async () => {
   const { forgetProcs } = await import('./proc-probe.ts')

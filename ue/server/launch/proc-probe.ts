@@ -68,12 +68,15 @@ interface Entry<T> {
   ttl: number
   value?: T
   sig?: string
-  job?: { key?: string; p: Promise<T> }
+  job?: { key?: string; p: Promise<T | undefined> }
 }
 
 export interface HeavyQuery<T> {
-  /** key 是这次探测到的进程（PID 连起来）；探测没成时不给，按最短间隔查 */
-  get: (id: string, key: string | undefined, query: () => Promise<T>) => Promise<T>
+  /**
+   * key 是这次探测到的进程（PID 连起来）；探测没成时不给，按最短间隔查。
+   * query 没查成（超时、起不来）返回 undefined：进程还是那几个就接着给上次查到的，没有上次的就给 undefined
+   */
+  get: (id: string, key: string | undefined, query: () => Promise<T | undefined>) => Promise<T | undefined>
   /** 上次的结果，正在重查时先用它 */
   peek: (id: string) => T | undefined
 }
@@ -82,7 +85,8 @@ const caches: Map<string, Entry<unknown>>[] = [] // 模块状态：接线，forg
 
 /**
  * 重的查询（PowerShell、tasklist /v）按「还是不是那几个进程」记结果：进程变了马上重查；没变就先按 minMs 复查
- * （刚起来的进程命令行、窗口标题可能还没有），连着没变化就翻倍拉长到 maxMs
+ * （刚起来的进程命令行、窗口标题可能还没有），连着没变化就翻倍拉长到 maxMs。
+ * 没查成的不算「没变化」，间隔不拉长：机器忙着编译、编着色器时 PowerShell 常常超时，拉长的话编辑器开着页面上几分钟都说没开
  */
 export function heavyQuery<T>(minMs: number, maxMs: number): HeavyQuery<T> {
   const entries = new Map<string, Entry<T>>()
@@ -94,11 +98,13 @@ export function heavyQuery<T>(minMs: number, maxMs: number): HeavyQuery<T> {
       const entry = e
       if (entry.job && entry.job.key === key) return entry.job.p
       if (entry.sig !== undefined && entry.key === key && Date.now() - entry.at < entry.ttl)
-        return Promise.resolve(entry.value as T)
-      const p = query().then((value) => {
-        if (entry.job?.p !== p) return value
+        return Promise.resolve(entry.value)
+      const p = query().then((got) => {
+        if (entry.job?.p !== p) return got
+        const known = key !== undefined && entry.key === key && entry.sig !== undefined
+        const value = got === undefined && known ? entry.value : got
         const sig = JSON.stringify(value) ?? ''
-        const same = key !== undefined && entry.key === key && entry.sig === sig
+        const same = got !== undefined && known && entry.sig === sig
         Object.assign(entry, {
           key,
           at: Date.now(),
