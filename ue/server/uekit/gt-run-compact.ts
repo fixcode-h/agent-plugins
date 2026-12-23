@@ -26,6 +26,9 @@ const HEAD = [
   'blockedStep',
   'blockedReason',
   'abortedReason',
+  'cancelled',
+  'retried',
+  'reportError',
   'flakyHistory',
 ]
 

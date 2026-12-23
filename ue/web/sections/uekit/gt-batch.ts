@@ -28,6 +28,10 @@ export function mergeJobEvent(old: GtJob | undefined, j: GtJob & { lastStep?: Gt
 export const batchDone = (b?: GtBatch) =>
   (b?.items ?? []).filter((x) => x.status !== 'pending' && x.status !== 'running').length
 
+/** 批量里游戏自己没了的场景数：aborted 里减掉人停的（GameTest 2.21.0 的 cancelled，旧版没有这个数） */
+export const gameStoppedOf = (b: Pick<GtBatch, 'aborted' | 'cancelled'>) =>
+  Math.max(0, (b.aborted ?? 0) - (b.cancelled ?? 0))
+
 /** 场景里出现过的标签和各自的场景数（解析失败的不算），按名字排 */
 export function batchTags(scenarios: Scenario[]): [string, number][] {
   const m = new Map<string, number>()

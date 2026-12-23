@@ -66,7 +66,10 @@ export function RunReport({
   const [steps, setSteps] = useState<ReportStep[]>()
   const [meta, setMeta] = useState<{
     aborted?: string
+    cancelled?: boolean
+    reportError?: string
     flaky?: boolean
+    retried?: number
     patched?: string[]
     pie?: GtPieInfo
     env?: GtEnvEvent[]
@@ -95,8 +98,10 @@ export function RunReport({
         if (off) return
         setSteps(r.steps)
         setMeta({
-          ...(r.outcome === 'aborted' && { aborted: r.abortedReason ?? '' }),
+          ...(r.outcome === 'aborted' && { aborted: r.abortedReason ?? '', cancelled: r.cancelled }),
+          reportError: r.reportError,
           ...(r.outcome === 'flaky' && { flaky: true }),
+          retried: r.retried,
           patched: r.patched,
           pie: r.pie,
           env: r.environment,
@@ -135,15 +140,16 @@ export function RunReport({
       </div>
     )
   // 附带 GM 外面包的那层（<路径>#hooks）不列：主步骤和每条附带 GM 各有一条记录
-  // 失败后在现场改了重试、被后面那次取代的记录（GameTest 2.13.0）也不列：结论按重试那次算
+  // 被后面那次重做取代的失败（GameTest 2.13.0 现场重试、2.21.0 起 onFail: retry）也不列：结论按最后那次算，行上标「重试过 N 次」
   const list = steps.filter((s) => !String(s.path ?? '').endsWith('#hooks') && !s.superseded)
   // 按列出来的步骤数（块那一行、循环里的重复不算），和卡片标题行的「失败 N 步」一致
   const listed = listedSteps(list)
   const failed = listed.filter((s) => s.status === 'failed' && !s.warn).length
   const warned = list.filter((s) => s.warn).length
-  // 游戏中途被停（GameTest 2.10.0）只有报告顶层知道，每步记录里看不出来
+  // 游戏中途被停（GameTest 2.10.0）、人按了停止（2.21.0 的 cancelled）只有报告顶层知道，每步记录里看不出来
   // 时好时坏（GameTest 2.13.0）：失败后重跑才过，每步记录看着全通过，只有报告顶层知道
-  const outcome = meta.aborted !== undefined ? 'aborted' : meta.flaky ? 'flaky' : outcomeOf(list)
+  const stopped = meta.aborted !== undefined
+  const outcome = stopped ? (meta.cancelled ? 'cancelled' : 'aborted') : meta.flaky ? 'flaky' : outcomeOf(list)
   const fix = outcome === 'failed' ? fixOf(list) : undefined
   const firstBad = list.find((s) => s.status === 'failed' && !s.warn)
   const groups = groupPhases(list, {
@@ -154,8 +160,8 @@ export function RunReport({
       teardown: doc.teardown?.length ?? 0,
     },
   })
-  // 游戏被停时失败的那步是被打断的：不算失败、不进「失败的 N 步」
-  const bad = (s: ReportStep) => s.status === 'failed' && !s.warn && outcome !== 'aborted'
+  // 被停时失败的那步是被打断的：不算失败、不进「失败的 N 步」
+  const bad = (s: ReportStep) => s.status === 'failed' && !s.warn && !stopped
   const fails: FailItem[] = outcome === 'failed' ? failItems(groups, bad, doc) : []
   // 段默认展开哪些：卡片里只展开出了问题的段（通过的收起，卡片矮）；GameTest 页地方大，全展开
   const isOpen = (g: PhaseGroup<ReportStep>) =>
@@ -175,7 +181,7 @@ export function RunReport({
     doc,
     project,
     onSelect,
-    aborted: outcome === 'aborted',
+    aborted: stopped,
     bad,
     onlyBad: onlyBad && fails.length > 0,
     folds,
@@ -190,7 +196,16 @@ export function RunReport({
     <div ref={box} data-gt-report={outcome} className="ue:flex ue:flex-col">
       {!inCard && (
         <ReportVerdict
-          v={verdictOf({ outcome, failed, warned, total: listed.length, firstBad, aborted: meta.aborted, doc })}
+          v={verdictOf({
+            outcome,
+            failed,
+            warned,
+            total: listed.length,
+            firstBad,
+            aborted: meta.aborted,
+            retried: meta.retried,
+            doc,
+          })}
           firstBad={outcome === 'failed' || outcome === 'blocked' ? firstBad : undefined}
           doc={doc}
           onRerun={onRerun}
@@ -198,10 +213,23 @@ export function RunReport({
           seed={meta.checks?.seedFixed ? undefined : meta.checks?.seed}
         />
       )}
-      {inCard && outcome === 'aborted' && (
+      {inCard && stopped && (
+        <p
+          className={cn(
+            'ue:mx-3 ue:mt-2 ue:rounded-md ue:px-3 ue:py-2 ue:text-footnote ue:text-fg',
+            meta.cancelled ? 'ue:bg-sel/60' : 'ue:bg-warning/10',
+          )}
+        >
+          {meta.aborted || (meta.cancelled ? t('已停止') : t('游戏被停止'))}
+          <span className="ue:block ue:text-subtle">
+            {meta.cancelled ? t('不算失败，不会自动重跑') : t('不代表脚本有错：直接重跑，预备段会自动重开游戏')}
+          </span>
+        </p>
+      )}
+      {meta.reportError && (
         <p className="ue:mx-3 ue:mt-2 ue:rounded-md ue:bg-warning/10 ue:px-3 ue:py-2 ue:text-footnote ue:text-fg">
-          {meta.aborted || t('游戏被停止')}
-          <span className="ue:block ue:text-subtle">{t('不代表脚本有错：直接重跑，预备段会自动重开游戏')}</span>
+          {t('这次的报告没存下来：{why}', { why: meta.reportError })}
+          <span className="ue:block ue:text-subtle">{t('现在还能看，关掉编辑器就没了')}</span>
         </p>
       )}
       {inCard && outcome === 'blocked' && firstBad && (

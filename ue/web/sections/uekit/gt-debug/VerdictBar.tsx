@@ -20,6 +20,7 @@ const BOX: Record<RunOutcome, string> = {
   flaky: 'ue:border-danger/35 ue:bg-danger/6',
   blocked: 'ue:border-warning/35 ue:bg-warning/8',
   aborted: 'ue:border-warning/35 ue:bg-warning/8',
+  cancelled: 'ue:border-line ue:bg-sel/40',
 }
 
 /**

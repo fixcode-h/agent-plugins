@@ -24,3 +24,19 @@ test('自测结果文字：总数、每个场景一行，失败写第几步和�
 test('让 Agent 看：带上结果原文', () => {
   assert.match(selfTestPrompt(batch), /乱点-发现报错/)
 })
+
+test('人停的（GameTest 2.21.0 cancelled 算在 aborted 里）和游戏没了的分开写个数', () => {
+  const s = selfTestText({
+    ...batch,
+    total: 3,
+    aborted: 2,
+    cancelled: 1,
+    items: [
+      { scenario: '@selftest/02.json', name: '弹窗', status: 'aborted', cancelled: true, message: '测试被人为停止' },
+    ],
+  })
+  assert.match(s, /游戏被停止 1，已停止 1/)
+  assert.match(s, /- 弹窗/)
+  // 旧版没有 cancelled：照旧全算游戏被停止
+  assert.match(selfTestText({ ...batch, aborted: 2 }), /游戏被停止 2$/m)
+})

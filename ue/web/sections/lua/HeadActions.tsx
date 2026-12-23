@@ -3,8 +3,10 @@ import { useState } from 'react'
 import { op, useAction } from '../../api.ts'
 import { useUe } from '../../ctx.tsx'
 import { h, t } from '../../host.ts'
+import type { LuaReloadRes } from '../../../shared/lua-reload/result.ts'
 import { Badge } from '../../ui.tsx'
 import { useLuaOp, useModules } from './lua-data.ts'
+import { toastReload } from './reload-toast.ts'
 
 interface CheckRes {
   passed: boolean
@@ -64,7 +66,7 @@ export function CheckSyntax() {
 /** 页头「重载改过的 N 个模块」：lua.reload changed=true；没有改过的模块时按钮置灰。旧 UELink 不显示 */
 export function ReloadChanged() {
   const { project, target } = useUe()
-  const { ui, toast } = h()
+  const { ui } = h()
   const ok = useLuaOp('lua.reload')
   const mods = useModules()
   const { busy, run } = useAction()
@@ -72,16 +74,7 @@ export function ReloadChanged() {
   const n = mods.data?.stale ?? 0
   const reload = () =>
     run('reload', async () => {
-      const r = await op<{ items: { module: string; ok: boolean; error?: string }[]; failed: number }>(
-        project.id,
-        'lua.reload',
-        { changed: true },
-        target,
-        60000,
-      )
-      const bad = r.items.filter((i) => !i.ok)
-      if (bad.length) toast.error(bad.map((i) => `${i.module}：${i.error}`).join('\n'))
-      else toast.success(t('已重载 {n} 个模块', { n: r.items.length }))
+      toastReload(await op<LuaReloadRes>(project.id, 'lua.reload', { changed: true }, target, 60000))
       void mods.reload()
     })
   return (

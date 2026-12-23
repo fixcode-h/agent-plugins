@@ -560,7 +560,7 @@ function LastRunChip({ run, onOpen }: { run: GtRunSummary; onOpen: () => void })
       title={t('看这次的报告')}
       className={cn(
         'ue:flex ue:h-7 ue:shrink-0 ue:cursor-pointer ue:items-center ue:gap-1.5 ue:rounded-full ue:border ue:bg-card ue:px-2.5 ue:text-footnote ue:hover:bg-hover',
-        outcome === 'passed' ? 'ue:border-line' : 'ue:border-danger/35',
+        outcome === 'passed' || outcome === 'cancelled' ? 'ue:border-line' : 'ue:border-danger/35',
       )}
     >
       <OutcomeIcon outcome={outcome} className="ue:h-3.5 ue:w-3.5" />

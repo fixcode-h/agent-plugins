@@ -1,4 +1,5 @@
 import type { GtBatch } from '../../GtBatch.tsx'
+import { gameStoppedOf } from '../../gt-batch.ts'
 
 /** 自测要 GameTest 2.13.0 起（gt.run selftest、自带的 @selftest/ 场景） */
 export const SELFTEST_MIN = '>=2.13.0'
@@ -12,10 +13,11 @@ export function selfTestText(b: GtBatch, version?: string) {
   const lines = [
     `GameTest ${version ?? ''} 自测：${b.total} 个场景，通过 ${b.passed}，失败 ${b.failed}` +
       ((b.blocked ?? 0) ? `，前置不满足 ${b.blocked}` : '') +
-      ((b.aborted ?? 0) ? `，游戏被停止 ${b.aborted}` : ''),
+      (gameStoppedOf(b) ? `，游戏被停止 ${gameStoppedOf(b)}` : '') +
+      ((b.cancelled ?? 0) ? `，已停止 ${b.cancelled}` : ''),
   ]
   for (const x of items) {
-    const mark = x.status === 'passed' ? '✓' : x.status === 'skipped' ? '-' : '✗'
+    const mark = x.status === 'passed' ? '✓' : x.status === 'skipped' || x.cancelled ? '-' : '✗'
     const where = x.failedStep ? ` 第 ${x.failedStep} 步` : ''
     lines.push(`${mark} ${x.name || x.scenario}${x.message ? `${where}：${x.message}` : ''}`)
   }
