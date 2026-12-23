@@ -11,6 +11,7 @@ import type { UeProject } from '../types.ts'
 import { setCtx } from '../util.ts'
 import { assetScanner, diskAssets } from './disk.ts'
 import { searchIndex } from './index.ts'
+import { readUetovsAssets } from './uetovs.ts'
 
 let base = ''
 let root = ''
@@ -167,4 +168,11 @@ test('面板文件索引给的清单：等长改名、挪到等长的目录后�
   files = ['UX/WBP_BagB.uasset', 'UI/WBP_Main.uasset']
   await list()
   assert.equal(scan.generation, v1 + 2)
+})
+
+test('UEToVS 的索引刚找到就被换掉：当这次没有，不冒成没接住的错误', async () => {
+  const gone = { file: path.join(tmpdir(), 'no-such-dir', 'blueprints.jsonl.gz') } as Parameters<
+    typeof readUetovsAssets
+  >[0]
+  assert.equal(await readUetovsAssets(gone, tmpdir(), []), undefined)
 })

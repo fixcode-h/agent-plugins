@@ -13,7 +13,7 @@ import { setCtx } from '../util.ts'
 import { changedFiles, moduleName } from './changes.ts'
 import { compileErrorPattern } from './config.ts'
 import { parseErrorLine } from './errors.ts'
-import { startLuaBuild, waitBuild } from './run.ts'
+import { currentBuild, startLuaBuild, waitBuild } from './run.ts'
 import { setToolLauncher, type ToolBrief } from './launch.ts'
 
 let root = ''
@@ -47,6 +47,8 @@ before(async () => {
     list: async () => ({ tools: fakeTools, broken: [] }),
     spawn: async (_p, id, args) => {
       const tool = fakeTools.find((x) => x.id === id)!
+      // 编译刚起、日志文件还没打开时目录被删掉：和磁盘满、没权限一样，日志写不进去
+      if (id === 'lua-nolog') await rm(path.join(data, 'lua-build'), { recursive: true })
       const line = tool.command.replace(/\{\{(\w+)\}\}/g, (_m, k: string) => JSON.stringify(String(args[k] ?? '')))
       const child = spawn('sh', ['-c', line], { cwd: root })
       return { tool, line, cwd: root, checkout: '', child }
@@ -173,4 +175,18 @@ test('没编过不猜改过的文件；全编译成功后只列之后改的；�
   assert.equal(br?.errors[0].exists, true)
   assert.equal(br?.errors[0].message, 'unexpected symbol')
   assert.ok(pushed.some((x) => x.event === 'ue-lua-build'))
+})
+
+test('日志写不进去：编译照常跑完，输出里写明，不冒成没接住的错误', async () => {
+  fakeTools.push(brief('lua-nolog', 'echo compiled'))
+  const p = project({ fullTool: 'lua-nolog' })
+  const run = await startLuaBuild({ project: p, actor: { kind: 'user' } } as unknown as OpCtx, 'full')
+  const r = await waitBuild(p.id, run.id, 15000)
+  assert.equal(r?.status, 'ok')
+  const lines = currentBuild(p.id)!.lines
+  assert.ok(lines.includes('compiled'))
+  assert.ok(
+    lines.some((l) => /完整输出写不进文件：.*ENOENT/.test(l)),
+    lines.join('\n'),
+  )
 })

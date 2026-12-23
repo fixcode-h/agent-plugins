@@ -151,13 +151,16 @@ export async function startLuaBuild(
     by: ctx.actor.kind === 'agent' ? 'agent' : 'user',
   }
   let finish!: () => void
+  const log = createWriteStream(logFile)
+  // 磁盘满、没权限时只丢这份文件：编译照常，输出还在网页上。没人接的话会让整个面板退出
+  log.on('error', (e) => addLine(p.id, live, t('完整输出写不进文件：{msg}', { msg: e.message }), NONE, dirs))
   const live: Live = {
     run: r,
     lines: [],
     total: 0,
     pending: [],
     seen: new Set(),
-    log: createWriteStream(logFile),
+    log,
     done: new Promise((res) => (finish = res)),
   }
   lives.set(p.id, live)
