@@ -135,7 +135,7 @@ test('产物目录名：旧的 <名>-<时间> 和 GameTest 2.21.0 的 <名>-<行
     rep('new-8', { outcome: 'aborted', cancelled: true }),
   )
   // 清理后还留着的回包目录不是产物
-  await json(path.join(out, 'responses', 'job.json'), rep('resp'))
+  await json(path.join(out, 'responses', 'job-20.json'), rep('resp'))
   for (const [id, dir] of [
     ['old-1', '购买-20261115-080000'],
     ['new-7', '购买-金币-20261223-080000-7'],
