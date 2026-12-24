@@ -1,11 +1,35 @@
 import { op } from './api.ts'
 import type { Comp } from './CompTree.tsx'
 
-interface ScsNode {
+/** bp.outline 的 components：这个蓝图自己加的组件 */
+export interface ScsNode {
   name: string
   class: string
   template?: string
   children?: ScsNode[]
+  /** 从根走不到的，运行时不会创建（UELink 2.29 起） */
+  orphan?: boolean
+}
+
+/**
+ * 继承来的组件、当前蓝图还没有自己的一份：path 是父蓝图的模板，拿它去 set 会连别的子蓝图一起改。
+ * 旧桥接不给 owner，分不清是谁的，照以前的走
+ */
+export const needsOverride = (c: Comp) => !!c.inherited && !!c.owner && !c.overridden
+
+/** 不会创建的组件 `components` 不给、只有大纲里有：补到组件树最后，不然页面上看不到它，会以为没有而再加一遍 */
+export function withOrphans(items: Comp[], nodes: ScsNode[] = []): Comp[] {
+  const have = new Set(items.map((c) => c.name))
+  const out: Comp[] = []
+  const add = (n: ScsNode, parent: string) => {
+    if (have.has(n.name)) return
+    const path = n.template || n.name
+    const scene = !!n.children?.length || !NOT_SCENE.test(n.class)
+    out.push({ path, name: n.name, class: n.class, parent, root: false, scene, created: 'blueprint', orphan: true })
+    for (const k of n.children ?? []) add(k, path)
+  }
+  for (const n of nodes) if (n.orphan) add(n, '')
+  return out.length ? [...items, ...out] : items
 }
 
 /** 旧桥接猜不出 SCS 组件是不是场景组件（bp.outline 不给），按类名认常见的非场景组件，其余当场景组件 */

@@ -366,6 +366,7 @@ export function ContainerHead({
   canAdd,
   canClear,
   busy,
+  off,
   onAdd,
   onClear,
 }: {
@@ -373,18 +374,24 @@ export function ContainerHead({
   canAdd: boolean
   canClear: boolean
   busy?: boolean
+  /** 按钮灰着的原因（悬停显示） */
+  off?: string
   onAdd: () => void
   onClear: () => void
 }) {
   const { ui } = h()
   return (
-    <div className="ue:flex ue:items-center ue:gap-1">
-      <span className="ue:min-w-24 ue:text-footnote ue:text-muted">
+    // 灰掉的按钮不接鼠标，原因挂在这一层才悬停得到
+    <div className="ue:flex ue:items-center ue:gap-1" title={off}>
+      {/* 右栏窄时先缩个数：不缩的话按钮会被挤到行尾那几个下面，点不到 */}
+      <span className="ue:w-24 ue:min-w-0 ue:truncate ue:text-footnote ue:text-muted">
         {count === undefined ? t('数组') : t('{n} 个元素', { n: count })}
       </span>
-      {canAdd && <ui.IconButton icon={CirclePlus} label={t('添加元素')} size="xs" disabled={busy} onClick={onAdd} />}
+      {canAdd && (
+        <ui.IconButton icon={CirclePlus} label={t('添加元素')} size="xs" disabled={busy || !!off} onClick={onAdd} />
+      )}
       {canClear && !!count && (
-        <ui.IconButton icon={Trash2} label={t('清空所有元素')} size="xs" disabled={busy} onClick={onClear} />
+        <ui.IconButton icon={Trash2} label={t('清空所有元素')} size="xs" disabled={busy || !!off} onClick={onClear} />
       )}
     </div>
   )

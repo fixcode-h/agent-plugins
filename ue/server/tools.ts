@@ -9,7 +9,7 @@ import { parseLuaPath } from './luapath.ts'
 import { getProject } from './registry.ts'
 import { PERF_DEFS } from './tools-perf.ts'
 import type { Target } from './types.ts'
-import { ASSET_ACTIONS, ASSET_TOOLS, assetAction, JOB_HINT } from './tools-asset.ts'
+import { ASSET_ACTIONS, ASSET_TOOLS, assetAction, JOB_HINT, TEXT_HINT } from './tools-asset.ts'
 import { out, str, TARGET, tool } from './toolkit.ts'
 import { mcpText } from './util.ts'
 import { bridgeNotice } from './bridge-notice.ts'
@@ -174,7 +174,7 @@ const DEFS = [
   ),
   tool(
     'ue_find',
-    '找对象：kind=actor 按名字前缀找关卡里的 Actor（不区分大小写，比对对象名和编辑器显示名，空前缀不返回）；kind=component 列出 Actor（path）的组件；kind=object 按类名（class）和名字前缀找活着的 UObject（子系统、GameInstance、GameState、PlayerController…）；kind=lua 找绑定了 Lua 模块的对象（UnLua 项目），module 按模块名包含的文字筛，也可以加 class、prefix，结果带模块名；module 写完整模块名时 pure 里还有这个 Lua 类的纯 Lua 实例（Lua 框架自己 new、不绑 UObject 的表），它的 ref（luaref:编号）可当 ue_get / ue_set / ue_lua 的 path 用，换一局游戏失效，反复用的写成匹配规则 {class:"lua:模块名", ident} 交给 ue_gm action=call；kind=asset 按类型和名字前缀找资源（path 是目录，默认 /Game；prefix 也可以直接给 /Game 路径或磁盘上 Content 里的路径，会拆成目录 + 名字；编辑器没开时自动用后台编辑器）；名字通配符、父类、多个目录、标签用 select（写法同批量的 select，如 select={path:"/Game", class:"Blueprint", name:"*Box*"}，只列出路径不操作，total 是选中总数，offset / limit 翻页）；kind=node 跨蓝图搜节点：query 是调用的函数名、读写的变量名、转换的类名或节点标题里的文字，path 是目录（默认 /Game）或 blueprint 指定一个蓝图，结果给蓝图路径、图名和节点 id（逐个加载蓝图来扫，partial=true 表示没扫完，缩小目录再搜）。',
+    '找对象：kind=actor 按名字前缀找关卡里的 Actor（不区分大小写，比对对象名和编辑器显示名，空前缀不返回）；kind=component 列出 Actor 或蓝图（path）的组件，inherited=true、没有 overridden 的是父蓝图的（owner 是哪个蓝图），只改这个蓝图用 ue_blueprint edit 的 set_component，直接 ue_set 它的 path 改的是父蓝图；kind=object 按类名（class）和名字前缀找活着的 UObject（子系统、GameInstance、GameState、PlayerController…）；kind=lua 找绑定了 Lua 模块的对象（UnLua 项目），module 按模块名包含的文字筛，也可以加 class、prefix，结果带模块名；module 写完整模块名时 pure 里还有这个 Lua 类的纯 Lua 实例（Lua 框架自己 new、不绑 UObject 的表），它的 ref（luaref:编号）可当 ue_get / ue_set / ue_lua 的 path 用，换一局游戏失效，反复用的写成匹配规则 {class:"lua:模块名", ident} 交给 ue_gm action=call；kind=asset 按类型和名字前缀找资源（path 是目录，默认 /Game；prefix 也可以直接给 /Game 路径或磁盘上 Content 里的路径，会拆成目录 + 名字；编辑器没开时自动用后台编辑器）；名字通配符、父类、多个目录、标签用 select（写法同批量的 select，如 select={path:"/Game", class:"Blueprint", name:"*Box*"}，只列出路径不操作，total 是选中总数，offset / limit 翻页）；kind=node 跨蓝图搜节点：query 是调用的函数名、读写的变量名、转换的类名或节点标题里的文字，path 是目录（默认 /Game）或 blueprint 指定一个蓝图，结果给蓝图路径、图名和节点 id（逐个加载蓝图来扫，partial=true 表示没扫完，缩小目录再搜）。',
     {
       kind: { type: 'string', enum: ['actor', 'component', 'object', 'lua', 'asset', 'node'] },
       prefix: { type: 'string' },
@@ -273,6 +273,8 @@ const DEFS = [
   tool(
     'ue_set',
     '改属性：path + prop（同 ue_get 的属性路径）+ value（JSON 值，或 UE 文本格式如 (X=1,Y=2,Z=3)）。**多个资源 / 组件改同一个属性时只调一次：paths=[全部路径]（或 select），不要逐个调、也不要并行发多次。**运行时对象的修改进操作记录、可用 ue_undo 撤回，停止 PIE 后不保留；同步属性在客户端改会被服务器盖掉，结果里 client=true 时改到服务器世界再试。资源（/Game/...）和编辑器里打开的关卡（没在 PIE）的修改只暂存在编辑器里（标脏），要用 ue_save 保存，保存前可 ue_undo 撤回。dryRun=true 只看改前改后、不真改。\n' +
+      '改蓝图类默认值、组件模板时，子蓝图和已放好的实例会跟着变（propagated 是个数），notPropagated 列的是自己单独改过、没跟着变的，要一起改就单独改它们。从父蓝图继承来的组件（ue_find kind=component 里 inherited=true、没有 overridden）不要直接改它的 path：那是父蓝图的，会连别的子蓝图一起改；只改这个蓝图用 ue_blueprint edit 的 set_component。\n' +
+      `${TEXT_HINT}\n` +
       '容器加删元素用 array，不整体替换（实例化子对象里的数据不会丢）：数组 add 末尾加、insert 在 index 前插、duplicate 复制第 index 个、remove 删第 index 个、clear 清空；add / insert 可带 value（新元素的值）或 class（元素是对象时新建这个类的内嵌子对象）。集合和映射按 key 增删：add / remove 给 key（元素或键），映射 add 可带 value 或 class；改映射已有键的值用 prop=名字[键] + value。\n' +
       '新建内嵌子对象（细节面板实例化属性的「选类」下拉，如输入触发器、修饰器、DataAsset 里的内嵌对象）：只给 class（原生类名或蓝图类路径），prop 可以是 Triggers[2] 这样的元素；结果里 created 是新子对象路径，接着用 ue_set path=created 改它的属性。集合 / 映射按键和 class 要 UELink 2.13。\n' +
       'UnLua 项目改 Lua 字段：写 lua（字段路径，同 ue_get）代替 prop；不写 path 时从全局表 _G 开始。只能改原值是数字、字符串、布尔或 nil 的字段，value 也只能是这几种（null 表示 nil），同样可以 ue_undo 撤回；表和函数用 ue_lua。' +
@@ -374,8 +376,8 @@ const DEFS = [
   ),
   tool(
     'ue_call',
-    '调函数：action=list 列出对象（path）上能调的函数（BlueprintCallable、Exec、标了 AgentPanel 元数据的）和参数；action=call 调 function，args 是对象（按参数名）或数组（按顺序）。返回值和输出参数在结果里。调用按 UE 页的运行时权限放行或请用户确认，不能自动撤回。' +
-      '编辑器函数库（UELink 2.16）：给 class（如 EditorStaticMeshLibrary、EditorAssetLibrary）不给 path，list 列它的静态函数（不知道类名时用 query 搜），call 调用；按「执行 Python」权限放行，包进编辑器事务，ue_undo 能撤。对一批资源各调一次用 select / paths，args 里写 "{path}" 代表当前资源（如 {StaticMesh: "{path}", LODCount: 3}）。',
+    '调函数：action=list 列出对象（path）上能调的函数（BlueprintCallable、Exec、标了 AgentPanel 元数据的）和参数，default 是没给时用的值，worldContext=true 的自动填、不用给，带 instead 的函数不能直接调、写了该用哪个工具；action=call 调 function，args 是对象（按参数名）或数组（按顺序）。返回值和输出参数在结果里；结果里有 defaulted 就是这几个参数没给、按零值跑的，多半是漏了，补上再调。调用按 UE 页的运行时权限放行或请用户确认，不能自动撤回。' +
+      '编辑器函数库（UELink 2.16）：给 class（如 EditorStaticMeshLibrary、MaterialEditingLibrary）不给 path，list 列它的静态函数（不知道类名时用 query 搜），call 调用；按「执行 Python」权限放行，包进编辑器事务，ue_undo 能撤。对一批资源各调一次用 select / paths，args 里写 "{path}" 代表当前资源（如 {StaticMesh: "{path}", LODCount: 3}）。',
     {
       action: { type: 'string', enum: ['list', 'call'] },
       path: { type: 'string' },
@@ -413,7 +415,7 @@ const DEFS = [
     '资源：通用读写和 DataTable。' +
       '读：describe（摘要）；export（整份属性和内嵌子对象，depth 限深、offset / limit 分页，file=true 写成文件只回路径）；refs（direction=dependencies 它用了谁 / referencers 谁用了它 / both，hard 只看硬引用，depth 层数）；validate（数据校验，paths 一次查多个）。' +
       '结构性操作（按权限确认，dryRun=true 只检查）：create 新建（class 默认 Blueprint 要给 parent；DataTable 给 rowStruct；也可以是 DataAsset 子类、曲线）；duplicate 复制到 to；rename 改名或移动到 to（引用它的资源一起改）；delete 删除（有引用方时拒绝并列出，force=true 强删）。改名和删除当场写盘，不用 ue_save；删错了用 ue_undo 还原。' +
-      'DataTable：rows 分页读行（filter 筛行名前缀或单元格文字）；row 读一行；set 改单元格（row + column + value；row 给数组或通配符、或 where {列: 值} 按别的列挑行时一次改多行，结果带改前改后，dryRun 演练；多张表或不同列用 items）；add / remove / duplicate（给 row 时是复制行）/ rename 增删行（to 是新行名）。' +
+      'DataTable：rows 分页读行（filter 筛行名前缀或单元格文字）；row 读一行；set 改单元格（row + column + value；row 给数组或通配符、或 where {列: 值} 按别的列挑行时一次改多行，结果带改前改后，dryRun 演练；多语言文字的写法见 help class=DataTable；多张表或不同列用 items）；add / remove / duplicate（给 row 时是复制行）/ rename 增删行（to 是新行名）。' +
       'import 导入 FBX、贴图等外部文件（files 磁盘路径 → to 目录，force 覆盖已有，先 dryRun）；reimport 按源文件重新导入。' +
       '没保存的改动：dirty 列出改了没保存的（mine 是这个对话改的）；revert 放弃改动（不写 packages 只放弃这个对话改的，找不回来）；保存用 ue_save。open 在编辑器里打开。' +
       'help 列出某个类型（class）有哪些专用动作和参数。属性读写用 ue_get / ue_set，蓝图的图表和成员用 ue_blueprint。编辑器没开时走后台编辑器（默认不自动起，先 ue_editor background_start）。' +
@@ -696,7 +698,7 @@ const DEFS = [
   ),
   tool(
     'ue_undo',
-    '撤回本对话做过的修改：运行时修改；还没保存的资源、蓝图和关卡修改（要从最近的一步开始按顺序撤，中间编辑器里有别的修改时会拒绝；撤完编辑器里又是没保存的状态，磁盘上已经存过的要再 ue_save 一次）；ue_save 和删除资源也能撤，撤回是把写盘前自动留的那份文件放回去、编辑器重新加载（PIE 在跑先 ue_editor pie_stop；要还原的世界分区地图正开着时先 open_map 换到别的图）。不写 id 列出本对话的修改记录（id、改了什么、能不能撤回）；写 id 撤回那一条。',
+    '撤回本对话做过的修改：运行时修改；还没保存的资源、蓝图和关卡修改（要从最近的一步开始按顺序撤，中间编辑器里有别的修改时会拒绝；撤完编辑器里又是没保存的状态，磁盘上已经存过的要再 ue_save 一次，结果里 needSave=true、needSavePackages 就是这几个；用户自己在编辑器里按 Ctrl+Z 撤掉的，直接标成已撤回）；ue_save 和删除资源也能撤，撤回是把写盘前自动留的那份文件放回去、编辑器重新加载（PIE 在跑先 ue_editor pie_stop；要还原的世界分区地图正开着时先 open_map 换到别的图）。不写 id 列出本对话的修改记录（id、改了什么、能不能撤回）；写 id 撤回那一条。',
     { id: { type: 'string' } },
     [],
     async (a, ctx) => {

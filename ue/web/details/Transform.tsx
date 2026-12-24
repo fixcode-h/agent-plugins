@@ -17,14 +17,24 @@ const LABELS: Record<string, () => string> = {
  * Actor 细节面板最上面的「变换」（UE 也是这样）：位置、旋转、缩放其实是根组件的 RelativeLocation 等，
  * 这里读根组件、改也改根组件（走同一套改值、重置）
  */
-export function Transform({ root, q, openRef }: { root: string; q: string; openRef: DetailsApi['openRef'] }) {
+export function Transform({
+  root,
+  q,
+  openRef,
+  onLeftBehind,
+}: {
+  root: string
+  q: string
+  openRef: DetailsApi['openRef']
+  onLeftBehind: (prop: string, paths: string[]) => void
+}) {
   const { project, target } = useUe()
   const [open, setOpen] = useState(() => remember('open:transform', true))
   const data = useLoad(
     () => op<{ props: Prop[] }>(project.id, 'props', { path: root, filter: 'Relative', maxChars: 400 }, target),
     [root, target.instance, target.world],
   )
-  const api = useDetailsApi(root, { q: '', reload: () => void data.reload(), openRef })
+  const api = useDetailsApi(root, { q: '', reload: () => void data.reload(), openRef, onLeftBehind })
   const rows = (data.data?.props ?? [])
     .filter((p) => LABELS[p.name])
     .map((p) => ({ ...nodeOf(p), label: LABELS[p.name]() }))

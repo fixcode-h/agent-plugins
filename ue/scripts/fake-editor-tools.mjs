@@ -1,8 +1,24 @@
 // 假桥接里的编辑器小工具（UELink 2.4：config.*、tags.*、asset.redirectors、editor.spawn / destroy），冒烟测试用。
 // 单独一个文件，fake-bridge.mjs 只把它展开进 ops。
+/** /info 报的世界：编辑器，加上开着的 PIE */
+export const worldsOf = (map) => [
+  { id: 'editor', type: 'Editor', netMode: 'Standalone', map: map.package.split('/').pop() },
+  ...(map.pie
+    ? [
+        {
+          id: 'pie0',
+          type: 'PIE',
+          netMode: 'ListenServer',
+          pieInstance: 0,
+          map: (map.pieMap || map.package).split('/').pop(),
+        },
+      ]
+    : []),
+]
+
 export function editorToolOps(state) {
   state.tools = { spawned: [], destroyed: [], fixed: false }
-  // 编辑器打开的地图和 PIE（UELink 2.22 editor.map、pie）：/info 的 worlds 按它算（fake-bridge.mjs），默认 Town + PIE 在跑
+  // 编辑器打开的地图和 PIE（UELink 2.22 editor.map、pie）：/info 的 worlds 按它算（worldsOf），默认 Town + PIE 在跑
   const MAPS = ['/Game/Maps/Town', '/Game/Maps/Arena', '/Game/Test/Arena']
   state.map = { package: '/Game/Maps/Town', pie: true, pieMap: '', dirty: [], last: undefined }
   const short = (p) => p.split('/').pop()

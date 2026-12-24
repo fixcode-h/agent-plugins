@@ -43,7 +43,8 @@ export function describe(op: string, args: Record<string, unknown>) {
     case 'asset.delete':
       return `${t('删除')} ${args.path}${args.force ? ` · ${t('强删（引用它的资源会断开）')}` : ''}`
     case 'asset.undo':
-      return `${t('撤回')} ${args.path ?? ''} · ${args.tx}`
+      // 批量撤回没有单独的序号
+      return `${t('撤回')} ${args.path ?? ''}${args.tx === undefined ? '' : ` · ${args.tx}`}`
     case 'asset.redirectors':
       return `${t('修复重定向器')} ${args.path}`
     case 'asset.import':

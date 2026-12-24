@@ -61,7 +61,7 @@ export const UE_GUIDES: Record<string, Guide> = {
     useWhen:
       '验证改一个数值能不能修好问题、调整资源默认值、给数组或映射加删一项、给实例化属性新建子对象（如输入触发器）时；拿不准值写得对不对先 dryRun=true 看改前改后；资源的修改之后要 ue_save 才写盘；同一处修改作用到多个资源用 paths / select 一次改',
     avoidWhen:
-      'Lua 里的表和函数用 ue_lua；改蓝图逻辑用 ue_blueprint；结果提醒资源由 AssetForge 配置管着时，要保留的改动改配置再 ue_forge import',
+      'Lua 里的表和函数用 ue_lua；改蓝图逻辑、只在这个蓝图里改父蓝图继承来的组件用 ue_blueprint；结果提醒资源由 AssetForge 配置管着时，要保留的改动改配置再 ue_forge import',
     group: RUN,
   },
   ue_lua: {

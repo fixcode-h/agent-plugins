@@ -13,7 +13,7 @@
     "tables/web/src/components/tables/TableView.tsx::TableView": 1008,
     "tables/web/src/components/tables/use-grid-edit.tsx::useGridEdit": 346,
     "tables/web/src/pages/TablesPage.tsx::Workbench": 585,
-    "ue/scripts/fake-bridge.mjs::startFakeBridge": 802,
+    "ue/scripts/fake-bridge.mjs::startFakeBridge": 800,
     "ue/scripts/fake-trace.mjs::traceOps": 424,
     "ue/web/obj-kit/MemberPane.tsx::MemberPane": 331,
     "ue/web/sections/assets/Folders.tsx::AssetFolders": 353,

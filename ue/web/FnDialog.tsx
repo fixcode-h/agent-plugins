@@ -4,7 +4,7 @@ import { op, useAction } from './api.ts'
 import { useUe } from './ctx.tsx'
 import { h, t } from './host.ts'
 import { ObjectArg } from './ObjectArg.tsx'
-import { Badge, Term } from './ui.tsx'
+import { Badge, Note, Term } from './ui.tsx'
 
 export interface FnParam {
   name: string
@@ -14,6 +14,10 @@ export interface FnParam {
   /** 对象参数能赋的类（桥接 1.9.0 起） */
   objectClass?: string
   objectClassPath?: string
+  /** 函数声明的默认值（UE 文本）：不填就用它（UELink 2.29 起） */
+  default?: string
+  /** 世界上下文参数：UE 自动填，不用人给（UELink 2.29 起） */
+  worldContext?: boolean
 }
 export interface Fn {
   name: string
@@ -26,6 +30,8 @@ export interface Fn {
   access?: 'public' | 'protected' | 'private'
   /** 蓝图可调（BlueprintCallable、Exec、标了 AgentPanel）；旧桥接只列这些，没有这个字段 */
   blueprint?: boolean
+  /** 有专门操作的引擎函数，UE 不让直接调：写的是该改用哪个 */
+  instead?: string
 }
 export interface FnResult {
   ok: boolean
@@ -33,7 +39,16 @@ export interface FnResult {
   out?: Record<string, unknown>
   error?: string
   ms?: number
+  /** 没给又没有声明默认值、按零值跑的参数（UELink 2.29 起） */
+  defaulted?: string[]
 }
+
+/** 要人填的参数：输出参数、UE 自己填的世界上下文不算 */
+export const inputsOf = (fn: Fn) => fn.params.filter((p) => !p.out && !p.worldContext)
+
+/** 参数框里的占位文字：不填会用什么值，比类型有用；没声明默认值时写类型 */
+const hintOf = (p: FnParam) =>
+  p.default ? t('默认 {v}', { v: p.default }) : p.objectClass ? t('{c} 的对象路径', { c: p.objectClass }) : p.type
 
 const fmt = (v: unknown) => (typeof v === 'string' ? v : JSON.stringify(v, null, 2))
 
@@ -63,21 +78,27 @@ export function FnDialog({
   const { ui, cn } = h()
   const { busy, run } = useAction()
   const [picking, setPicking] = useState('')
-  const ins = fn.params.filter((p) => !p.out)
+  const ins = inputsOf(fn)
   const outs = fn.params.filter((p) => p.out)
   const exec = () =>
     run('call', async () => {
-      // 空着的参数不发：桥接用默认值（零值）
+      // 空着的参数不发：UE 用函数声明的默认值，没声明的按零值跑（defaulted 里说是哪几个）
       const given = Object.fromEntries(Object.entries(args).filter(([, v]) => v.trim() !== ''))
       const started = performance.now()
       try {
-        const r = await op<{ ret?: unknown; out?: Record<string, unknown>; ms?: number }>(
+        const r = await op<{ ret?: unknown; out?: Record<string, unknown>; ms?: number; defaulted?: string[] }>(
           project.id,
           'call',
           { path, function: fn.name, args: given, ...(fn.blueprint === false ? { any: true } : {}) },
           target,
         )
-        setResult({ ok: true, ret: r.ret, out: r.out, ms: r.ms ?? performance.now() - started })
+        setResult({
+          ok: true,
+          ret: r.ret,
+          out: r.out,
+          ms: r.ms ?? performance.now() - started,
+          defaulted: r.defaulted,
+        })
       } catch (e) {
         setResult({ ok: false, error: (e as Error).message, ms: performance.now() - started })
       }
@@ -127,13 +148,16 @@ export function FnDialog({
                     className="ue:flex-1"
                     value={args[p.name] ?? ''}
                     onChange={(e: { target: { value: string } }) => setArgs({ ...args, [p.name]: e.target.value })}
-                    options={[{ value: '', label: t('默认') }, ...p.enum.map((v) => ({ value: v, label: v }))]}
+                    options={[
+                      { value: '', label: p.default ? hintOf(p) : t('默认') },
+                      ...p.enum.map((v) => ({ value: v, label: v })),
+                    ]}
                   />
                 ) : (
                   <ui.Input
                     size="sm"
                     className="ue:flex-1 ue:font-mono"
-                    placeholder={p.objectClass ? t('{c} 的对象路径', { c: p.objectClass }) : p.type}
+                    placeholder={hintOf(p)}
                     value={args[p.name] ?? ''}
                     onChange={(e: { target: { value: string } }) => setArgs({ ...args, [p.name]: e.target.value })}
                     onKeyDown={(e: { key: string; preventDefault: () => void }) => {
@@ -186,6 +210,13 @@ export function FnDialog({
                 </span>
               )}
             </div>
+            {!!result.defaulted?.length && (
+              <Note>
+                {t('这几个参数没给、按零值跑的，多半是漏了，补上再执行一次：{list}', {
+                  list: result.defaulted.join('、'),
+                })}
+              </Note>
+            )}
             {!result.ok && (
               <Term className="ue:max-h-40">
                 <pre className="ue:whitespace-pre-wrap ue:text-danger">{result.error}</pre>

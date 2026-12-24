@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useUe } from '../../../ctx.tsx'
 import { t } from '../../../host.ts'
 import { useKept } from '../../../keep.ts'
@@ -12,7 +12,7 @@ import { CompPanel } from './CompPanel.tsx'
 import { GraphPane } from './GraphPane.tsx'
 import { closeTab, defaultGraph, openTab, resolveView, type BpView } from './model.ts'
 import { MyBlueprint } from './MyBlueprint.tsx'
-import { useBpData } from './use-bp.ts'
+import { useBpData, usePickedComp } from './use-bp.ts'
 
 /** 图表页签：按资源记（切资源就换一套） */
 interface Tabs {
@@ -44,14 +44,7 @@ export function BlueprintLayout(p: LayoutProps) {
 
   const actor = data.comps === null ? (data.online ? false : undefined) : data.comps === undefined ? undefined : true
   const view = resolveView(want, actor)
-  const picked = data.comps?.find((c) => c.path === comp)
-
-  // 刷新、切回来后选中的组件没了：回到资源本身
-  useEffect(() => {
-    if (comp && data.comps !== undefined && !data.comps?.some((c) => c.path === comp)) onComp('')
-    // 只在组件读回来时判断
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [data.comps])
+  const picked = usePickedComp(data.comps, comp, onComp)
 
   const pickView = (v: BpView) => {
     setView(v)
@@ -89,7 +82,7 @@ export function BlueprintLayout(p: LayoutProps) {
         picked={node}
         onPick={setNode}
         onCompiled={() => {
-          data.reload()
+          void data.reload()
           onChanged?.()
         }}
       />
@@ -127,7 +120,7 @@ export function BlueprintLayout(p: LayoutProps) {
             name={assetName(path)}
             items={data.comps}
             online={data.online}
-            selected={comp}
+            selected={picked?.path ?? comp}
             onSelect={pickComp}
           />
         ),
@@ -147,6 +140,10 @@ export function BlueprintLayout(p: LayoutProps) {
             node={view === 'graph' ? node : ''}
             onNode={setNode}
             onOpen={onOpen}
+            onOwned={() => {
+              onChanged?.()
+              return data.reload()
+            }}
             hint={hint}
             marks={marks}
           />

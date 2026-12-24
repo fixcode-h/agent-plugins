@@ -6,9 +6,10 @@ import { createServer } from 'node:http'
 import path from 'node:path'
 import { makeCsv, makeMemReport } from './perf-fixtures.mjs'
 import { makeDetails } from './fake-details.mjs'
+import { objects229, ops229 } from './fake-229.mjs'
 import { luaDevOps } from './fake-lua-dev.mjs'
 import { assetOps, assetOps228 } from './fake-assets.mjs'
-import { editorToolOps } from './fake-editor-tools.mjs'
+import { editorToolOps, worldsOf } from './fake-editor-tools.mjs'
 import { traceOps } from './fake-trace.mjs'
 
 /** 写名片，返回它的路径；没有值的字段 JSON 里不会出现（真桥接也是没有就不写） */
@@ -34,7 +35,7 @@ function writeCard(root, fields) {
  * bridge：名片上的桥接版本（默认 1.0.0，冒烟测试按它测旧桥接的提示；看 trace 视图要 1.5.0 以上，Lua 那层按 2.9.0 的接口）；
  * features：名片上的能力名（bp.layout 这类不是操作的能力只在名片上）；
  * heartbeat：起心跳端口（名片 alivePort，fake-heartbeat.mjs）；
- * v228：资源操作按 UELink 2.28 的真实回包回答（用户现在装的就是它），名片版本默认也写 2.28.0；
+ * v228：按 UELink 2.28 的真实回包回答（用户现在装的就是它），名片版本默认也写 2.28.0；不写就是 2.29 的回包（fake-229.mjs）；
  * worlds：/info 报的世界（默认编辑器 + 一个 PIE；只给编辑器世界就是「编辑器开着、游戏没运行」）
  */
 export async function startFakeBridge(
@@ -80,7 +81,7 @@ export async function startFakeBridge(
   const HERO = '/Game/Maps/UEDPIE_0_Town.Town:PersistentLevel.BP_Hero_C_1'
   const GI = '/Engine/Transient.GameEngine_0:BP_LuaGameInstance_C_0'
   const BP = '/Game/BP_Hero'
-  const details = makeDetails(HERO)
+  const details = makeDetails(HERO, v228 ? {} : objects229(BP))
   const packageOf = (p) => String(p ?? '').split('.')[0]
   // 假桥接的 Lua：对象实例表 / 全局表按 keys 往下取（和真桥接一样数字键写成数字）
   const luaRoot = (a) => {
@@ -786,7 +787,7 @@ export async function startFakeBridge(
     ops,
     luaDevOps({ state, hero: HERO, gi: GI, bp: BP, luaRoot, luaWalk, luaDesc }),
     traceOps(root),
-    v228 && assetOps228(state, root, BP),
+    v228 ? assetOps228(state, root, BP) : ops229({ ...ops }, { state, root, bp: BP, details }),
     extraOps,
   )
   // 值写成 undefined 的是这一版没有的操作：/info 里也不能列出来
@@ -806,20 +807,8 @@ export async function startFakeBridge(
         lua: { available: true, version: 'Lua 5.4.6' },
         ops: Object.keys(ops),
         ...(extensions ? { extensions } : {}),
-        worlds: worlds ?? [
-          { id: 'editor', type: 'Editor', netMode: 'Standalone', map: state.map.package.split('/').pop() },
-          ...(state.map.pie
-            ? [
-                {
-                  id: 'pie0',
-                  type: 'PIE',
-                  netMode: 'ListenServer',
-                  pieInstance: 0,
-                  map: (state.map.pieMap || state.map.package).split('/').pop(),
-                },
-              ]
-            : []),
-        ],
+        ...(!v228 && { batchOps: ['set', 'asset.undo'] }),
+        worlds: worlds ?? worldsOf(state.map),
       })
     let body = ''
     req.on('data', (d) => (body += d))
@@ -830,7 +819,7 @@ export async function startFakeBridge(
           return send(200, { ok: false, error: `这个进程不支持 ${op}（编辑器专用的操作要在编辑器或后台编辑器里执行）` })
         send(200, { ok: true, ...ops[op](args ?? {}) })
       } catch (e) {
-        send(200, { ok: false, error: e.message })
+        send(200, { ok: false, error: e.message, ...e.fields })
       }
     })
   })

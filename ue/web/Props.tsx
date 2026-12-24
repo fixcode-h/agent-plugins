@@ -1,4 +1,4 @@
-import { ArrowLeft, ChevronRight, Copy, MessageSquare } from 'lucide-react'
+import { ArrowLeft, ChevronRight, Copy, MessageSquare, X } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { op, show, useLoad } from './api.ts'
 import { useUe } from './ctx.tsx'
@@ -11,8 +11,9 @@ import { CdoNote } from './CdoNote.tsx'
 import { Functions } from './Functions.tsx'
 import { Details } from './details/Details.tsx'
 import { useDetailsApi } from './details/api.ts'
+import type { InheritedComp } from './details/inherited.ts'
 import { Transform } from './details/Transform.tsx'
-import { isRuntimePath, looksLikePath, type Prop } from './details/model.ts'
+import { behindTarget, isRuntimePath, looksLikePath, type Prop } from './details/model.ts'
 import type { OpenHow } from './details/RefChip.tsx'
 import type { World } from '../server/types.ts'
 
@@ -28,6 +29,7 @@ export function Props({
   title,
   onOpen,
   readOnlyHint,
+  inherited,
   cdo,
   viewOnly,
   bar,
@@ -46,6 +48,8 @@ export function Props({
    */
   onOpen?: (path: string, via?: string, how?: OpenHow) => void
   readOnlyHint?: string
+  /** 蓝图页里继承来的组件：当前蓝图还没有自己的一份时，改动只在当前蓝图留一份，不写父蓝图的模板 */
+  inherited?: InheritedComp
   /** 运行时对象页：选到资源默认值（Default__）时醒目提示，给「改运行中的实例」（界面优化第 2 条） */
   cdo?: boolean
   /** 只看不改（对话里点 .uasset 弹出的查看窗口，那里没有保存、放弃改动的地方）：不出改值、函数、固定到监视 */
@@ -75,6 +79,7 @@ export function Props({
   // 装了 UnLua 的项目（桥接编进了 Lua 支持）：运行时对象多一个「Lua」页签看它的 Lua 实例表
   const hasLua = !!inst?.lua && isRuntimePath(path)
   const [warn, setWarn] = useState('')
+  const [behind, setBehind] = useState<{ prop: string; paths: string[] } | null>(null)
   const data = useLoad(
     () =>
       op<{
@@ -111,6 +116,8 @@ export function Props({
     q: '',
     reload: () => void data.reload(),
     onReplicatedClient: setWarn,
+    onLeftBehind: (prop, paths) => setBehind(paths.length ? { prop, paths } : null),
+    inherited,
     openRef,
     viewOnly,
   })
@@ -201,6 +208,16 @@ export function Props({
           <Note tone="info">{readOnlyHint || banner}</Note>
         </div>
       )}
+      {inherited && !inherited.own && (
+        <div className="ue:border-b ue:border-line ue:px-4 ue:py-2">
+          <Note tone="info">
+            {t(
+              '这个组件是从父蓝图 {bp} 继承来的。在这里改，只在当前蓝图留一份自己的，父蓝图和别的子蓝图不变；数组加删元素要等有了自己的一份（先改一个值）。',
+              { bp: shortName(inherited.owner) },
+            )}
+          </Note>
+        </div>
+      )}
       {moreTab && more?.some((m) => m.id === moreTab) ? (
         more.find((m) => m.id === moreTab)!.view
       ) : tab === 'lua' && hasLua ? (
@@ -234,11 +251,21 @@ export function Props({
               </Note>
             </div>
           )}
+          {behind && <LeftBehind {...behind} onOpen={onOpen} onClose={() => setBehind(null)} />}
           <Details
             props={props}
             api={api}
             loading={data.loading}
-            top={(q) => rootComp && <Transform root={rootComp} q={q} openRef={openRef} />}
+            top={(q) =>
+              rootComp && (
+                <Transform
+                  root={rootComp}
+                  q={q}
+                  openRef={openRef}
+                  onLeftBehind={(prop, paths) => setBehind(paths.length ? { prop, paths } : null)}
+                />
+              )
+            }
             footer={
               <>
                 {data.error && (
@@ -257,6 +284,57 @@ export function Props({
         </>
       )}
       {chat.dialog}
+    </div>
+  )
+}
+
+/** UE 每次改动最多列这么多处没跟着变的（protocol.md 的 notPropagated）：列满了说明可能还有 */
+const BEHIND_MAX = 10
+
+/**
+ * 改了默认值，自己单独改过这个值的子蓝图和已放好的实例不跟着变：列出来，不然会以为都改好了。
+ * 每条是「路径（为什么）」，路径能点开去单独改
+ */
+function LeftBehind({
+  prop,
+  paths,
+  onOpen,
+  onClose,
+}: {
+  prop: string
+  paths: string[]
+  onOpen?: (path: string) => void
+  onClose: () => void
+}) {
+  const { ui } = h()
+  return (
+    <div className="ue:border-b ue:border-line ue:px-4 ue:py-2">
+      <Note action={<ui.IconButton icon={X} size="xs" label={t('关闭')} onClick={onClose} />}>
+        {paths.length < BEHIND_MAX
+          ? t('{p} 改好了，但有 {n} 处没有跟着变，要一起改就单独改它们：', { p: prop, n: paths.length })
+          : t('{p} 改好了，但至少有 {n} 处没有跟着变，要一起改就单独改它们：', { p: prop, n: paths.length })}
+        <ul className="ue:mt-1 ue:max-h-40 ue:overflow-y-auto ue:font-mono ue:text-caption">
+          {paths.map((x) => {
+            const at = x.split('（')[0]
+            return (
+              <li key={x} className="ue:break-all">
+                {onOpen && looksLikePath(at) ? (
+                  <button
+                    type="button"
+                    className="ue:cursor-pointer ue:text-left ue:break-all ue:text-accent-text ue:hover:underline"
+                    onClick={() => onOpen(behindTarget(at))}
+                  >
+                    {at}
+                  </button>
+                ) : (
+                  at
+                )}
+                <span className="ue:text-subtle">{x.slice(at.length)}</span>
+              </li>
+            )
+          })}
+        </ul>
+      </Note>
     </div>
   )
 }

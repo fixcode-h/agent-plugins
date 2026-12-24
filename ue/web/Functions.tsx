@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { op, useLoad } from './api.ts'
 import { useUe } from './ctx.tsx'
 import { Caret } from '@panel/web/src/components/ui/tree/caret'
-import { FnDialog, type Fn, type FnResult } from './FnDialog.tsx'
+import { FnDialog, inputsOf, type Fn, type FnResult } from './FnDialog.tsx'
 import { t } from './host.ts'
 import { Badge, ErrorText } from './ui.tsx'
 import { SearchBox } from '@panel/web/src/components/ui/search-box'
@@ -90,14 +90,14 @@ export function Functions({ path }: { path: string }) {
                     <li key={keyOf(f)}>
                       <button
                         type="button"
+                        disabled={!!f.instead}
                         onClick={() => setOpen(f)}
-                        className="ue:group ue:flex ue:w-full ue:cursor-pointer ue:items-center ue:gap-2 ue:py-2 ue:pr-3 ue:pl-7 ue:text-left ue:hover:bg-hover"
+                        className="ue:group ue:flex ue:w-full ue:cursor-pointer ue:items-center ue:gap-2 ue:py-2 ue:pr-3 ue:pl-7 ue:text-left ue:hover:bg-hover ue:disabled:cursor-default ue:disabled:opacity-50 ue:disabled:hover:bg-transparent"
                       >
                         <span className="ue:shrink-0 ue:font-mono ue:text-footnote ue:text-fg">{f.name}</span>
                         <span className="ue:min-w-0 ue:truncate ue:font-mono ue:text-caption ue:text-subtle">
                           (
-                          {f.params
-                            .filter((p) => !p.out)
+                          {inputsOf(f)
                             .map((p) => `${p.type} ${p.name}`)
                             .join(', ')}
                           ){f.ret ? ` → ${f.ret}` : ''}
@@ -111,6 +111,11 @@ export function Functions({ path }: { path: string }) {
                           className={`ue:h-3.5 ue:w-3.5 ue:shrink-0 ue:text-subtle ue:group-hover:text-fg ${g.id === EVENTS ? '' : 'ue:ml-auto'}`}
                         />
                       </button>
+                      {f.instead && (
+                        <p className="ue:-mt-1 ue:pr-3 ue:pb-2 ue:pl-7 ue:text-caption ue:text-subtle">
+                          {t('不能直接调：{why}', { why: f.instead })}
+                        </p>
+                      )}
                     </li>
                   ))}
                 </ul>

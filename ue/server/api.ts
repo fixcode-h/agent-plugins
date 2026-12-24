@@ -394,7 +394,8 @@ async function route(req: Request): Promise<Response> {
       }
     }
   } catch (e) {
-    // 出错原样给网页显示（面板硬规则）
-    return json({ error: (e as Error).message }, 400)
+    // 出错原样给网页显示（面板硬规则）；开 PIE 被编不过的蓝图拦下时带上名单，网页据此弹「仍然开」的确认
+    const broken = (e as { body?: Record<string, unknown> }).body?.brokenBlueprints
+    return json({ error: (e as Error).message, ...(Array.isArray(broken) && { brokenBlueprints: broken }) }, 400)
   }
 }

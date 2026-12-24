@@ -42,6 +42,10 @@ const BP_ACTIONS = ['outline', 'graph', 'node_search', 'edit', 'help']
 /** 蓝图的几种资源类：它们的专用动作都在 ue_blueprint */
 const BLUEPRINT_CLASSES = ['blueprint', 'widgetblueprint', 'animblueprint', 'blueprintgeneratedclass']
 
+/** 多语言文字怎么写：ue_set、蓝图默认值、DataTable 单元格都一样 */
+export const TEXT_HINT =
+  '多语言文字（FText）只改内容时写普通文字，key 由 UE 处理；要自己定就写 NSLOCTEXT("命名空间", "key", "文字")、LOCTABLE("字符串表路径", "key")，不翻译的写 INVTEXT("文字")。原来来自字符串表的写普通文字会被拒绝：去改表里那一条（UELink 2.29）。'
+
 const HELP: Record<string, unknown> = {
   通用: {
     说明: '对任何资源都能用。属性读写用 ue_get / ue_set（path 写资源路径，prop 写属性路径）',
@@ -67,7 +71,7 @@ const HELP: Record<string, unknown> = {
     },
   },
   DataTable: {
-    说明: '行编辑；改动包在编辑器事务里，set 可以 ue_undo 撤回',
+    说明: `行编辑；改动包在编辑器事务里，set 可以 ue_undo 撤回。${TEXT_HINT}`,
     动作: {
       rows: 'path, filter?, offset?, limit?',
       row: 'path, row',
@@ -200,18 +204,21 @@ export async function assetAction(a: Record<string, unknown>, ctx: OpCtx): Promi
 }
 
 const EDIT_HELP = `ops 是操作数组，整批在一个编辑器事务里执行，任一步失败整批取消。每个操作 {op, ...}：
-成员：add_variable {name, type, default?, category?, instanceEditable?, replicated?, exposeOnSpawn?}；set_variable {name, type?, rename?, default?, …同上}；remove_variable {name, force?}；add_function {name, inputs?:[{name,type}], outputs?:[{name,type}], pure?}；remove_function {name, force?}。
-类设置：add_interface / remove_interface {interface}；reparent {parent, force?}（换到不是原父类子类的类时会丢继承来的变量和组件，默认失败并列出，看过确认再 force: true）；set_default {prop, value}（类默认值，prop 同 ue_get）。
+成员：add_variable {name, type, default?, category?, instanceEditable?, replicated?, exposeOnSpawn?}；set_variable {name, type?, rename?, default?, …同上}；remove_variable {name, force?}；add_function {name, inputs?:[{name,type}], outputs?:[{name,type}], pure?}（和父类可重写的函数同名就是重写它，回 override: true，这时不能给 inputs / outputs）；remove_function {name, force?}。
+类设置：add_interface {interface}；remove_interface {interface, keepFunctions?}（keepFunctions: true 留下已经实现的函数）；reparent {parent, force?}（换到不是原父类子类的类时会丢继承来的变量和组件，默认失败并列出，看过确认再 force: true，换完丢了什么在 dataLoss；控件、动画、接口、函数库、Actor、普通对象之间不能换，force 也不行）；set_default {prop, value}（类默认值，prop 同 ue_get）。
 组件：add_component {name, class, parent?, asRoot?}（不写 parent 挂在场景根下面，parent 可以是父蓝图或 C++ 的组件；要换掉场景根才写 asRoot: true）；remove_component {name, force?}；set_component {name, prop, value}（继承来的组件也能改，只影响这个蓝图）。
 一条改多个：set_variable / remove_variable / remove_function / set_component / remove_component 的 name 可给数组，每项可写通配符（* ?，不分大小写）；组件另可 componentClass（组件类，含子类），不写 name 就是这个类的全部组件；remove_node 的 node 可给 id 数组。展开后在同一个事务里逐个做，任一个失败整批取消；结果带 count 和 each。
-改属性（set_component / set_default）：props {属性路径: 值} 一次改多个属性；where 是期望的当前值（用 props 时写 {属性路径: 期望值}），对不上的跳过（skipped）；结果带 prev 和 value，演练也有，可以先看改前改后。
+改属性（set_component / set_default）：props {属性路径: 值} 一次改多个属性；where 是期望的当前值（用 props 时写 {属性路径: 期望值}），对不上的跳过（skipped）；结果带 prev 和 value，演练也有，可以先看改前改后。改默认值时子蓝图和已放好的实例会跟着变（propagated 是个数），notPropagated 列的是自己单独改过、没跟着变的：要一起改就单独改它们。
 没有才加：add_variable / add_function / add_component / add_interface 加 ifMissing: true，已经有了就跳过，同一组操作可以重跑。
-节点（graph 不写是事件图）：add_node {graph?, as?, spawner 或 kind, x?, y?, comment?, pins?:{引脚名:默认值}}，kind 有 call {function:"类名.函数名"}、get / set {variable}、branch、sequence、cast {class}、self、event {name:"BeginPlay"}、custom_event {name, inputs?}、macro {macro:"ForEachLoop"}，其余先 node_search 拿 spawner；remove_node {node, force?}；set_pin {pin:"节点.引脚", value}；connect {from:"节点.引脚", to:"节点.引脚", replace?}；disconnect {from, to?}（不写 to 断开全部连线）；move {node, x, y}；comment {graph?, text, nodes?:[节点]}。
+节点（graph 不写是事件图）：add_node {graph?, as?, spawner 或 kind, x?, y?, comment?, pins?:{引脚名:默认值}}，kind 有 call {function:"类名.函数名"}、get / set {variable}、branch、sequence、cast {class}、self、event {name:"BeginPlay"}、custom_event {name, inputs?}、macro {macro:"ForEachLoop"}，其余先 node_search 拿 spawner；remove_node {node, force?}；set_pin {pin:"节点.引脚", value}；connect {from:"节点.引脚", to:"节点.引脚", replace?}；disconnect {from, to?}（不写 to 断开全部连线）；move {node, x, y}；comment {graph?, text, nodes?:[节点]}。add_node 给了 pins 时回 defaults（写进去之后的值）；set_pin 的引脚连着线时回 note：写的默认值要断开那条线才起作用。
 不弄断原来的逻辑（下面说的默认失败、existing、broke 要 UELink 2.29；旧版直接断掉、直接删，不报，也不认 replace / force / asRoot。结果带 note 说是旧版时，没报错不等于没断，按它说的读回来核对）：
 - 执行线一个输出只能接一处。connect 会顶掉原来的执行线时默认失败并说原来接着谁：先把新节点插进去再接回原来那个（A→新、新→原来的），确实不要原来那条才 replace: true；顶掉的写在 broke 里，要检查。
 - 一个蓝图里同名事件只有一个。add_node event 时已经有了就返回原来那个节点（existing: true），then 是它现在接着谁：接在那条线的末尾或中间，不要直接从事件重新接一条把它顶掉。
-- 删变量、组件、函数、节点或改变量类型时，有节点在用会失败并列出图名和节点 id：先改掉那些用处再删；确实要连着断掉才 force: true，结果里 removedNodes / brokenLinks 是断了哪些。
-类型：bool、int、int64、float、byte、name、string、text、结构体名（Vector、Transform、自定义结构）、枚举名、类名（对象引用）、class<类>、soft<类>，可套 array<> / set<> / map<键,值>。
+- 删变量、组件、函数、节点或改变量类型时，有节点在用会失败并列出图名和节点 id：先改掉那些用处再删；确实要连着断掉才 force: true，结果里 removedNodes / brokenLinks 是断了哪些；stillUsedBy 是别的蓝图里还在用它的地方，force 不会改它们，它们会编不过，要接着去改。
+- 删节点时执行线一进一出的会自动把前后接上，接了什么在 reconnected。
+- 正在 PIE 时 edit、编译都会拒绝，演练也拒绝：先停 PIE（ue_editor pie_stop）。
+类型：bool、int、int64、float、byte、name、string、text、结构体名（Vector、Transform、自定义结构）、枚举名、类名（对象引用）、class<类>、soft<类>，可套 array<> / set<> / map<键,值>。类名写短名对上好几个类时会报错并列出路径（加组件、换父类、转换节点、变量类型、类名.函数名都一样）：照列出来的完整路径写。
+${TEXT_HINT}
 节点用 id（graph 结果里 # 后那段）或本批 add_node 的 as 名引用；引脚别名 exec / then / self / return；不给位置自动排。
 没有加、改、删成的和真改了的都在每步结果里：结果写 unchanged 的是本来就这样，没有动。`
 
@@ -256,9 +263,9 @@ async function compileBatch(a: Record<string, unknown>, ctx: OpCtx) {
 export const ASSET_TOOLS = [
   tool(
     'ue_blueprint',
-    '读写蓝图（path 是蓝图资源路径 /Game/...；普通蓝图：Actor、组件、对象、函数库、接口）。由粗到细读：action=outline 大纲（父类、接口、变量、组件树、各张图和函数的入参出参、编译状态和上次的错误）；action=graph 读一张图（graph 是图名，不写是事件图）：默认给伪代码（沿执行线一行一句，行尾 #节点id，@id.引脚 指某个节点的输出），format=json 给节点和引脚连线（offset / limit 分页，around=节点id + hops 只取周围几跳），node=节点id 看一个节点的全部引脚。' +
+    '读写蓝图（path 是蓝图资源路径 /Game/...；普通蓝图：Actor、组件、对象、函数库、接口）。由粗到细读：action=outline 大纲（父类、接口、变量、组件树、各张图和函数的入参出参、编译状态和上次的错误；父蓝图的组件在 inheritedComponents，owner 是它的值存在哪个蓝图里、overridden=true 是这个蓝图已经有自己的一份，要改用 edit 的 set_component，只影响这个蓝图；orphan=true 的组件从根走不到，运行时不会创建）；action=graph 读一张图（graph 是图名，不写是事件图）：默认给伪代码（沿执行线一行一句，行尾 #节点id，@id.引脚 指某个节点的输出），format=json 给节点和引脚连线（offset / limit 分页，around=节点id + hops 只取周围几跳），node=节点id 看一个节点的全部引脚。' +
       'action=node_search 按 query 查能放的节点，spawner 给 add_node 用。' +
-      'action=edit 按操作列表修改（改完自动编译，返回每步结果、新节点 id、编译错误及节点 id、受影响的子类）；dryRun=true 演练（真实执行和编译后取消，不留改动），复杂修改先演练。' +
+      'action=edit 按操作列表修改（改完自动编译，返回每步结果、新节点 id、编译错误及节点 id、受影响的子类）；dryRun=true 演练（真实执行和编译后取消，不留改动），复杂修改先演练。正在 PIE 时改不了、演练也不行，先停 PIE。' +
       '修改只在内存里（标脏），ue_save 保存，保存前可 ue_undo 撤回；类默认值用 ue_get / ue_set。' +
       '会断掉原来的连线、删掉还有节点在用的变量或组件、换掉不兼容的父类时默认失败并说明原来是什么样，确认要这样才按 help 里写的加 replace / force；UELink 2.29 之前不拦也不报，结果会带 note，按它说的读回来核对。' +
       '20 秒没做完回 job，带 job 再调接着等。' +
@@ -360,7 +367,7 @@ export const ASSET_TOOLS = [
   ),
   tool(
     'ue_compile',
-    '编译蓝图（path 是蓝图资源路径 /Game/...），返回编译状态（ok / warnings / error）、错误和警告（带图名和节点 id）、受影响的子类和调用方。改完蓝图、保存之前用它确认通过；有错按节点 id 用 ue_blueprint edit 修，再编译。' +
+    '编译蓝图（path 是蓝图资源路径 /Game/...），返回编译状态（ok / warnings / error）、错误和警告（带图名和节点 id）、受影响的子类和调用方。改完蓝图、保存之前用它确认通过；有错按节点 id 用 ue_blueprint edit 修，再编译。正在 PIE 时不能编译，先停 PIE。' +
       '大蓝图编译久：20 秒内没编完返回 job，带 path 和 job 再调一次接着等。一次编多个蓝图用 paths / select（结果按蓝图汇总，全部通过才算通过）。',
     { path: { type: 'string' }, job: { type: 'string' }, ...BATCH_PROPS, target: TARGET },
     [],

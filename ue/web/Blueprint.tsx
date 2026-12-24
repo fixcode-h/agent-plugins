@@ -1,6 +1,8 @@
 import { ExternalLink, Hammer } from 'lucide-react'
 import { useState } from 'react'
 import { op, show, useAction, useLoad } from './api.ts'
+import type { ScsNode } from './bp-comps.ts'
+import { orphanWhy } from './CompTree.tsx'
 import { useUe } from './ctx.tsx'
 import { h, t } from './host.ts'
 import { Badge, ErrorText, Note, Term, type Tone } from './ui.tsx'
@@ -17,12 +19,6 @@ interface GraphBrief {
   outputs?: Param[]
   pure?: boolean
   events?: { name: string; node: string; custom: boolean }[]
-}
-interface Component {
-  name: string
-  class: string
-  template?: string
-  children?: Component[]
 }
 interface NodeIssue {
   graph: string
@@ -56,7 +52,7 @@ interface Outline {
     default?: unknown
   }[]
   dispatchers: Param[]
-  components: Component[]
+  components: ScsNode[]
   graphs: GraphBrief[]
   timelines: string[]
   compile: Compile
@@ -373,7 +369,7 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
 }
 
 /** 组件树的一行：点名字去看这个组件模板的属性 */
-function ComponentRow({ c, depth, onOpen }: { c: Component; depth: number; onOpen: (path: string) => void }) {
+function ComponentRow({ c, depth, onOpen }: { c: ScsNode; depth: number; onOpen: (path: string) => void }) {
   return (
     <>
       <li className="ue:flex ue:items-center ue:gap-2 ue:py-1 ue:pr-2" style={{ paddingLeft: 8 + depth * 14 }}>
@@ -387,6 +383,11 @@ function ComponentRow({ c, depth, onOpen }: { c: Component; depth: number; onOpe
           </button>
         ) : (
           <span className="ue:truncate ue:font-mono ue:text-fg">{c.name}</span>
+        )}
+        {c.orphan && (
+          <Badge tone="warn" title={orphanWhy()}>
+            {t('不会创建')}
+          </Badge>
         )}
         <span className="ue:ml-auto ue:shrink-0 ue:text-caption ue:text-subtle">{c.class}</span>
       </li>

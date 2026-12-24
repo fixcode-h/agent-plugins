@@ -94,7 +94,8 @@ test('没改到内容的不算动过：编译用户改了一半的蓝图后，�
     '/Game/BP_Child',
   ])
   assert.deepEqual(touchedPackages('set', { path: '/Game/A', where: 1 }, { prev: 2, skipped: true }), [])
-  assert.deepEqual(touchedPackages('set', { path: '/Game/A' }, { prev: 2, unchanged: true }), [])
+  for (const op of ['set', 'bp.edit', 'datatable.set'])
+    assert.deepEqual(touchedPackages(op, { path: '/Game/A' }, { prev: 2, unchanged: true }), [])
   // 强制删除：删掉的没东西要存了，被改掉引用的那几个要存
   assert.deepEqual(touchedPackages('asset.delete', { path: '/Game/A', force: true }, { dirtied: ['/Game/B'] }), [
     '/Game/B',

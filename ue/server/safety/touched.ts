@@ -5,6 +5,12 @@ import { isRuntimePath, itemPaths, packageOf, targetKind } from './targets.ts'
 
 /** 一次改动动到了哪些包、算不算运行时改动：占用、保存范围、收尾提醒共用。纯函数，单测直接跑 */
 
+/** where 对不上跳过的、本来就是这样的（UELink 2.29 起报）：UE 没写、没标脏，也没有撤回号 */
+export const noChange = (res: Record<string, unknown> | undefined) => res?.skipped === true || res?.unchanged === true
+
+/** 值没变时会报 unchanged 的几个：别的操作没有这个字段，不替它们下结论 */
+const TELLS_UNCHANGED = ['set', 'bp.edit', 'datatable.set']
+
 /** 这次写操作动到的资源包：参数里的目标，加上 UE 回的连带弄脏、新建、导入、改名后的 */
 export function touchedPackages(op: string, args: Record<string, unknown>, res: Record<string, unknown>): string[] {
   const out = new Set<string>()
@@ -19,8 +25,8 @@ export function touchedPackages(op: string, args: Record<string, unknown>, res: 
     for (const v of list(res.dirtied)) add(v)
     return [...out]
   }
-  // where 对不上跳过的、本来就是这个值的：什么都没改
-  if (op === 'set' && (res.skipped === true || res.unchanged === true)) return []
+  // 什么都没改的不能记成「这个对话改的」：包没脏，用户之后手动改了它，不写 packages 的保存、放弃会把他的改动算进来
+  if (TELLS_UNCHANGED.includes(op) && noChange(res)) return []
   for (const p of itemPaths(args)) add(p)
   add(args.path)
   // 编辑器里打开的关卡：路径和运行时对象一样，UE 说改的是关卡（不是运行中的游戏）时记到这张图上。
