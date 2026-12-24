@@ -574,7 +574,7 @@ try {
   assert.equal(luaList.lua[0].params[0].table, 'Item.Id')
   // 自己跑 GM / GameTest 要过授权卡（self-test-gate.ts）：不在对话里（没有 confirm）直接拒，用户点了允许才跑
   const noCard = await call('ue_gm', { action: 'run', source: 'lua', name: 'AddItem', args: [1001, 5] })
-  assert.ok(noCard.isError && /授权卡/.test(text(noCard)), text(noCard))
+  assert.ok(noCard.isError && /没有地方可以问/.test(text(noCard)), text(noCard))
   const selfTestAsked = []
   const tester = { confirm: async (r) => (selfTestAsked.push(r.rule), { allow: true, message: '' }) }
   const gmRun = await call('ue_gm', { action: 'run', source: 'lua', name: 'AddItem', args: [1001, 5] }, tester)

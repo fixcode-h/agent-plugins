@@ -60,7 +60,9 @@ const pathIn = (o: Record<string, unknown>) =>
  * 资源改动（撤回走编辑器事务，或保存前的备份）不算：以前一起列进「运行时改动没撤回」，
  * Agent 照做就把刚改好、存好的资源撤掉（体检 P13）
  */
-export function isRuntimeChange(it: Pick<HistoryItem, 'undo'>): boolean {
+export function isRuntimeChange(it: Pick<HistoryItem, 'undo' | 'undoOf'>): boolean {
+  // 撤回那一步自己也记了一条、也能再撤，但不是又改了一处：算进来的话，「全部撤回」和收尾提醒会把刚撤掉的又改回去
+  if (it.undoOf) return false
   const u = it.undo
   if (!u || u.op.startsWith('asset.') || u.op === RESTORE_OP) return false
   return u.op !== 'set' || targetKind(u.args) !== 'asset'

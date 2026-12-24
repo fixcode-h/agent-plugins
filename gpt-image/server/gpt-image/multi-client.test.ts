@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { ClientRegistry, ownerOf } from './clients.ts'
-import { BridgeHost } from './host.ts'
-import { JobBox } from './jobs.ts'
+import { BridgeError, BridgeHost } from './host.ts'
+import { ImageJobBox } from './jobs.ts'
 import { WsConn } from './ws.ts'
 
 const tmp = () => mkdtempSync(path.join(os.tmpdir(), 'gpt-image-mc-'))
@@ -25,10 +25,10 @@ test('接入方：发凭据、认人、撤销；另一个进程改了文件这�
 })
 
 test('任务箱：等不到先交回，做完后 wait 拿到结果；只认自己的任务；取消', async () => {
-  const box = new JobBox(tmp())
+  const box = new ImageJobBox(tmp())
   let finish!: (v: Record<string, unknown>) => void
   const job = box.start(
-    { owner: 'ext:a', client: 'A', tool: 'generate', summary: '苹果', args: {}, cwd: '', outDir: '' },
+    { owner: 'ext:a', client: 'A', tool: 'generate', title: '苹果', args: {}, cwd: '', outDir: '' },
     () => new Promise((r) => (finish = r)),
   )
   assert.equal((await box.wait('ext:a', job.id, 20))?.state, 'running')
@@ -39,7 +39,7 @@ test('任务箱：等不到先交回，做完后 wait 拿到结果；只认自�
   assert.deepEqual(done?.result, { ok: true, files: [] })
 
   const j2 = box.start(
-    { owner: 'ext:a', client: 'A', tool: 'edit', summary: '改', args: {}, cwd: '', outDir: '' },
+    { owner: 'ext:a', client: 'A', tool: 'edit', title: '改', args: {}, cwd: '', outDir: '' },
     (ctl) => new Promise((_, reject) => ctl.signal.addEventListener('abort', () => reject(new Error('任务已取消')))),
   )
   assert.equal(box.cancel('ext:b', j2.id), false)
@@ -49,24 +49,61 @@ test('任务箱：等不到先交回，做完后 wait 拿到结果；只认自�
 
 test('任务箱：主机重启后，单张任务按原任务号续接，批量的报中断', async () => {
   const dir = tmp()
-  const old = new JobBox(dir)
-  const meta = { owner: 'ext:a', client: 'A', summary: 's', args: { prompt: 'x' }, cwd: '/w', outDir: '/o' }
+  const old = new ImageJobBox(dir)
+  const meta = { owner: 'ext:a', client: 'A', title: 's', args: { prompt: 'x' }, cwd: '/w', outDir: '/o' }
   const one = old.start({ ...meta, tool: 'generate' }, (ctl) => (ctl.hostJob('host-1'), new Promise(() => {})))
   const many = old.start({ ...meta, tool: 'batch' }, () => new Promise(() => {}))
+  // 登记以后下一拍才开跑，等它把扩展那边的任务号记下来
+  await old.wait('ext:a', one.id, 10)
   old.saveNow()
 
-  const fresh = new JobBox(dir)
+  const fresh = new ImageJobBox(dir)
   fresh.load()
   const adopted: string[] = []
   const n = fresh.restore((j) => {
     if (j.tool === 'batch') return '这批中断了'
     return async () => (adopted.push(j.hostJobs.at(-1)!), { ok: true, again: j.id })
   })
-  assert.equal(n, 2)
-  assert.deepEqual(adopted, ['host-1'])
+  assert.equal(n, 1)
   assert.equal((await fresh.wait('ext:a', one.id, 1000))?.state, 'done')
+  assert.deepEqual(adopted, ['host-1'])
   assert.equal(fresh.get('ext:a', many.id)?.state, 'failed')
   assert.match(String(fresh.get('ext:a', many.id)?.result?.error), /中断/)
+})
+
+test('任务箱：旧版独立主机交接时写的 jobs.json 也接得上；失败的留着错误码', async () => {
+  const dir = tmp()
+  // 1.5 的写法：标题叫 summary、进度叫 message
+  const old = { owner: 'ext:a', client: 'A', args: { prompt: 'x' }, cwd: '/w', outDir: '/o', startedAt: Date.now() }
+  writeFileSync(
+    path.join(dir, 'jobs.json'),
+    JSON.stringify([
+      {
+        ...old,
+        id: 'j_1',
+        tool: 'generate',
+        summary: '苹果',
+        state: 'running',
+        message: '生成中',
+        hostJobs: ['host-1'],
+      },
+      { ...old, id: 'j_2', tool: 'edit', summary: '去背景', state: 'done', result: { ok: true }, hostJobs: [] },
+    ]),
+  )
+  const box = new ImageJobBox(dir)
+  box.load()
+  assert.equal(box.get('ext:a', 'j_1')?.title, '苹果')
+  assert.deepEqual(box.get('ext:a', 'j_2')?.result, { ok: true })
+  assert.equal(
+    box.restore((j) => async () => {
+      assert.deepEqual(j.hostJobs, ['host-1'])
+      throw new BridgeError('额度受限', 'quota')
+    }),
+    1,
+  )
+  const done = await box.wait('ext:a', 'j_1', 1000)
+  assert.equal(done?.state, 'failed')
+  assert.deepEqual(done?.result, { ok: false, error: '额度受限', code: 'quota' })
 })
 
 /** 起一个主机，用假扩展连上去（照扩展的握手：chrome-extension 的 Origin + 配对令牌） */

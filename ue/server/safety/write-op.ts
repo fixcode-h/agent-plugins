@@ -297,6 +297,7 @@ const base = ({ ctx, card, op, args, kind, world }: Write): Omit<HistoryItem, 'i
   world: kind === 'runtime' ? world : '',
   op,
   summary: describe(op, args),
+  ...(ctx.undoOf && { undoOf: ctx.undoOf }),
 })
 
 /**

@@ -8,7 +8,7 @@ import './actions/call.ts'
 import './actions/blueprint.ts'
 import './actions/props.ts'
 import { noBatchMessage } from './no-batch.ts'
-import { batchEntry, batchKeys, type BatchEntry } from './registry.ts'
+import { batchEntry, batchKeys, opsOf, toolOfOp, type BatchEntry } from './registry.ts'
 import { deleteProblem } from '../safety/select-check.ts'
 import { resolveTargets } from './targets.ts'
 import { applied, readReport, type ReportStep } from './undo.ts'
@@ -274,6 +274,15 @@ export async function jobResult(res: Record<string, unknown>, tool: string, acti
 /** 只重做上一批没成的（失败、跳过、被回滚的）：参数照上一批每个资源实际用的，onError 可以重新给 */
 async function retryBatch(job: string, e: BatchEntry, a: Record<string, unknown>, ctx: OpCtx) {
   const { op, items, changed } = await retryItems(ctx.project.root, job)
+  // 重做的是旧作业报告里的操作，和这次写的动作可以不是一回事：以前 ue_get 带着它能重做一批删除，
+  // 工具卡片、权限、用户看到的都是「读属性」
+  if (!opsOf(e).includes(op)) {
+    const use = toolOfOp(op)
+    return mcpText(
+      `没有执行：作业 ${job} 做的是 ${op || '（报告里没写操作）'}，不是这次写的动作。${use ? `要重做它用 ${use} retry=${job}` : '它不能用 retry 重做，重新发一次原来的调用'}`,
+      true,
+    )
+  }
   const kept = changed.length
     ? `${changed.length} 个上一批已经改了、改动还在（多半是改完编不过），没有重做，再做一遍会改两次：${changed.slice(0, 10).join('、')}${changed.length > 10 ? ' …' : ''}。用 ue_compile 看错误，在现在的样子上接着修，或先 ue_undo / 放弃改动再重新改`
     : ''

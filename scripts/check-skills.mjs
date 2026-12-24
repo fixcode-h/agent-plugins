@@ -70,6 +70,14 @@ for (const e of readdirSync(ROOT, { withFileTypes: true })) {
   for (const [n, v] of [...Object.entries(m.mount?.skills ?? {}), ...groups.map((g) => [g.id, g])])
     for (const r of v.requires ?? [])
       if (!ids.has(r)) errors.push(`${e.name}/plugin.json 的 mount 里 ${n} 要 ${r}，mount.tools 里没有这一组`)
+  // 权限行点到的工具组要真的有：写错了这一行在挂载页上永远不出现，用户改不了它
+  const perms = m.mount?.perms ?? []
+  if (new Set(perms.map((p) => p.id)).size !== perms.length)
+    errors.push(`${e.name}/plugin.json 的 mount.perms 有重复的 id`)
+  for (const p of perms)
+    for (const g of p.groups ?? [])
+      if (!ids.has(g))
+        errors.push(`${e.name}/plugin.json 的 mount.perms 里 ${p.id} 写了 ${g}，mount.tools 里没有这一组`)
 }
 
 if (errors.length) {

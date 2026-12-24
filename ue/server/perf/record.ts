@@ -1,5 +1,5 @@
 import { BridgeError } from '../instances.ts'
-import { runOp, type OpCtx } from '../ops.ts'
+import { defaultWait, runOp, type OpCtx } from '../ops.ts'
 import { captureStatus, markCapture, startCapture, stopCapture } from '../perf.ts'
 import { traceQuery } from '../trace-query.ts'
 import { t } from '../util.ts'
@@ -88,7 +88,7 @@ export async function recordTrace(ctx: OpCtx, a: Record<string, unknown>) {
     capture: { id: string; file: string; sizeKB: number }
     seconds: number
   }
-  const wait = Number(a.waitMs ?? 60000)
+  const wait = Number(a.waitMs ?? defaultWait(ctx, 60000))
   const analysis = wait > 0 ? await waitAnalyzed(ctx, stopped.capture.id, wait) : undefined
   return {
     capture: stopped.capture,
@@ -105,7 +105,7 @@ export async function recordTrace(ctx: OpCtx, a: Record<string, unknown>) {
 
 /** action=wait：有 id 等这份 trace 分析完；没 id 等正在进行的录制停（到时长自动停或被别人停） */
 export async function waitCapture(ctx: OpCtx, id: string, timeoutMs: number) {
-  const ms = Math.min(MAX_WAIT, Math.max(1000, timeoutMs || 30000))
+  const ms = Math.min(MAX_WAIT, Math.max(1000, timeoutMs || defaultWait(ctx, 30000)))
   if (id) {
     const r = await waitAnalyzed(ctx, id, ms)
     return {

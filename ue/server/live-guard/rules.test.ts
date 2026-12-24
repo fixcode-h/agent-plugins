@@ -31,6 +31,8 @@ test('收尾对账：只列这个对话改的、能撤、没撤、成功的', ()
       actor: { kind: 'agent', taskId: 't1' },
       undo: { op: 'asset.undo', args: { tx: '1' } },
     },
+    // 撤回那一步自己也记了一条、也能再撤：算进来就会叫 Agent 把试验值又改回去
+    { ...base, id: '8', summary: '撤回 HP', actor: { kind: 'agent', taskId: 't1' }, undoOf: '2' },
     { at, id: '6', op: 'call', ok: true, summary: '撤不了', actor: { kind: 'agent', taskId: 't1' } },
   ] as HistoryItem[]
   const open = openChanges(items, 't1')

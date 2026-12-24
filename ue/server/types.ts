@@ -226,6 +226,8 @@ export interface HistoryItem {
   /** 不能撤回的原因（清日志、调函数…） */
   noUndo?: string
   undone?: string
+  /** 这一条是在撤回哪一条（safety/touched.ts 的 isRuntimeChange 不把它算成改动） */
+  undoOf?: string
   /** 取记录时现算的：现在能撤回；改的是正在运行的 UE（「全部撤回」只管这些） */
   live?: boolean
   runtime?: boolean

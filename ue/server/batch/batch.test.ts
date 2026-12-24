@@ -213,6 +213,31 @@ test('重做上一批：改好了却编不过的（onError=keep 留着改动）�
   assert.equal(ue.calls.filter((c) => c.op === 'bp.edit').length, 1)
 })
 
+test('重做上一批：那一批做的不是这次写的动作就不重做，不能借 ue_get 重做一批删除', async () => {
+  const p = await fakeProject()
+  const ue = await fakeUe(p, {
+    reply: (op) =>
+      op === 'info' ? { ok: true, ops: ['job.start', 'job.wait'], batchOps: ['asset.delete', 'get'] } : { ok: true },
+  })
+  const dir = path.join(p.root, 'Saved', 'UELink', 'jobs')
+  await mkdir(dir, { recursive: true })
+  const step = { op: 'asset.delete', item: 0, phase: 'apply', state: 'failed', args: { path: '/Game/A' } }
+  const list = [{ path: '/Game/A', item: 0, state: 'failed' }]
+  await writeFile(
+    path.join(dir, 'uelink-5.json'),
+    JSON.stringify({ steps: [step], batch: { op: 'asset.delete', list } }),
+  )
+  for (const [tool, a] of [
+    ['ue_get', { retry: 'uelink-5' }],
+    ['ue_asset', { action: 'reimport', retry: 'uelink-5' }],
+  ] as const) {
+    const r = await runBatch(tool, a, userCtx(p))
+    const text = r.content.map((c) => (c as { text: string }).text).join('')
+    assert.ok(r.isError && /asset\.delete/.test(text) && /ue_asset.*retry=uelink-5/.test(text), text)
+  }
+  assert.equal(ue.calls.length, 0)
+})
+
 test('整批停下：撤不回来的说清楚还是改过的样子，不说「没有留下改动」', () => {
   assert.match(stoppedNote({ stopped: 'dryRun' }), /整批没有改/)
   assert.match(stoppedNote({ stopped: 'apply', rolledBack: 2 }), /已撤回改好的 2 个/)

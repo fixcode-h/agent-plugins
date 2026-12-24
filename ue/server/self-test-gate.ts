@@ -1,3 +1,4 @@
+import { nowhereToAsk, refusal } from './ask.ts'
 import type { OpCtx } from './ops.ts'
 import { t } from './util.ts'
 import { reviewOf } from './uekit/gt-covers/state.ts'
@@ -19,6 +20,8 @@ export const SELF_TEST_RULE = 'self-test'
 export interface SelfTestOp {
   tool: string
   actions: string[]
+  /** 面板外的 Agent 调时归「外面能做什么」的哪一行，和 external/perms.ts 同一行：开 PIE 设成直接做就不再弹 */
+  perm: 'gametest' | 'exec' | 'play'
   /** 卡片上写「要做什么」 */
   what: (a: Record<string, unknown>) => string
 }
@@ -29,6 +32,7 @@ export const SELF_TEST_OPS: SelfTestOp[] = [
   {
     tool: 'ue_gametest',
     actions: ['run', 'step'],
+    perm: 'gametest',
     what: (a) => {
       if (a.action === 'step') return t('执行一步 GameTest：{step}', { step: s(a.step).slice(0, 200) })
       if (a.tag) return t('跑标签为 {tag} 的 GameTest 脚本', { tag: s(a.tag) })
@@ -41,6 +45,7 @@ export const SELF_TEST_OPS: SelfTestOp[] = [
   {
     tool: 'ue_gm',
     actions: ['run', 'macro', 'save'],
+    perm: 'exec',
     what: (a) =>
       a.action === 'save'
         ? t('保存 GM 到团队共用的 GM 库：{name}', { name: s((a.def as { name?: unknown } | undefined)?.name) })
@@ -50,7 +55,7 @@ export const SELF_TEST_OPS: SelfTestOp[] = [
               name: `${s(a.name)} ${Array.isArray(a.args) ? a.args.map(s).join(' ') : s(a.args)}`.trim(),
             }),
   },
-  { tool: 'ue_editor', actions: ['pie_start'], what: () => t('在编辑器里开 PIE') },
+  { tool: 'ue_editor', actions: ['pie_start'], perm: 'play', what: () => t('在编辑器里开 PIE') },
 ]
 
 const opOf = (tool: string, a: Record<string, unknown>) =>
@@ -62,12 +67,12 @@ export const needsSelfTest = (tool: string, a: Record<string, unknown>) =>
 
 /**
  * 过授权卡：允许返回空串，拒绝返回给 Agent 的说明（工具结果，原样给 Agent 看：说清不要绕路）。
- * 不在对话里的调用（没有 confirm）按拒绝：没人能点卡
+ * 没有 confirm 的调用按拒绝：没人能点卡
  */
 export async function selfTestGate(tool: string, a: Record<string, unknown>, ctx: OpCtx): Promise<string> {
   const op = opOf(tool, a)
   if (!op || !needsSelfTest(tool, a) || ctx.actor.kind !== 'agent') return ''
-  if (!ctx.confirm) return '这一步要用户先同意 Agent 在游戏里测试，但这次调用不在对话里，没法弹出授权卡。'
+  if (!ctx.confirm) return nowhereToAsk()
   const afterReview = tool === 'ue_gametest' && reviewOf(ctx.actor.taskId) === 'settled'
   const r = await ctx.confirm({
     title: afterReview
@@ -76,7 +81,13 @@ export async function selfTestGate(tool: string, a: Record<string, unknown>, ctx
     detail: `${op.what(a)}\n${t('会在编辑器或 PIE 里操作界面、执行 GM，改的是运行中的游戏状态，不改资源和代码。')}`,
     rule: SELF_TEST_RULE,
     ruleLabel: t('自己写和跑游戏内测试（GameTest / GM）'),
+    perm: op.perm,
   })
   if (r.allow) return ''
-  return `用户没同意在游戏里测试${r.message ? `（${r.message}）` : ''}：验证到编译通过为止，不要换别的工具（ue_lua、ue_console、ue_call）绕过去做同样的事；回复里说一句「要在游戏里验证的话，回我『写 GameTest』」。`
+  return refusal(
+    ctx,
+    r.message,
+    () =>
+      `用户没同意在游戏里测试${r.message ? `（${r.message}）` : ''}：验证到编译通过为止，不要换别的工具（ue_lua、ue_console、ue_call）绕过去做同样的事；回复里说一句「要在游戏里验证的话，回我『写 GameTest』」。`,
+  )
 }

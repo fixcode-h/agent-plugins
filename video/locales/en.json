@@ -21,6 +21,7 @@
   "从当前位置新建一段范围（也可以在进度条上按 I / O 设起点终点）": "New range from the current position (you can also press I / O on the progress bar)",
   "从视频截取帧": "Capture frames from video",
   "从视频截帧": "Capture video frames",
+  "从视频里截图来看": "Grab frames from a video",
   "使用这个路径": "Use this path",
   "例如 C:\\ffmpeg\\bin\\ffmpeg.exe": "e.g. C:\\ffmpeg\\bin\\ffmpeg.exe",
   "停止": "Stop",

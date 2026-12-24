@@ -6,7 +6,7 @@
 import type { McpCallContext, McpResult, McpTool } from '../../../sdk/server.ts'
 import { TOOL_EDIT, TOOL_GENERATE, TOOL_STATUS, type ImageJob } from '../../shared/gpt-image/types.ts'
 import { BridgeError } from './host.ts'
-import { jobView, type BoxJob, type JobBox } from './jobs.ts'
+import { jobView, type BoxJob, type ImageJobBox } from './jobs.ts'
 import type { CallEnv, GenerateArgs, Service } from './service.ts'
 
 export interface ToolDeps {
@@ -16,7 +16,7 @@ export interface ToolDeps {
   /** 这个对话默认存哪（插件参数 outDir，空时是对话目录下的 images/） */
   outDir: (taskId: string, cwd: string) => string
   /** 任务箱：给了 wait_sec、或面板外的接入方调用时，任务登记在这里，等不到就交回任务号（jobs.ts） */
-  box?: JobBox
+  box?: ImageJobBox
 }
 
 /** 一次绑定的调用方：面板对话（taskId）或面板外的接入方（ext:<key>） */
@@ -223,7 +223,7 @@ function boxResult(j: BoxJob): McpResult {
     job: j.id,
     state: 'running',
     overall: j.overall ?? 0,
-    ...(j.message ? { message: j.message } : {}),
+    ...(j.note ? { message: j.note } : {}),
     next: `还没出图，任务在接着跑：调 gptimage_status action=wait job=${j.id} 取结果`,
   })
 }
@@ -265,7 +265,7 @@ export function gptImageTools(d: ToolDeps, run: ToolRun): McpTool[] {
         owner: run.taskId,
         client: run.client ?? '',
         tool,
-        summary: String(args.prompt ?? args.instruction ?? args.user_request ?? '').slice(0, 80),
+        title: String(args.prompt ?? args.instruction ?? args.user_request ?? '').slice(0, 80),
         args,
         cwd: run.cwd,
         outDir: e0.outDir,

@@ -22,7 +22,8 @@ const isPlain = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array
 
 const copyObj = (o: GmObject): GmCustomObj => (o.src ? { src: o.src } : { ref: { ...o.ref! } })
 
-function kindOf(def: Obj) {
+/** 这次是调函数、取值还是改值；面板外的权限行也按它算（external/perms.ts） */
+export function kindOf(def: Obj) {
   if (def.kind) return def.kind
   if (def.prop !== undefined) return 'set'
   if (Array.isArray(def.props)) return 'get'

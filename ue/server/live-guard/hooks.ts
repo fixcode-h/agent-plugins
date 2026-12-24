@@ -1,12 +1,11 @@
-import { readFile } from 'node:fs/promises'
-import path from 'node:path'
 import type { HookInput, HookOutput } from '../../../sdk/server.ts'
 import { readHistory } from '../history.ts'
 import { liveCards, rpc } from '../instances.ts'
 import { projectForRun } from '../registry.ts'
 import { ownedPackages } from '../safety/owners.ts'
 import type { UeProject } from '../types.ts'
-import { changesText, isLiveCodingCall, liveCodingBan, openChanges, unsavedText } from './rules.ts'
+import { banText, rulesBan } from './ban.ts'
+import { changesText, isLiveCodingCall, openChanges, unsavedText } from './rules.ts'
 
 /**
  * 清单 hooks 的 livecoding-guard、live-change-end（面板 ADR 0093 第三期「现场改动进账」）：
@@ -14,17 +13,6 @@ import { changesText, isLiveCodingCall, liveCodingBan, openChanges, unsavedText 
  * 运行时改动本来就记在 ue_undo 的操作记录里，这里只在结束前对一次账，不另记一份
  */
 export const LIVE_GUARD_HOOKS = ['livecoding-guard', 'live-change-end']
-
-/** 项目规则：对话目录和 UE 项目根下的 AGENTS.md / CLAUDE.md（项目知识里写「不用 Live Coding」时 Agent 也会写进这里） */
-async function rulesBan(dirs: string[]): Promise<{ file: string; line: string } | undefined> {
-  for (const dir of [...new Set(dirs.filter(Boolean))])
-    for (const name of ['AGENTS.md', 'CLAUDE.md']) {
-      const file = path.join(dir, name)
-      const line = liveCodingBan(await readFile(file, 'utf8').catch(() => ''))
-      if (line) return { file, line }
-    }
-  return undefined
-}
 
 /** 这个对话改过、编辑器里现在还没保存的资源。问不到（UE 忙、关了）就不提醒，不拿旧记录乱说 */
 async function stillUnsaved(project: UeProject, taskId: string): Promise<string[]> {
@@ -49,7 +37,7 @@ export async function liveGuardHook(id: string, input: HookInput): Promise<HookO
     if (!ban) return undefined
     return {
       deny: true,
-      reason: `项目规则不用 Live Coding（${path.basename(ban.file)}：「${ban.line}」）。改了 C++ 按项目的编译方式来（ue_build，或关编辑器后编译）；确实要用就先问用户，用户同意后再调`,
+      reason: banText(ban, '（ue_build，或关编辑器后编译）'),
     }
   }
   if (id !== 'live-change-end' || reminded.has(input.task.id)) return undefined

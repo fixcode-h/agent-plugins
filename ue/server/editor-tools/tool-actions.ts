@@ -2,6 +2,7 @@ import { runOp, type OpCtx } from '../ops.ts'
 import { configView } from './config.ts'
 import { listTags, tagRefs } from './tags.ts'
 import { jsonResult } from '../json-result.ts'
+import { atEditor } from './which.ts'
 
 /**
  * ue_console 的 config / tags、ue_editor 的 spawn / destroy（工具定义在 tools.ts，这里是给 Agent 的结果整理）。
@@ -78,7 +79,7 @@ export async function consoleTags(ctx: OpCtx, a: Record<string, unknown>) {
 
 /** 放 / 删 Actor 只对编辑器世界：不管网页上选的目标是不是游戏进程，都发给编辑器 */
 export async function editorSpawn(ctx: OpCtx, a: Record<string, unknown>) {
-  return runOp({ ...ctx, target: { instance: 'editor' } }, 'editor.spawn', {
+  return runOp(await atEditor(ctx), 'editor.spawn', {
     class: a.class,
     location: a.location,
     rotation: a.rotation,
@@ -89,5 +90,5 @@ export async function editorSpawn(ctx: OpCtx, a: Record<string, unknown>) {
 }
 
 export async function editorDestroy(ctx: OpCtx, a: Record<string, unknown>) {
-  return runOp({ ...ctx, target: { instance: 'editor' } }, 'editor.destroy', { actors: a.actors })
+  return runOp(await atEditor(ctx), 'editor.destroy', { actors: a.actors })
 }

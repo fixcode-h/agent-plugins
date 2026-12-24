@@ -1254,5 +1254,17 @@
   "加列 {f}": "Add column {f}",
   "删列 {f}": "Remove column {f}",
   "改名 {f} → {to}": "Rename {f} → {to}",
-  "查配置表、按主键改格子、对照结构查问题": "Query config tables, edit cells by key, and check data against the table structure"
+  "查配置表、按主键改格子、对照结构查问题": "Query config tables, edit cells by key, and check data against the table structure",
+  "改配置表 {path}：{what}": "Edit config table {path}: {what}",
+  "改 {n} 行": "change {n} rows",
+  "新加 {n} 行": "add {n} rows",
+  "删掉 {n} 行": "delete {n} rows",
+  "改 {n} 列": "change {n} columns",
+  "跳过结构检查，不合规的值也照写": "skip the structure check and write invalid values anyway",
+  "、": ", ",
+  "查配置表、检查结构": "Read and check config tables",
+  "改配置表": "Edit config tables",
+  "写之前按表格结构检查、自动备份，P4 里的文件自动签出": "Checked against the table structure and backed up before writing; P4 files are checked out automatically",
+  "跳过结构检查改配置表": "Edit config tables without the structure check",
+  "检查出不合规的值也照样写进去": "Writes values even when the check finds them invalid"
 }

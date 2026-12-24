@@ -77,6 +77,8 @@ metadata:
 
 属性值、日志看不出 C++ 在哪一步走错、某个函数有没有被调到、当时的参数和成员是什么时，用 `ue_vs_*` 让 VS 自带的调试器停下来看。要求：Windows、VS 里装了 UEToVS 0.8.0 以上，UEToVS 设置「MCP > 允许 Agent 通过 VS 调试 UE」开着（默认开）。VS 没开时 `ue_vs_debug` 的 start / attach / build 会自己打开 VS 和解决方案（最多等 3 分钟）。断点、单步、求值只对 C++ 有效，蓝图和 Lua 不行（Lua 用 `ue_lua action=snap`）。
 
+你的工具里没有 `ue_vs_*` 时（在面板外的 Agent 里用这份技能就是这样）：装了 UEToVS 的 MCP 就用它自己的 `debug_session` / `debug_breakpoints` / `debug_inspect`，步骤一样；没有 `ue_gametest` 时不跑测试，要跑请用户到面板里跑。
+
 1. **挂上调试器**：`ue_vs_debug action=status` 看 `mode`。没在调试时：
    - 编辑器已经开着 → `action=attach`（默认附加 UnrealEditor，多个时按返回的 PID 再给 `pid`）。
    - 编辑器没开 → `action=start`（等于 F5，VS 先编译再启动）；要直接进某张图用 `map=/Game/Maps/Test`，独立游戏进程加 `game=true`，额外参数 `args="-log"`，只对这一次生效。

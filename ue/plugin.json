@@ -454,11 +454,13 @@
       },
       "ue-runtime-debug": {
         "category": "ue-editor",
+        "recommend": true,
         "requires": ["editor"],
         "desc": "连着正在运行的 UE 查 Bug：看状态、读改值、看日志"
       },
       "ue-asset-authoring": {
         "category": "ue-editor",
+        "recommend": true,
         "requires": ["editor"],
         "desc": "读懂和修改蓝图、DataTable 这类资源"
       },
@@ -497,7 +499,8 @@
           "ue_compile",
           "ue_save",
           "ue_undo",
-          "ue_editor"
+          "ue_editor",
+          "ue_python"
         ]
       },
       {
@@ -523,6 +526,58 @@
         "via": "entry",
         "desc": "用 JSON 配置导入、导出和比对资产；项目要装 AssetForge 插件",
         "tools": ["ue_forge"]
+      }
+    ],
+    "perms": [
+      {
+        "id": "read",
+        "label": "查状态、日志、对象、资源，截图",
+        "default": "allow",
+        "groups": ["editor", "gametest", "perf", "forge"]
+      },
+      {
+        "id": "write",
+        "label": "改运行时属性、蓝图和资源，编译、保存、撤回",
+        "default": "allow",
+        "groups": ["editor", "gametest", "forge"]
+      },
+      {
+        "id": "play",
+        "label": "启动编辑器、开关 PIE、换地图、热重载、录性能",
+        "default": "allow",
+        "groups": ["editor", "perf"]
+      },
+      {
+        "id": "call",
+        "label": "调对象函数和 Lua 函数，查控制台变量、配置和标签，检查 Lua",
+        "default": "allow",
+        "groups": ["editor"]
+      },
+      {
+        "id": "exec",
+        "label": "跑 GM 和宏、存 GM、执行控制台命令、执行 Lua 代码",
+        "desc": "收不回的控制台命令（退出、换图一类）设成直接做也会先问",
+        "default": "ask",
+        "groups": ["editor"]
+      },
+      {
+        "id": "gametest",
+        "label": "跑 GameTest",
+        "default": "ask",
+        "groups": ["gametest"]
+      },
+      {
+        "id": "destroy",
+        "label": "删除资源、清空日志、删除性能抓取",
+        "default": "ask",
+        "groups": ["editor", "perf"]
+      },
+      {
+        "id": "python",
+        "label": "执行 Python、调编辑器函数库",
+        "desc": "能改编辑器里的任何东西；改成先问或直接做以后，工具里才会出现 ue_python",
+        "default": "deny",
+        "groups": ["editor"]
       }
     ]
   },

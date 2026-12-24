@@ -74,12 +74,53 @@ const DANGER_FUNCTIONS = [
   'newlevelfromtemplate',
 ]
 /** 参数里带一条控制台命令的函数：KismetSystemLibrary、PlayerController 等 */
-const COMMAND_FUNCTIONS = [
+export const COMMAND_FUNCTIONS = [
   'executeconsolecommand',
   'consolecommand',
   'sendtoconsole',
   'executeconsolecommandwithoutput',
 ]
+
+/** 函数名统一成上面两张表的写法；Lua 里是一整条路径（UE.UKismetSystemLibrary.ExecuteConsoleCommand），只看最后一段 */
+const fnKey = (fn: unknown) =>
+  String(fn ?? '')
+    .split(/[.:]/)
+    .pop()!
+    .trim()
+    .toLowerCase()
+    .replace(/_/g, '')
+
+/** 调这个函数会在控制台里跑的命令；不是这类函数回 undefined */
+export const commandOf = (fn: unknown, args: unknown): string | undefined =>
+  COMMAND_FUNCTIONS.includes(fnKey(fn)) ? commandArg(args) : undefined
+
+const obj = (v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
+
+/** GM 是「名字 + 参数」拼成一条命令交给 UE 执行的 */
+export const gmCommand = (args: Record<string, unknown>) =>
+  [String(args.name ?? ''), ...(Array.isArray(args.args) ? args.args.map(String) : [])].join(' ').trim()
+
+/**
+ * 这次操作会让 UE 在控制台里跑哪些命令：控制台、GM 之外，调引擎函数（ue_call、Lua、GameTest 的一步）也跑得了同样的命令。
+ * 面板外的 Agent 按它归权限行（external/perms.ts）
+ */
+export function commandsIn(op: string, args: Record<string, unknown>): string[] {
+  if (op === 'console') return [String(args.command ?? '').trim()]
+  if (op === 'gm.run') return [gmCommand(args)]
+  if (op === 'lua.call') {
+    const keys = Array.isArray(args.keys) ? args.keys : []
+    return [commandOf(keys.at(-1), args.args)].filter((x) => x !== undefined)
+  }
+  if (op === 'gt.step') {
+    const step = obj(args.step ?? args)
+    return [commandOf(step.function, step.args)].filter((x) => x !== undefined)
+  }
+  if (op !== 'call' && op !== 'editor.call') return []
+  const items = Array.isArray(args.items) ? (args.items as Record<string, unknown>[]) : [{}]
+  return items
+    .map((item) => commandOf(item.function ?? args.function, item.args ?? args.args))
+    .filter((x) => x !== undefined)
+}
 
 function commandArg(args: unknown): string {
   if (typeof args === 'string') return args
@@ -102,23 +143,22 @@ export function dangerIn(op: string, args: Record<string, unknown>, configured: 
     return rule ? { what: command, rule } : undefined
   }
   if (op === 'console') return cmd(String(args.command ?? '').trim())
-  if (op === 'gm.run') {
-    const rest = Array.isArray(args.args) ? args.args.map(String) : []
-    return cmd([String(args.name ?? ''), ...rest].join(' ').trim())
-  }
+  if (op === 'gm.run') return cmd(gmCommand(args))
+  // Lua、GameTest 的一步里调 ExecuteConsoleCommand 也是在跑命令
+  if (op === 'lua.call' || op === 'gt.step')
+    return commandsIn(op, args)
+      .map(cmd)
+      .find((x) => x)
   if (op !== 'call' && op !== 'editor.call') return undefined
   const items = Array.isArray(args.items) ? (args.items as Record<string, unknown>[]) : [{}]
   for (const item of items) {
     const one = { ...args, ...item }
-    const fn = String(one.function ?? '')
-      .toLowerCase()
-      .replace(/_/g, '')
+    const fn = fnKey(one.function)
     if (DANGER_FUNCTIONS.includes(fn))
       return { what: `${one.class ?? one.path ?? ''}.${one.function}`, rule: String(one.function) }
-    if (COMMAND_FUNCTIONS.includes(fn)) {
-      const hit = cmd(commandArg(one.args))
-      if (hit) return hit
-    }
+    const command = commandOf(one.function, one.args)
+    const hit = command && cmd(command)
+    if (hit) return hit
   }
   return undefined
 }

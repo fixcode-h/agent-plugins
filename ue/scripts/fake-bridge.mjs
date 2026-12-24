@@ -642,6 +642,16 @@ export async function startFakeBridge(
       if (!ITEMS[a.row]) throw new Error(`找不到行 ${a.row}`)
       return { props: Object.entries(ITEMS[a.row]).map(([name, value]) => ({ name, type: typeof value, value })) }
     },
+    // 只有改一个格子：多行、按条件挑行的不模拟
+    'datatable.set': (a) => {
+      if (!ITEMS[a.row]) throw new Error(`DT_Items 里没有行 ${a.row}`)
+      const prev = ITEMS[a.row][a.column]
+      ITEMS[a.row][a.column] = a.value
+      const tx = `tx${state.bp.tx.length + 1}`
+      state.bp.tx.push({ id: tx, undo: () => (ITEMS[a.row][a.column] = prev) })
+      state.bp.dirty.add(packageOf(a.path))
+      return { prev, value: a.value, tx }
+    },
     // ----- 资源通用层和蓝图（只模拟参数、事务 id 和脏包；真正的图表和编译只有引擎里有） -----
     'asset.describe': (a) => ({
       path: a.path,

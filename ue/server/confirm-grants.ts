@@ -54,14 +54,47 @@ const LABELS: Record<UeGrant, () => string> = {
   'readonly:save': () => t('越过只读设置保存资源'),
 }
 
-/** 给确认卡补上规则键和说法 */
+/**
+ * 面板外的 Agent（面板 ADR 0114）：这张确认归「外面能做什么」的哪一行。那一行设成直接做就不弹，开头问过同一行的也不再弹。
+ * must：用户在 UE 页专门把这一档设成了「先问我」才会走到，那边设成直接做也要问。
+ * 空的总是单独问：会丢没保存的改动、动别人的东西、越过只读设置的，不能靠一次「直接做」长期放行。
+ * 新加授权键在这里也要写一项（少了类型检查就不过）
+ */
+export const GRANT_PERMS: Readonly<Record<UeGrant, Pick<PluginConfirm, 'perm' | 'must'>>> = {
+  'lua-exec': { perm: 'exec' },
+  'perf-delete': { perm: 'destroy' },
+  delete: { perm: 'destroy', must: true },
+  python: { perm: 'python', must: true },
+  save: { perm: 'write', must: true },
+  struct: { perm: 'write', must: true },
+  'runtime-write': { perm: 'write', must: true },
+  'editor-level': { perm: 'write', must: true },
+  'perf-capture': { perm: 'write', must: true },
+  'call-any': {},
+  'map-discard': {},
+  'save-others': {},
+  'save-mixed': {},
+  discard: {},
+  'p4-stale': {},
+  // 只有 VS 调试工具用，不对外
+  'vs-kill': {},
+  'readonly:runtime': {},
+  'readonly:asset': {},
+  'readonly:struct': {},
+  'readonly:delete': {},
+  'readonly:python': {},
+  'readonly:save': {},
+}
+
+/** 给确认卡补上规则键、说法和归哪一行 */
 export const withGrant = (grant: UeGrant, req: PluginConfirm): PluginConfirm => ({
   ...req,
   rule: grant,
   ruleLabel: LABELS[grant](),
+  ...GRANT_PERMS[grant],
 })
 
-/** 危险控制台命令：按命中的那条规则分 */
+/** 危险控制台命令：按命中的那条规则分。不写 perm：quit、open 这类收不回，面板外也总是问 */
 export const dangerGrant = (hit: string, req: PluginConfirm): PluginConfirm => ({
   ...req,
   rule: `console-danger:${hit}`,

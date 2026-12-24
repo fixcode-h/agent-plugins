@@ -286,24 +286,82 @@ export async function instances(root: string): Promise<Instance[]> {
   return Promise.all((await liveCards(root)).map(info))
 }
 
+/** 目标写的是具体进程（PID）还是一类进程（editor / game…）；不是 PID 回 undefined */
+export function pidOf(want: number | string | undefined): number | undefined {
+  if (typeof want === 'number') return want
+  return want && /^\d+$/.test(want) ? parseInt(want, 10) : undefined
+}
+
+const KIND_LABELS: Record<string, string> = {
+  editor: '编辑器',
+  game: '游戏进程',
+  server: '专用服务器',
+  background: '后台编辑器',
+}
+
+/** 同一种进程开着好几个、又没说是哪个（pickCard 的 strict）。只给 Agent 看，不翻译 */
+export class ManyCards extends BridgeError {
+  cards: Card[]
+  constructor(cards: Card[], note: (c: Card) => string = () => '') {
+    const kind = KIND_LABELS[cards[0].kind] ?? ` ${cards[0].kind} 进程`
+    super(
+      `开着 ${cards.length} 个${kind}：${cards.map((c) => `${c.pid}${note(c)}`).join('、')}。用 target={instance: ${cards[0].pid}} 指定一个。`,
+    )
+    this.cards = cards
+  }
+}
+
 /**
  * 选目标进程：target.instance 写了 PID 或类型就按它；没写用网页上选的；都没有按优先级取第一个。
- * excludeBackground：运行时操作不发给后台编辑器（它没有游戏世界）
+ * excludeBackground：运行时操作不发给后台编辑器（它没有游戏世界）。
+ * strict：没写 PID、这一种进程又不止一个时抛 ManyCards，不悄悄取进程号小的那个
  */
-export function pickCard(cards: Card[], target: Target | undefined, fallbackKind: string, excludeBackground = false) {
+export function pickCard(
+  cards: Card[],
+  target: Target | undefined,
+  fallbackKind: string,
+  excludeBackground = false,
+  strict = false,
+) {
   const list = excludeBackground ? cards.filter((c) => c.kind !== 'background') : cards
   const want = target?.instance
-  if (want !== undefined && want !== '') {
-    const n = typeof want === 'number' ? want : /^\d+$/.test(want) ? parseInt(want, 10) : NaN
-    const hit = Number.isFinite(n) ? list.find((c) => c.pid === n) : list.find((c) => c.kind === want)
-    if (!hit)
-      throw new BridgeError(
-        t('没有找到目标实例 {want}（在运行的：{list}）', {
-          want: String(want),
-          list: cards.map((c) => `${c.kind} ${c.pid}`).join('、') || t('无'),
-        }),
-      )
-    return hit
+  const pid = pidOf(want)
+  const named = want !== undefined && want !== ''
+  const hit = named
+    ? list.find((c) => (pid === undefined ? c.kind === want : c.pid === pid))
+    : (list.find((c) => c.kind === fallbackKind) ?? list[0])
+  if (named && !hit)
+    throw new BridgeError(
+      t('没有找到目标实例 {want}（在运行的：{list}）', {
+        want: String(want),
+        list: cards.map((c) => `${c.kind} ${c.pid}`).join('、') || t('无'),
+      }),
+    )
+  if (strict && hit && pid === undefined) {
+    const same = list.filter((c) => c.kind === hit.kind)
+    if (same.length > 1) throw new ManyCards(same)
   }
-  return list.find((c) => c.kind === fallbackKind) ?? list[0]
+  return hit
+}
+
+/** pickCard，报「开着好几个」时写上各自开着哪张地图、是不是在 PIE：光看进程号分不出是哪个 */
+export async function pickOne(
+  cards: Card[],
+  target: Target | undefined,
+  opts: { excludeBackground?: boolean; strict: boolean },
+): Promise<Card | undefined> {
+  try {
+    return pickCard(cards, target, 'editor', opts.excludeBackground, opts.strict)
+  } catch (e) {
+    if (!(e instanceof ManyCards)) throw e
+    const at = new Map(await Promise.all(e.cards.map(async (c) => [c.pid, await info(c)] as const)))
+    throw new ManyCards(e.cards, (c) => whereAt(at.get(c.pid)))
+  }
+}
+
+function whereAt(i: Instance | undefined) {
+  if (!i?.online) return '（没有回应）'
+  const map = (i.worlds.find((w) => w.type === 'Editor') ?? i.worlds[0])?.map
+  const said = [map && `地图 ${map}`, i.worlds.some((w) => w.type === 'PIE') && 'PIE 中'].filter(Boolean).join('，')
+  return said && `（${said}）`
 }

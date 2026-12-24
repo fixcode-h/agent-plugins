@@ -1,5 +1,9 @@
+import { ask } from '../ask.ts'
 import { BridgeError } from '../instances.ts'
+import { banText, rulesBan } from '../live-guard/ban.ts'
 import { runOp, type OpCtx } from '../ops.ts'
+import { t } from '../util.ts'
+import { atEditor } from './which.ts'
 
 /**
  * ue_editor action=livecoding：触发并等这一次编完再返回（面板 ADR 0067 第 5 节）。
@@ -18,8 +22,25 @@ interface Status {
   output?: string[]
 }
 
-export async function runLiveCoding(ctx: OpCtx) {
-  const at = { ...ctx, target: { instance: 'editor' as const } }
+/**
+ * 项目规则写了不用 Live Coding 的：面板对话由钩子 livecoding-guard 在调用前拦（用户放行后工具照常跑，所以这里不再拦一遍）；
+ * 面板外没有这个钩子，在这里拦。Agent 说用户同意了（force）也要在窗口里再问一次，不能凭它一句话就越过项目规则
+ */
+async function guardBan(ctx: OpCtx, force: boolean) {
+  if (!ctx.origin) return
+  const ban = await rulesBan([ctx.cwd ?? '', ctx.project.root])
+  if (!ban) return
+  if (!force) throw new BridgeError(`${banText(ban, '')}（带 force=true）`)
+  await ask(ctx, {
+    title: t('项目规则写了不用 Live Coding，这次还要用吗'),
+    detail: ban.line,
+    rule: 'livecoding-ban',
+  })
+}
+
+export async function runLiveCoding(ctx: OpCtx, force = false) {
+  await guardBan(ctx, force)
+  const at = await atEditor(ctx)
   const started = (await runOp(at, 'livecoding', {}, 120000)) as { serial?: number }
   if (typeof started.serial !== 'number')
     return {

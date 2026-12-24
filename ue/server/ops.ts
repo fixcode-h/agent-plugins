@@ -5,9 +5,10 @@ import { assetQuery } from './asset-query.ts'
 import { autoBackground, ensureBackground, noBackgroundMsg } from './editor.ts'
 import { editorStartingWhy } from './launch/bg-guard.ts'
 import { ask } from './ask.ts'
-import { BridgeError, liveCards, olderVersion, pickCard, rpc, type Card } from './instances.ts'
-import type { PluginConfirm } from '../../sdk/server.ts'
+import { BridgeError, liveCards, olderVersion, pickOne, rpc, type Card } from './instances.ts'
+import type { ExternalOrigin, PluginConfirm } from '../../sdk/server.ts'
 import { dangerGrant, withGrant } from './confirm-grants.ts'
+import { guardOutside } from './external/guard.ts'
 import { isBatchArgs, keepJob, runAsJob } from './long-ops.ts'
 import { describe } from './op-describe.ts'
 import { dryRunNeeds, isLevelPath, kindOf, wantsAssets } from './op-kind.ts'
@@ -49,7 +50,18 @@ export interface OpCtx {
   internalConsole?: boolean
   /** 对话里这次工具调用那一行的进度（面板插件接口的 ctx.progress）：等得久的工具（ue_gametest job）报跑到哪了 */
   progress?: (text: string) => void
+  /** 这次操作是在撤回操作记录里的哪一条（actions.ts 的 undo） */
+  undoOf?: string
+  /** 面板外的 Agent 调的（面板插件接口 25）：没有对话，确认问到那个 Agent 自己的窗口里 */
+  origin?: ExternalOrigin
+  /** 面板外的 Agent 在哪个目录里开的：和 UE 项目根不一定是同一个（项目规则可能写在上一级） */
+  cwd?: string
+  /** 盯着作业等的时候最多等多少毫秒（同上）；没有就照各工具自己的默认 */
+  waitMs?: number
 }
+
+/** 没写等多久时等多久：工具自己的默认，和这次调用等得起的取小的 */
+export const defaultWait = (ctx: Pick<OpCtx, 'waitMs'>, ms: number) => Math.min(ms, ctx.waitMs ?? ms)
 
 async function chooseCard(ctx: OpCtx, op: string, args: Record<string, unknown>): Promise<Card> {
   const cards = await liveCards(ctx.project.root)
@@ -67,7 +79,11 @@ async function chooseCard(ctx: OpCtx, op: string, args: Record<string, unknown>)
     if (!autoBackground()) throw new BridgeError(noBackgroundMsg())
     return ensureBackground(ctx.project)
   }
-  const card = pickCard(cards, target.instance ? target : undefined, 'editor', !assets)
+  // 开着两个编辑器时不替 Agent 悄悄选一个：选错了改的是另一个工程窗口。网页上你看得到选的是谁，照旧
+  const card = await pickOne(cards, target.instance ? target : undefined, {
+    excludeBackground: !assets,
+    strict: ctx.actor.kind === 'agent',
+  })
   if (!card)
     throw new BridgeError(
       assets
@@ -129,6 +145,7 @@ export async function runOp(
         detail: `${describe(op, args)}\n${t('Agent 默认只能调用蓝图开放的函数（BlueprintCallable、Exec 或标了 AgentPanel 的）。')}`,
       }),
     )
+  await guardOutside(ctx, op, args)
   await guardDanger(ctx, op, args)
   if (op === 'asset.revert') await guardRevert(ctx, args)
   // 关卡里的对象：是在改编辑器打开的关卡，还是在改运行中的游戏，选定进程才知道，权限到那时再查

@@ -85,6 +85,15 @@ UEToVS（VS 扩展）0.8.0 起在 VS 进程里开一条调试控制管道，用 
 - 「添加 UE 项目」只列面板里已经添加的项目。
 - 只有接入了的项目里的 Agent 对话会挂工具。聊天和设计模式的对话不挂。
 
+## 面板外的 Agent
+
+终端里的 Claude Code / Codex 在面板「设置 → Agent → 挂载到 Agent」里勾了「UE 编辑器」，也能用 `ue_*`（面板 ADR 0114，要开着面板）。代码都在 `server/external/`：
+
+- `decl.ts`：哪些工具对外。没写的不对外（GameTest、性能、AssetForge、VS 调试还没放开）。
+- `perms.ts`：每个动作归「外面能做什么」的哪一行（清单 `mount.perms`）。**加了工具动作要在这里登记**，没登记的按「先问」算，单测也会红；真发给 UE 之前在 `ops.ts` 的 `runOp` 里按操作再核对一次（`guard.ts`）。
+- `text.ts`：对外的说明和用法，从工具原文替换出来：原文改了措辞、替换的那句找不到了，单测会指出来。
+- `project.ts`：按目录认项目；`reminders.ts`：面板对话里靠钩子说的提醒，写进工具的返回。
+
 ## 资源和蓝图
 
 设计和实现进度见 [docs/asset-blueprint-design.md](docs/asset-blueprint-design.md)。
@@ -146,6 +155,8 @@ C++ 部分还没有在真实引擎（5.4 / 5.5 / 5.6）上编译和实测。面�
 ```bash
 npm run build -- ue && node ue/scripts/smoke.mjs
 ```
+
+面板外的 Agent 那条路另有一份 `scripts/smoke-external.mjs`：起真的面板和转接程序，UELink 2.28、2.29 各跑一遍（加 `--src` 直接跑源码，不用先构建；加 `--slow` 再测超过 45 秒的调用）。
 
 资源和蓝图读写（桥接 1.2.0）新增的待验证点列在 [docs/asset-blueprint-design.md](docs/asset-blueprint-design.md) 的「要在真实引擎上验证的」。
 

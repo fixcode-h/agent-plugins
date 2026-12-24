@@ -7,7 +7,7 @@
 - 源码：`web/index.tsx`、`server/index.ts`、`server/tables/`、`server/actions.ts`、`server/review.ts`、`shared/tables.ts`、`shared/table-*.ts`、`web/src/pages/TablesPage.tsx`、`web/src/components/tables/`
 - 入口：`web/index.tsx`、`server/index.ts`
 - 关键词：表格、枚举扫描、表头配置、新建表格、配置表、表格目录、绝对路径、目录选择器、xlsx、CSV、表头、枚举、引用、结构文件、内容搜索、原地保存、检查、AI 分析表格风格、版本差异、一格的历史、提交、冲突合并、跨项目对比、table.edit
-- 更新：2026-11-15（按通配来的表头只套到结构对得上的表）
+- 更新：2026-12-24（表格动作面板外的 Agent 也能用）
 
 设计稿在项目共享目录 `designs/表格管理与在线编辑-设计稿.md`。硬约束：**表格文件只在用户保存改动时原地改单元格，结构信息一律不写进表格**。
 
@@ -199,6 +199,8 @@ AI 分析的结果（`TablesDraft`）里的表头和结构文件同一个格式�
 ## Agent 改表格
 
 动作在 `server/actions.ts`（ADR 0011：能力只加进动作表，不加新的 MCP 工具）。`table.list` 的 `name` 只按路径过滤（不分大小写、空格隔开的词都要含），不读表格内容；**不给 Agent 按内容跨表找的动作**（2026-11-14 去掉 `table.search`）：表格不做预处理，跨表读全部内容太慢，`/search` 只留给表格页左栏的「内容」搜索和全部替换。`table.schema` 用 `describeSheet` 列出每一列的类型、数组分隔符、枚举能填的值（最多 80 个）、引用、范围和校验规则，枚举表、被引用的表经 `/file` 读。`table.edit` 按主键或 Excel 行号改格子、末尾加行、删行，换成和表格页一样的「行操作 + 格子」走 `/save`。也能改列（`addColumns` / `removeColumns` / `renameColumns`，`shared/table-agent-cols.ts` 的 `planColumns`）：先改名、删、加，再在列改完的表上做行和格子，`set` / `add` 的字段名按列改完以后的算；有列改动时要写的格子由 `changedCells` 和原表比出来（表头、默认值都在里面），和服务端照做的结果一致。xlsx 先问 `/shift-check`：原文件的列到第几列（带样式的空格子也算，「加在最后」从那后面加）、有公式 / 合并单元格这些时中间不能插删，直接报错让模型改成加在最后或交给用户。不做挪列：xlsx 只能删了再插、内容重写，日期这类带格式的格子会变成文字。新列不照左边日期列的样式（`likeCell`），不然填的数字会显示成日期、读回来对不上。改名后 `renameSchemaColumns` 把结构文件里按字段名记的设置跟着改名（`table.propose` 不改结构，只在返回里提醒）；写之前 `checkTouched`，不合规就不写并把原因交给模型（`force: true` 只在用户明确要求时用）。
+
+面板外的 Claude Code / Codex 也能用其中六个（`external`，声明在 `server/external.ts`，面板插件接口 25、面板 ADR 0114）：面板把动作包成工具，`table.list` 变成 `table_list`，项目由面板按目录认好，外面传不了 `projectId`。`table.propose`、`table.enum_scan_*` 不开放：要在表格页上看差异、点确认。权限分三行（清单 `mount.perms`）：查和检查直接做；改直接做；带 `force` 跳过结构检查的改单独一行，默认先问——动作里没有确认可用，只能按参数分到另一行。`table_edit` 写了 `exclusive`：保存前比对修改时间到真正写进去之间隔着 P4 签出和备份，两个会话同时改会互相盖掉。
 
 ## AI（表格页工具栏「AI」）
 

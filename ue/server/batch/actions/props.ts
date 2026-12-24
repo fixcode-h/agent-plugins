@@ -4,6 +4,7 @@ import { registerBatch } from '../registry.ts'
 
 registerBatch('ue_get', {
   op: (a) => (a.prop ? 'get' : 'props'),
+  ops: ['get', 'props'],
   args: (a) => (a.prop ? { prop: a.prop } : { filter: a.filter ?? '', maxChars: 600 }),
   timeoutMs: 600000,
 })

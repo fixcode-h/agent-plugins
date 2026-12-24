@@ -2,8 +2,9 @@ import type { ActivateServer } from '../../sdk/server.ts'
 import { ueFindSources } from './find-sources.ts'
 import { projectState } from './actions.ts'
 import { buildProcs } from './build/procs.ts'
-import { availableVersion } from './uelink.ts'
-import { bridgeVersionIn, olderVersion } from './instances.ts'
+import { bridgeNotice } from './bridge-notice.ts'
+import { withExternal } from './external/decl.ts'
+import { externalTools } from './external/run.ts'
 import { handle } from './api.ts'
 import { stopAllBackground } from './editor.ts'
 import { stopForgeWatches } from './uekit/forge-watch.ts'
@@ -58,21 +59,6 @@ const HINT = `## UE 工具
 - 验证到编译为止，不跑引擎的 Automation RunTests（面板会拦）；GameTest 脚本只在用户要求在游戏里验证时才跑，没要求不跑也不问；用户要验证时先 ue_gametest look what=covers changed=[改过的文件] 找覆盖它的回归脚本，有就跑它，没有再问用户要不要写 GameTest 测试脚本，跑和写都按 ue-gametest-authoring；不用 ue_lua 调业务接口手搓验证。
 - 工具报错原样告诉用户，不要绕过权限或换别的办法偷偷重试；运行时修改和没保存的资源修改可以 ue_undo 撤回。`
 
-/**
- * 新对话开头提醒用户桥接可以更新（面板插件框架改进 C1 的 notices）：只提醒、不拦，
- * 旧桥接上用不到新操作的功能照常能用，用到时 rpc 会说清楚要更新（instances.ts 的 oldBridgeError）
- */
-async function bridgeNotice(root: string) {
-  const [installed, bundled] = await Promise.all([bridgeVersionIn(root), availableVersion()])
-  if (!installed || installed === '?' || !bundled || !olderVersion(installed, bundled)) return undefined
-  return [
-    t('项目里的 UE 桥接是 {old}，UELink 已经有 {new}：新功能要更新后才能用。到 UE 页「UE 插件」更新，再重新编译。', {
-      old: installed,
-      new: bundled,
-    }),
-  ]
-}
-
 /** ue_forge / ue_gametest 只在项目里装了对应的 UEKit 扩展时挂：没装的工具 Agent 用不了，挂上只占说明 */
 async function withExtensions<T extends { name: string }>(root: string, tools: T[]) {
   const missing = new Set<string>()
@@ -80,6 +66,8 @@ async function withExtensions<T extends { name: string }>(root: string, tools: T
     if (!(await installedIn(root, plugin))) missing.add(tool)
   return tools.filter((x) => !missing.has(x.name))
 }
+
+const noticesFor = async (root: string) => [await bridgeNotice(root)].filter((x) => !!x) as string[]
 
 /** 用法说明后面接上本项目引擎的事实（engine-facts.ts）；读不到引擎时照旧只给用法，不让一次读失败把工具挂不上 */
 async function withEngine(hint: string, project: UeProject, dryRun?: boolean) {
@@ -113,6 +101,8 @@ const activate: ActivateServer = async (ctx) => {
             : undefined,
 
     async tools(run) {
+      // 面板外的 Agent（用户在终端里直接开的）：认项目、用法说明都是另一套，不看对话的模式和角色
+      if (run.origin) return externalTools(run, withExtensions)
       // 设计文档 3.6：只认 Agent 模式（项目里执行）的对话，聊天和设计模式不挂。
       // Chat 页的对话没有项目；导入的旧对话、手改过的对话文件可能带着项目却还存成 chat，按项目里的对话算（和面板 isChatMode 同一条规则）
       if (run.mode === 'chat' && !run.projectId) return { skip: t('Chat 页的对话不挂，只在项目里的 Agent 对话挂') }
@@ -147,7 +137,7 @@ const activate: ActivateServer = async (ctx) => {
             ),
         // 续接的会话不重发开头说明：老的全能对话要更正一次「GameTest 交给子对话」（uekit/gt-parent.ts）
         turnNote: run.dryRun ? undefined : soloNote(run),
-        notices: run.resume ? undefined : await bridgeNotice(project.root),
+        notices: run.resume ? undefined : await noticesFor(project.root),
       }
     },
 
@@ -166,9 +156,11 @@ const activate: ActivateServer = async (ctx) => {
             ? `${HINT}\n\n${t('面板支持收起工具时，协调器换成下面这份（插件参数里可以改回全部直接带）：')}\n\n${COORDINATOR_HINT}`
             : HINT,
           tools: () =>
-            withDeferral(
-              ueToolDefs().map(({ fn: _fn, targets: _t, ...d }) => d),
-              ctx.config(),
+            withExternal(
+              withDeferral(
+                ueToolDefs().map(({ fn: _fn, targets: _t, ...d }) => d),
+                ctx.config(),
+              ),
             ),
         },
       ],

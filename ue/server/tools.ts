@@ -1,10 +1,10 @@
 import type { McpCallContext, McpResult, McpTool } from '../../sdk/server.ts'
 import { clearLogs, logTail, projectState, runMacro, undo } from './actions.ts'
 import { closeBackground, ensureBackground, launchEditor } from './editor.ts'
-import { waitEditorReady } from './launch/wait-ready.ts'
+import { WAIT_READY_DEFAULT_MS, waitEditorReady } from './launch/wait-ready.ts'
 import { readHistory } from './history.ts'
 import { crashes } from './logs.ts'
-import { runOp, type OpCtx } from './ops.ts'
+import { defaultWait, runOp, type OpCtx } from './ops.ts'
 import { parseLuaPath } from './luapath.ts'
 import { getProject } from './registry.ts'
 import { PERF_DEFS } from './tools-perf.ts'
@@ -12,6 +12,8 @@ import type { Target } from './types.ts'
 import { ASSET_ACTIONS, ASSET_TOOLS, assetAction, JOB_HINT } from './tools-asset.ts'
 import { out, str, TARGET, tool } from './toolkit.ts'
 import { mcpText } from './util.ts'
+import { bridgeNotice } from './bridge-notice.ts'
+import { afterCall } from './external/reminders.ts'
 import { selfTestGate } from './self-test-gate.ts'
 import { batchNudge } from './batch/nudge.ts'
 import { findBySelect } from './batch/find-select.ts'
@@ -38,7 +40,8 @@ import { consoleConfig, consoleTags, editorDestroy, editorSpawn } from './editor
 import { runLiveCoding } from './editor-tools/livecoding.ts'
 import { openMap, startPie, stopPie } from './editor-tools/map.ts'
 import { pieLogSince } from './editor-tools/pie-log.ts'
-import { liveCards } from './instances.ts'
+import { atEditor, editorOf } from './editor-tools/which.ts'
+import { liveCards, pidOf } from './instances.ts'
 import { DEBUG_ACTIONS, DEBUG_PROPS, debugAction } from './lua-debug/tool-actions.ts'
 import { VS_TOOLS } from './vs-debug/tools.ts'
 import { PARENT_DENY_TEXT, parentDenied } from './uekit/gt-parent.ts'
@@ -50,6 +53,16 @@ import { withUntracked } from './doc-files/untracked.ts'
  */
 /** Lua 字段路径：没写返回 undefined（不走 Lua）；写了空串表示起点本身 */
 const luaKeys = (v: unknown) => (v === undefined || v === null ? undefined : parseLuaPath(String(v)))
+
+/** ue_status 末尾要 Agent 留意的：同一种进程开着好几个时怎么指定，面板外再带上桥接可以更新 */
+async function statusNotes(ctx: OpCtx, list: { kind: string }[]) {
+  const twice = list.some((x, i) => x.kind !== 'background' && list.findIndex((y) => y.kind === x.kind) !== i)
+  const notice = ctx.origin && (await bridgeNotice(ctx.project.root))
+  return {
+    ...(twice && { pick: '同一种进程开着不止一个：操作时用 target={instance: 上面的 pid} 指定，不写会报错让你选' }),
+    ...(notice && { notice }),
+  }
+}
 
 const DEFS = [
   tool(
@@ -75,6 +88,7 @@ const DEFS = [
         })),
         background: s.background,
         selection: await selectionBrief(ctx),
+        ...(await statusNotes(ctx, s.instances)),
       })
     },
   ),
@@ -375,6 +389,12 @@ const DEFS = [
     [],
     async (a, ctx) => {
       const call = a.action === 'call' || (!!a.function && a.action !== 'list')
+      // 以前写着 list、带上批量参数会真的去调
+      if (isBatch(a) && a.action === 'list')
+        return mcpText(
+          'action=list 只列函数，不接受 paths / items / select / retry；要对一批资源各调一次用 action=call',
+          true,
+        )
       // 编辑器函数库：一批资源各调一次
       if (isBatch(a)) return runBatch('ue_call', a, ctx)
       if (a.class || (!a.path && a.query)) {
@@ -517,7 +537,7 @@ const DEFS = [
       }
       let since = Number(a.since) || 0
       if (a.pie === true) {
-        const card = (await liveCards(ctx.project.root)).find((c) => c.kind === 'editor')
+        const card = await editorOf(ctx)
         const m = pieLogSince(ctx.project.root, card?.pid)
         if ('error' in m) return mcpText(m.error, true)
         since = Math.max(since, m.since)
@@ -624,13 +644,19 @@ const DEFS = [
             lp.via === 'vs'
               ? {
                   via: 'vs',
-                  note: 'VS 开着这个项目：已经让 VS 按 F5 启动（先编译再起编辑器，挂着调试器）。用 ue_editor action=wait_ready 等它可用；停在断点时用 ue_vs_inspect 看',
+                  note: 'VS 开着这个项目：已经让 VS 按 F5 启动（先编译再起编辑器，挂着调试器）。用 ue_editor action=wait_ready 等它可用；停在断点时用 VS 调试工具看',
                 }
               : { pid: lp.pid, note: '编辑器启动中：用 ue_editor action=wait_ready 等它可用' },
           )
         }
-        case 'wait_ready':
-          return out(await waitEditorReady(ctx.project, Number(a.timeoutMs) || undefined))
+        case 'wait_ready': {
+          const ms = Number(a.timeoutMs) || defaultWait(ctx, WAIT_READY_DEFAULT_MS)
+          // 只在点名了某个编辑器时盯着它：平常不盯进程号，等的时候编辑器可能正在重开
+          const pid = (await editorOf(ctx))?.pid
+          return out(
+            await waitEditorReady(ctx.project, ms, undefined, pid === pidOf(ctx.target?.instance) ? pid : undefined),
+          )
+        }
         case 'open_map':
           return out(await openMap(ctx, a))
         case 'pie_start':
@@ -638,16 +664,13 @@ const DEFS = [
         case 'pie_stop':
           return out(await stopPie(ctx))
         case 'pie_status':
-          return out(await runOp({ ...ctx, target: { instance: 'editor' } }, 'pie', { action: 'status' }))
-        // build 不再给 Agent（ADR 0066 梳理，2026-11-15）：结果只能在 UE 页看、Agent 拿不到，又和面板的 request_build 重复；
-        // 老会话还这么调时说清楚该用哪个，不悄悄吞掉
+          return out(await runOp(await atEditor(ctx), 'pie', { action: 'status' }))
+        // build 不再给 Agent（ADR 0066 梳理，2026-11-15）：结果只能在 UE 页看、Agent 拿不到，又和面板自己的编译重复；
+        // 老会话还这么调时说清楚，不悄悄吞掉。不点工具名：面板里和面板外能用的编译工具不一样
         case 'build':
-          return mcpText(
-            'ue_editor 不再提供 build：编译 C++ 由面板的 request_build（父对话）或 run_background 交编译命令，结果会推回给你；只改了已加载模块的代码时用 action=livecoding。',
-            true,
-          )
+          return mcpText('这里不编译 C++：用项目的编译方式；只改了已加载模块的函数体时用 action=livecoding。', true)
         case 'livecoding':
-          return out(await runLiveCoding(ctx))
+          return out(await runLiveCoding(ctx, a.force === true))
         case 'background_start': {
           const card = await ensureBackground(ctx.project)
           return out({ pid: card.pid, port: card.port })
@@ -714,7 +737,13 @@ async function noteP4(run: () => Promise<McpResult>): Promise<McpResult> {
 }
 
 /** 这一轮对话的工具：项目按对话所在的项目找（每次调用时重新读，登记改了不用重启对话） */
-export function ueTools(projectId: string, root: string, agent: string, opts: { parent?: boolean } = {}): McpTool[] {
+export function ueTools(
+  projectId: string,
+  root: string,
+  agent: string,
+  /** cwd：面板外的 Agent 在哪个目录里开的 */
+  opts: { parent?: boolean; cwd?: string } = {},
+): McpTool[] {
   return ueToolDefs().map(({ fn, targets, ...def }) => ({
     ...def,
     ...(targets && { targets: (args: Record<string, unknown>) => targets(args, root, projectId) }),
@@ -729,6 +758,8 @@ export function ueTools(projectId: string, root: string, agent: string, opts: { 
           confirm: mctx.confirm,
           progress: mctx.progress,
           target: target && (target.instance !== undefined || target.world) ? target : undefined,
+          ...(mctx.origin && { origin: mctx.origin, cwd: opts.cwd }),
+          waitMs: mctx.waitMs,
         }
         try {
           // 父对话（全能对话除外）不跑 GameTest，交给子对话跑（uekit/gt-parent.ts）：先于授权卡，免得弹了卡再拒
@@ -739,7 +770,9 @@ export function ueTools(projectId: string, root: string, agent: string, opts: { 
           // 对多个资源逐个调同一件事时提醒改用批量（batch/nudge.ts）
           const r = batchNudge(mctx.taskId, def.name, args, await fn(args, ctx))
           // 改到 AssetForge 纳管的资产时提醒先改配置（uekit/forge-guard.ts）
-          return FORGE_GUARDED.has(def.name) ? await forgeNotice(def.name, args, ctx, r) : r
+          const told = FORGE_GUARDED.has(def.name) ? await forgeNotice(def.name, args, ctx, r) : r
+          // 面板对话里靠钩子说的几句提醒，面板外写进返回（external/reminders.ts）
+          return await afterCall(def.name, args, told, ctx)
         } catch (e) {
           return mcpText((e as Error).message, true)
         }

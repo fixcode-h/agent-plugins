@@ -1,4 +1,4 @@
-import { ask } from '../ask.ts'
+import { ask, nowhereToAsk } from '../ask.ts'
 import { withGrant, type UeGrant } from '../confirm-grants.ts'
 import { BridgeError } from '../instances.ts'
 import { describe } from '../op-describe.ts'
@@ -9,11 +9,11 @@ import { t } from '../util.ts'
 /**
  * 设成只读的那一档：用户的指令优先（面板 ADR 0070，用户 2026-11-19 定），不再直接报错，
  * 弹确认卡问放不放行；放行不改设置，选「本对话不再询问」时这个对话里同一类不再问（confirm-grants.ts）。
- * 不在对话里（没法弹卡）时 ask 照旧报错
+ * 没有地方可以问时按设置拦下
  */
 async function readOnlyAsk(ctx: OpCtx, grant: UeGrant, title: string, what: string) {
-  // 不在对话里（定时任务、网页外的调用）没法问：按设置拦下，原因写清是哪一档
-  if (!ctx.confirm) throw new BridgeError(t('{title}（这次调用没法弹确认卡片，按设置拦下）：{what}', { title, what }))
+  // 没有地方可以问（定时任务）：按设置拦下，原因写清是哪一档、要做的是什么
+  if (!ctx.confirm) throw new BridgeError(`${nowhereToAsk()}\n${title}：${what}`)
   await ask(ctx, withGrant(grant, { title, detail: `${what}\n${t('放行不改「权限与设置」。')}` }))
 }
 

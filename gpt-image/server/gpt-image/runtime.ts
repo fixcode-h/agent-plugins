@@ -16,7 +16,7 @@ import { ClientRegistry, ownerOf } from './clients.ts'
 import { ConvBook, convUrl } from './convs.ts'
 import { DotMemo } from './dot-route.ts'
 import { BridgeHost, type HostOptions } from './host.ts'
-import { JobBox, type BoxJob } from './jobs.ts'
+import { ImageJobBox, type BoxJob } from './jobs.ts'
 import { createService, type CallEnv } from './service.ts'
 import { gptImageTools } from './tools.ts'
 
@@ -71,7 +71,7 @@ export function createRuntime(o: RuntimeOptions) {
   const host = new BridgeHost(hostOpts)
   const convs = new ConvBook(o.dataDir)
   const clients = new ClientRegistry(o.dataDir)
-  const box = new JobBox(o.dataDir, () => o.onChange?.('jobs'))
+  const box = new ImageJobBox(o.dataDir, () => o.onChange?.('jobs'))
   const service = createService({
     host,
     convs,
@@ -232,8 +232,8 @@ export function createRuntime(o: RuntimeOptions) {
     if (handing || o.role !== 'standalone') return
     handing = true
     host.draining = true
-    o.log('面板要接管端口：做完手上的任务就退出', { running: box.running().length })
-    while (box.running().length) await new Promise((r) => setTimeout(r, 1000))
+    o.log('面板要接管端口：做完手上的任务就退出', { running: box.busy() })
+    while (box.busy()) await new Promise((r) => setTimeout(r, 1000))
     await host.idle()
     box.saveNow()
     clients.flush()
