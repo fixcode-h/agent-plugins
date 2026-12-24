@@ -25,7 +25,7 @@ export const withDeferral = <T extends { name: string }>(tools: T[], config: Plu
 
 /**
  * 这一轮有没有收起来：看面板给的模式。旧面板没有这个字段，工具是全带的，用法说明也要用全带的那份；
- * 不拿 isParentRun 判断——全能对话的 kind 也是 parent
+ * 不拿 isParentRun 判断——它管的是测试交不交出去，旧面板上全能对话也算在里面
  */
 export const collapsedIn = (run: Pick<PluginRun, 'parentMode'>, config: PluginConfig) =>
   run.parentMode === COORDINATE && collapses(config)

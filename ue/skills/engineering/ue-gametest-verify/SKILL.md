@@ -21,9 +21,11 @@ GameTest 测试脚本**只在用户明确要求时跑**，UE 项目的验证默�
 - **子对话**：评审没修完就调 run 会被拦下；用户这一轮明确要你现在就跑时，用 `request_override` 请用户放行再调。
 - 没写 `covers`、只按 `tags` 猜中的脚本，和示例脚本（tags 带 `sample`）都不算覆盖：别因为它们去跑或去问。
 
-## 父对话不跑（用户 2026-12-03 定）
+## 协调器父对话不跑（用户 2026-12-03、2026-12-24 定）
 
-GameTest **在子对话里跑**，父对话（项目里的顶层对话）不跑：父对话里 `ue_gametest action=run` / `step` 会被拒。父对话要验证时，可以先 `look what=covers` 找出该跑哪份脚本，然后交给子对话——改这块代码的子对话还在就用 `send_to_conversation` 让它跑，没有就 `create_conversation` 开一个，写明 `ue_gametest action=run scenario=…` 和要看的结果。不要换 `ue_lua`、`ue_gm`、`ue_console` 在父对话里做同样的验证。用户没要求时父对话也不主动派人跑。子对话、派出的子任务、Bug 对话、工作流在用户同意后照下面的流程自己跑。
+**全能对话**自己改代码，用户要求时自己照下面的流程跑，不用为跑测试开子对话。
+
+协调器这类只分派、不动手的父对话不跑，GameTest **在子对话里跑**：父对话里 `ue_gametest action=run` / `step` 会被拒。父对话要验证时，可以先 `look what=covers` 找出该跑哪份脚本，然后交给子对话——改这块代码的子对话还在就用 `send_to_conversation` 让它跑，没有就 `create_conversation` 开一个，写明 `ue_gametest action=run scenario=…` 和要看的结果。不要换 `ue_lua`、`ue_gm`、`ue_console` 在父对话里做同样的验证。用户没要求时父对话也不主动派人跑。父对话派出的子任务和父对话一样不跑。子对话（和它派的子任务）、Bug 对话、工作流在用户同意后照下面的流程自己跑。
 
 ## 流程
 

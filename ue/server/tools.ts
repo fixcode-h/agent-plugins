@@ -695,7 +695,7 @@ export function ueTools(projectId: string, root: string, agent: string, opts: { 
           target: target && (target.instance !== undefined || target.world) ? target : undefined,
         }
         try {
-          // 父对话不跑 GameTest，交给子对话跑（uekit/gt-parent.ts）：先于授权卡，免得弹了卡再拒
+          // 父对话（全能对话除外）不跑 GameTest，交给子对话跑（uekit/gt-parent.ts）：先于授权卡，免得弹了卡再拒
           if (opts.parent && parentDenied(def.name, args)) return mcpText(PARENT_DENY_TEXT, true)
           // Agent 自己在游戏里测试前先过授权卡（self-test-gate.ts）：拒绝时把说明当工具结果交回
           const denied = await selfTestGate(def.name, args, ctx)

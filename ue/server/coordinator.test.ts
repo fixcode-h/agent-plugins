@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { after, before, test } from 'node:test'
 import type {
+  McpCallContext,
   McpTool,
   PluginConfig,
   PluginRun,
@@ -17,6 +18,7 @@ import { COORDINATOR_HINT, COORDINATOR_TOOLS } from './coordinator.ts'
 import activate from './index.ts'
 import { saveProject } from './registry.ts'
 import type { UeProject } from './types.ts'
+import { PARENT_DENY_TEXT, PARENT_HINT } from './uekit/gt-parent.ts'
 
 let base = ''
 let plugin: ServerPlugin
@@ -101,7 +103,29 @@ test('全能对话、子对话、工作流节点和旧面板（不给模式）�
     assert.deepEqual(defs(r.tools), defs(full.tools), name)
     assert.ok(r.hint!.startsWith(full.hint!), name)
     assert.doesNotMatch(r.hint!, /more_tools/, name)
+    // 全能对话用户要求时自己跑 GameTest（uekit/gt-parent.ts），不能再告诉它「交给子对话」；旧面板分不出来，照旧告诉
+    assert.equal(r.hint!.includes(PARENT_HINT), !run.parentMode && run.kind === 'parent', name)
   }
+})
+
+test('跑 GameTest：全能对话先弹授权卡问用户，用户没同意就不跑；协调器直接拒绝，不弹卡', async () => {
+  const call = async (parentMode: string) => {
+    let asked = 0
+    const { tools } = await runOf({ kind: 'parent', parentMode })
+    const r = await tools
+      .find((x) => x.name === 'ue_gametest')!
+      .call({ action: 'run', scenario: 'a.json' }, {
+        taskId: 't1',
+        confirm: async () => ((asked += 1), { allow: false }),
+      } as unknown as McpCallContext)
+    return { asked, text: JSON.stringify(r) }
+  }
+  const solo = await call('solo')
+  assert.equal(solo.asked, 1)
+  assert.match(solo.text, /用户没同意在游戏里测试/)
+  const coordinate = await call('coordinate')
+  assert.equal(coordinate.asked, 0)
+  assert.ok(coordinate.text.includes(PARENT_DENY_TEXT))
 })
 
 test('参数选了「全部直接带」：协调器一个不收，用法说明也换回来；续接的会话不重复给说明', async () => {
