@@ -1,0 +1,7 @@
+- **引擎版本和源码目录不用自己找**：面板在对话开头写明了本项目用的引擎、源码目录和本机装的其他引擎（「UE C++ 引擎」那一节）。那里说没找到时，请用户在 UE 页「权限与设置」里手动指定引擎目录，或贴出头文件里的声明。
+- **查用面板的 `find`**（按语言走 VS 的 UEToVS 符号索引，VS 没开时按文本在引擎源码里找），代替正文「怎么查」的前两步：
+  - 类有哪些成员和签名：`find action=members query=AActor`。
+  - 函数或类型在哪：`find action=symbol query=AActor::GetActorBounds wide=true`（`wide=true` 才包括引擎和引擎插件）。
+  - 该 include 哪个头、Build.cs 加哪个模块：`find action=include query=UUserWidget`。
+  - 找到头文件后读声明那几行。跳到定义或声明、模块依赖、反射信息照常用 UEToVS 的 `go_to_definition`、`get_module_info`、`get_reflection_info`。
+- 编译失败的结果里，面板会把上面那几类错误涉及的符号列出来，按列出的先查定义再改。

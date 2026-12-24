@@ -164,7 +164,7 @@ export function createRuntime(o: RuntimeOptions) {
 
   const instructions = (c: EndpointClient) =>
     `你经 Agent 面板的 GPT 生图插件接入，身份「${c.name}」。用用户浏览器里已登录的 ChatGPT 网页生图、改图：` +
-    `先按技能 gpt-image（插件页可一键装进 Claude Code）把需求拆成需求单再调 gptimage_generate。` +
+    `先把需求拆成需求单再调 gptimage_generate：有技能 gpt-image 就照它做，没有就按参数说明逐项填，不要把用户的原话直接当画面。` +
     `工具最多等 45 秒，没出图返回任务号（state: running），再用 gptimage_status action=wait job=<任务号> 取结果。` +
     `你只能在自己开过的 ChatGPT 对话里发消息，结果也只回给你。`
 

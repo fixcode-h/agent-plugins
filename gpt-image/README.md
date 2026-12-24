@@ -21,7 +21,7 @@ UI 设计在图片来源里选哪个就走哪个；面板的本机 ComfyUI、Cod
    出错时调 `gptimage_status` 查原因。进度实时显示在工具那一行，图片默认存到对话目录的 `images/`，卡片上直接看缩略图。
 4. 自带两个技能：`gpt-image`（需求单、提示词规范、照参考图出图，带 `tools/imgtool.py` 裁图对比量色查接缝）和
    `material-from-reference`（照参考图做可平铺材质，带贴图烘焙、打分和 Blender 预览脚本）。面板里的对话按需自动带上；
-   要在面板外直接用 Claude Code，在插件页「自带技能」里一键装进 `~/.claude/skills`。
+   离开生图工具用不了，不单独安装：面板外的 Agent 要用，在面板「设置 → Agent → 挂载到 Agent」勾上「GPT 出图」那一组，工具和技能一起带过去。
 
 ## 面板外的 Agent
 

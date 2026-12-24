@@ -81,7 +81,7 @@ metadata:
    - 编辑器已经开着 → `action=attach`（默认附加 UnrealEditor，多个时按返回的 PID 再给 `pid`）。
    - 编辑器没开 → `action=start`（等于 F5，VS 先编译再启动）；要直接进某张图用 `map=/Game/Maps/Test`，独立游戏进程加 `game=true`，额外参数 `args="-log"`，只对这一次生效。
 2. **下断点**：`ue_vs_breakpoints action=add file=Source/Game/Hero.cpp line=120` 或 `function=AHero::Jump`；只在某种情况停用 `condition="Health < 0"`，第 N 次才停用 `hitCount`；只想知道走没走到、值是多少又不想停下，用 `message="Health={Health}"`（日志断点，结果在 `ue_vs_inspect action=output`）。结果带 `hint` 说明没绑定（符号没加载、这行没代码）时，换一行或等模块加载后再看 `list`。
-3. **触发**：`ue_gametest run` 跑测试场景、`ue_console` / `ue_gm` / `ue_call` 触发逻辑，或 `ue_editor action=pie_start` 开 PIE。
+3. **触发**：`ue_console` / `ue_gm` / `ue_call` 触发逻辑，或 `ue_editor action=pie_start` 开 PIE；不为了触发断点去跑 GameTest 脚本，用户明确要求跑测试时才用 `ue_gametest run`。
 4. **等停下**：`ue_vs_debug action=wait timeoutMs=60000`，`event=break` 时结果里有 `location`（文件:行、函数）和前 8 帧栈；`timeout` 说明没走到，回去检查断点和触发步骤。
 5. **看现场**：`ue_vs_inspect action=stack` → `action=locals`（`frame` 换帧，`depth` 展开成员）→ 需要时 `action=eval expr="this->Inventory.Num()"`（`exprs` 一次几个）。`eval` 能调用函数、有副作用：只读成员和无副作用的 getter，别调 `Destroy()`、`SetXxx()` 这类会改状态的。
 6. **往下走**：`ue_vs_debug action=step kind=over`（`into` 进函数、`out` 跳出、`toLine` 跑到 `file`+`line`），默认等到停下返回新位置；`action=continue` 继续，`waitMs` 大于 0 时等下一次停下。
@@ -96,7 +96,7 @@ metadata:
 **改代码到复测**：
 
 - 改了函数体、模块已经加载：不用停调试器，`ue_editor action=livecoding` 热重载，再触发复测。
-- 改了头文件、加了 UPROPERTY / UFUNCTION、Live Coding 不行时：`ue_vs_debug action=stop`（会结束 UE，请用户确认，编辑器里没保存的先 ue_save）→ `action=build` → `action=wait` 看 `buildDone` / `buildFailed`，失败时按 `buildErrors` 的 文件:行 修了再 build → `action=start` → `ue_gametest run` 或原来的触发步骤复测。
+- 改了头文件、加了 UPROPERTY / UFUNCTION、Live Coding 不行时：`ue_vs_debug action=stop`（会结束 UE，请用户确认，编辑器里没保存的先 ue_save）→ `action=build` → `action=wait` 看 `buildDone` / `buildFailed`，失败时按 `buildErrors` 的 文件:行 修了再 build → `action=start` → 照原来的触发步骤复测。
 - Development 构建里很多局部变量被优化掉（显示「已优化」）：`ue_vs_debug action=start configuration="DebugGame Editor"` 换成 DebugGame 再看（要先 stop，会重新编译）。
 
 ## 收尾

@@ -3,17 +3,17 @@
 先在参考图里认出效果，再查这张表选实现方式。两个软件各一列：按目标软件看对应的那一列（用户没指定时是 Blender）。
 
 - 「Blender」列里标了「脚本」的是 `tools/blender_material.py` 已经搭好、改命令行参数就行的；其余要在工程里加节点。
-- 「UE」列里标了「本项目」的是 `M_EnvSurface` 已经做好、直接调实例参数的；其余是引擎里有的办法，本项目还没用过，用之前先在预览场景里验证。
+- 「UE」列里标了「示例工程」的是 `M_EnvSurface` 已经做好、直接调实例参数的（要先按 [ue.md](ue.md) 看这个工程能不能用它）；其余是引擎里有的办法，没用脚本试过，用之前先在预览场景里验证。
 
 ## 表面形状
 
 | 效果 | 认法 | UE | Blender |
 | --- | --- | --- | --- |
-| 小起伏、面的朝向 | 表面有明暗变化，但轮廓是平的 | 法线贴图（本项目：`NormalTex` + `NormalStrength`） | Normal Map 节点接 Principled BSDF 的 Normal（脚本：`--relief normal`）；或高度图接 Bump 节点 |
-| 有深度的缝、砖凸出墙面 | 斜着看时砖挡住了后面的缝；缝里有砖投下的影子 | 视差遮蔽 + 朝光方向的自阴影（本项目：`UseParallax`、`HeightTex`、`ParallaxDepth`、`ShadowStrength`） | Displacement 节点接材质输出的 Displacement，材质设置里选 Displacement and Bump，模型网格要够密（Cycles；脚本：`--relief displace`、`--depth`） |
+| 小起伏、面的朝向 | 表面有明暗变化，但轮廓是平的 | 法线贴图（示例工程：`NormalTex` + `NormalStrength`） | Normal Map 节点接 Principled BSDF 的 Normal（脚本：`--relief normal`）；或高度图接 Bump 节点 |
+| 有深度的缝、砖凸出墙面 | 斜着看时砖挡住了后面的缝；缝里有砖投下的影子 | 视差遮蔽 + 朝光方向的自阴影（示例工程：`UseParallax`、`HeightTex`、`ParallaxDepth`、`ShadowStrength`） | Displacement 节点接材质输出的 Displacement，材质设置里选 Displacement and Bump，模型网格要够密（Cycles；脚本：`--relief displace`、`--depth`） |
 | 轮廓真的凹凸 | 物体边缘的剪影是锯齿状的砖 | 位移（Nanite 曲面细分）或直接建模；视差做不出剪影 | 同上，真实位移 |
 | 每块朝向不同、受光不同 | 相邻的砖一块亮一块暗 | 烘焙时加块面朝向（`macro_normal`） | 同一张法线贴图 |
-| 缝里发暗 | 凹处比面暗，和光照方向无关 | AO 乘进底色（本项目：ORM 的 R 通道 + `AOStrength`） | Principled BSDF 没有 AO 输入：AO 贴图用 Mix（Multiply）乘到 Base Color 上（脚本：`--ao`） |
+| 缝里发暗 | 凹处比面暗，和光照方向无关 | AO 乘进底色（示例工程：ORM 的 R 通道 + `AOStrength`） | Principled BSDF 没有 AO 输入：AO 贴图用 Mix（Multiply）乘到 Base Color 上（脚本：`--ao`） |
 
 选法线、视差还是位移：只在正面看 → 法线够了；会斜着看、缝有深度 → 视差（UE）或位移（Blender）；物体边缘要看到凹凸 → 位移或建模。视差的深度和法线强度必须按同一个数算，否则明暗和遮挡对不上。用了真位移就不要再接同一个起伏的法线贴图，否则明暗算了两遍。
 
@@ -24,8 +24,8 @@
 | 每块颜色不同 | 砖有深有浅、偏红偏橙 | 画在基础色里 | 同左 |
 | 手绘笔触、色斑 | 面上有大块的颜色过渡 | 画在基础色里（生图时照参考图保留） | 同左 |
 | 边角磨损掉色 | 凸出的棱比面浅 | 画在基础色里；或用曲率遮罩在材质里提亮（需要多一张遮罩） | Geometry 节点的 Pointiness（仅 Cycles，取决于模型布线）；平铺贴图用贴图里的遮罩 |
-| 整体色调、饱和度 | 全图偏暖 / 偏灰 | 实例参数（本项目：`Tint`、`Saturation`，底色过 `MF_StyleGrade`） | Hue/Saturation 节点、Mix 节点 |
-| 哑光 / 反光 | 高光的大小和亮度 | 粗糙度（本项目：ORM 的 G 通道 + `RoughnessScale`） | Roughness 贴图（Non-Color）接 Principled BSDF |
+| 整体色调、饱和度 | 全图偏暖 / 偏灰 | 实例参数（示例工程：`Tint`、`Saturation`，底色过 `MF_StyleGrade`） | Hue/Saturation 节点、Mix 节点 |
+| 哑光 / 反光 | 高光的大小和亮度 | 粗糙度（示例工程：ORM 的 G 通道 + `RoughnessScale`） | Roughness 贴图（Non-Color）接 Principled BSDF |
 | 金属 | 反射带颜色、没有漫反射 | 金属度（ORM 的 B 通道） | Metallic |
 | 湿、积水 | 局部很光滑、颜色变深 | 遮罩处降粗糙度、压暗底色 | 同左 |
 
@@ -45,9 +45,9 @@ UE 母材质 `M_EnvSurface` 已有覆盖层（静态开关 `UseOverlay`）：实
 
 | 效果 | 认法 | UE | Blender |
 | --- | --- | --- | --- |
-| 任意大小的面上单元一样大 | 墙有大有小，砖不能被拉伸 | 世界坐标投影（本项目：`UseWorldUV`、`TileSize`，按法线主轴选投影面） | Texture Coordinate 的 Object 输出 → Mapping → Image Texture（投影方式选 Box，带 Blend） |
-| 曲面、带 UV 的模型 | 圆柱、弧形墙 | 用模型 UV（本项目：`UseWorldUV` 关，`Tiling`、`TilingU`） | UV 输出 → Mapping |
-| 大墙面看不出重复 | 远看没有规律的格子 | 大尺度深浅变化（本项目：`MacroVariation`、`MacroSize`、`MacroTint`，两层噪声相乘，尺度不取贴图的整数倍） | Noise Texture（大尺度）→ ColorRamp → 乘到 Base Color |
+| 任意大小的面上单元一样大 | 墙有大有小，砖不能被拉伸 | 世界坐标投影（示例工程：`UseWorldUV`、`TileSize`，按法线主轴选投影面） | Texture Coordinate 的 Object 输出 → Mapping → Image Texture（投影方式选 Box，带 Blend） |
+| 曲面、带 UV 的模型 | 圆柱、弧形墙 | 用模型 UV（示例工程：`UseWorldUV` 关，`Tiling`、`TilingU`） | UV 输出 → Mapping |
+| 大墙面看不出重复 | 远看没有规律的格子 | 大尺度深浅变化（示例工程：`MacroVariation`、`MacroSize`、`MacroTint`，两层噪声相乘，尺度不取贴图的整数倍） | Noise Texture（大尺度）→ ColorRamp → 乘到 Base Color |
 | 无规则材质的重复（地面、草、泥） | 没有砖缝这种结构的表面 | 贴图轰炸（引擎的 Texture_Bombing 函数：分格随机偏移 / 旋转）；有规则排列的砖墙不适用 | 多次采样不同偏移，用噪声混合 |
 | 近看不糊 | 贴到脸上仍有细节 | 细节法线（小尺度高频平铺的法线叠加） | 第二张法线用更大的 Scale 叠加 |
 
@@ -59,10 +59,10 @@ UE 母材质 `M_EnvSurface` 已有覆盖层（静态开关 `UseOverlay`）：实
 
 | 效果 | 认法 | UE | Blender |
 | --- | --- | --- | --- |
-| 明暗分几级、交界硬还是软 | 受光面到背光面是渐变还是台阶 | Toon BSDF 的漫反射曲线（本项目：`TP_Surface`，横轴是半兰伯特 N·L×0.5+0.5，0.5 是交界线） | EEVEE：Diffuse BSDF → Shader to RGB → ColorRamp |
-| 暗部的颜色 | 背光面偏蓝、偏紫还是偏暖 | 曲线暗端的颜色；自阴影颜色（本项目：`ShadowTint`） | ColorRamp 暗端的颜色 |
+| 明暗分几级、交界硬还是软 | 受光面到背光面是渐变还是台阶 | Toon BSDF 的漫反射曲线（示例工程：`TP_Surface`，横轴是半兰伯特 N·L×0.5+0.5，0.5 是交界线） | EEVEE：Diffuse BSDF → Shader to RGB → ColorRamp |
+| 暗部的颜色 | 背光面偏蓝、偏紫还是偏暖 | 曲线暗端的颜色；自阴影颜色（示例工程：`ShadowTint`） | ColorRamp 暗端的颜色 |
 | 柔和、不油亮 | 没有明显高光 | 粗糙度高；Toon 的高光关小 | Roughness 高、Specular 低 |
-| 描边 | 物体有深色轮廓线 | 后期描边（本项目的描边渲染），不在表面材质里做 | Freestyle 或反向外壳 |
+| 描边 | 物体有深色轮廓线 | 后期描边（示例工程的描边渲染），不在表面材质里做 | Freestyle 或反向外壳 |
 | 朝光的棱边一道亮边 | 砖 / 石块上沿、左沿一条清楚的亮线，平面是平的一片 | 漫反射曲线在平面所在位置留平台，再往上跨一个台阶到最亮（见下） | ColorRamp 同样做台阶 |
 
 Toon BSDF 没有 AO 输入，AO 和视差自阴影都要乘进底色。

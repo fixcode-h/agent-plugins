@@ -1253,5 +1253,6 @@
   "AI 识别表头：{file} · {sheet}": "AI header check: {file} · {sheet}",
   "加列 {f}": "Add column {f}",
   "删列 {f}": "Remove column {f}",
-  "改名 {f} → {to}": "Rename {f} → {to}"
+  "改名 {f} → {to}": "Rename {f} → {to}",
+  "查配置表、按主键改格子、对照结构查问题": "Query config tables, edit cells by key, and check data against the table structure"
 }

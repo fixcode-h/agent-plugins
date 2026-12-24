@@ -86,7 +86,7 @@
 - 缝里的砂浆不靠生图：程序生成砂粒、小石子、气孔，贴着砖边堆出弧面，颜色用 `--mortar-color` 定（参考图量出来）
 - 高度图存 16 位，法线强度由 `--depth` / `--tile` 算出，和视差深度一致
 
-顺序：生图 → `mattool.py delight`（去光照）→ `mattool.py seamfix`（修接缝）→ `mattool.py seamcheck`（块状材料）→ `upres.py`（重建）→ 看它输出的 `_preview_1k.png`（总览）和 `_crop.png`（中间 1:1，看砖面和砂浆细节）→ 进软件近景、掠射角度各看一张。本项目的红砖：`--size 8192 --color #A35E50 --mortar-color #BDB3A6 --smooth 2.5 --sculpt 0.45`，97 块，缝占 29%，接缝误差 0.003。用它生成的材质在 `materials.json` 里写上 `generated_by`，`build_maps.py` 批量烘焙时会跳过，不会被 1K 结果覆盖。
+顺序：生图 → `mattool.py delight`（去光照）→ `mattool.py seamfix`（修接缝）→ `mattool.py seamcheck`（块状材料）→ `upres.py`（重建）→ 看它输出的 `_preview_1k.png`（总览）和 `_crop.png`（中间 1:1，看砖面和砂浆细节）→ 进软件近景、掠射角度各看一张。示例工程的红砖：`--size 8192 --color #A35E50 --mortar-color #BDB3A6 --smooth 2.5 --sculpt 0.45`，97 块，缝占 29%，接缝误差 0.003。用它生成的材质在 `materials.json` 里写上 `generated_by`，`build_maps.py` 批量烘焙时会跳过，不会被 1K 结果覆盖。
 
 形状复杂的块（瓦的拱面和卷边、互相压着的鳞片）不要 upres：重新切块会把卷边当成缝、把压在下面的部分切掉，直接用修好接缝、去过光照的生图 `mattool.py bake --size 2048`。
 
@@ -117,7 +117,7 @@
   4. GPT 重画常会带进光照：`mattool.py delight` 去掉再进 upres。upres 重建时会把剩下的短块和隔壁的块合并（`--min-unit`，默认 0.6）。
 - **对齐偏移和轮廓相关**：偏移超过 3 像素或相关低于 0.3 会警告。
 
-生图技能带的小工具 技能 `gpt-image` 目录下的 `tools/imgtool.py` 可以单独检查任意一张图：`seam`（接缝误差）、`tile`（平铺 2×2）、`offset`（把接缝移到正中）、`light 基础色 高度图`（基础色里有没有画进光照：朝某一边的边普遍更亮就是有；高度图本身也可以这样查）、`colors` / `sample`（量颜色）、`compare`（和参考图拼并排图）。
+技能 `gpt-image` 目录下的 `tools/imgtool.py` 可以单独检查任意一张图：`seam`（接缝误差）、`tile`（平铺 2×2）、`offset`（把接缝移到正中）、`light 基础色 高度图`（基础色里有没有画进光照：朝某一边的边普遍更亮就是有；高度图本身也可以这样查）、`colors` / `sample`（量颜色）、`compare`（和参考图拼并排图）。
 
 另外用眼睛看：
 
@@ -128,7 +128,7 @@
 
 ## 烘焙参数
 
-`mattool.py bake` 的命令行选项和下表一一对应（`--depth` / `--tile` 代替 `normal_strength`，`--ao`、`--rough`、`--color`、`--macro-normal`），另有 `--edge-wear`（棱角磨损提亮）和 `--cavity`（缝里积灰压暗）。下表是本项目 `materials.json` 里的写法：
+`mattool.py bake` 的命令行选项和下表一一对应（`--depth` / `--tile` 代替 `normal_strength`，`--ao`、`--rough`、`--color`、`--macro-normal`），另有 `--edge-wear`（棱角磨损提亮）和 `--cavity`（缝里积灰压暗）。下表是 `materials.json`（样子见 `tools/ue/materials.example.json`）里的写法：
 
 | 参数 | 作用 | 怎么定 |
 | --- | --- | --- |

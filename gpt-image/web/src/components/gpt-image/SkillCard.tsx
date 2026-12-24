@@ -1,8 +1,7 @@
-import { BookOpen, Download } from 'lucide-react'
+import { BookOpen, Link2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { t } from '@shared/i18n'
 import { Button } from '@/components/ui/button'
-import { InstallToAgentDialog } from '@/components/library/agent-install/InstallToAgentDialog'
 import { h } from '../../../host.ts'
 
 interface SkillRow {
@@ -12,13 +11,13 @@ interface SkillRow {
 
 /**
  * 插件带的技能（gpt-image、material-from-reference……）：面板里的对话自动带上，不用装。
- * 要在面板外直接用某个 CLI 时，点「安装到 Agent…」用面板的共用弹窗选一个 Agent 装（面板 ADR 0100，
- * 装到哪、有没有记账、会不会被别的 Agent 读到都由面板管；以前这里只能装进 Claude Code）
+ * 两个技能都要配合生图工具才能用，单独装一份没用，所以不给「安装到 Agent」；
+ * 面板外要用，在「挂载到 Agent」里连工具一起勾（面板 ADR 0113）
  */
 export function SkillCard() {
   const api = h().api
   const [st, setSt] = useState<{ skills?: SkillRow[]; error?: string }>({})
-  const [open, setOpen] = useState('')
+  const { openSettings } = h().hooks.useNav()
   useEffect(() => {
     api
       .get<{ skills: SkillRow[] }>('/skills')
@@ -35,10 +34,14 @@ export function SkillCard() {
     >
       <div className="gi:flex gi:items-center gi:gap-2">
         <BookOpen className="gi:h-4 gi:w-4 gi:shrink-0 gi:text-muted" />
-        <span className="gi:text-body gi:font-medium gi:text-fg">{t('自带技能')}</span>
+        <span className="gi:flex-1 gi:text-body gi:font-medium gi:text-fg">{t('自带技能')}</span>
+        <Button size="sm" variant="secondary" onClick={() => openSettings('mounts')} className="gi:shrink-0">
+          <Link2 className="gi:h-3.5 gi:w-3.5" />
+          {t('挂载到 Agent…')}
+        </Button>
       </div>
       <p className="gi:text-footnote gi:text-muted">
-        {t('面板里的对话会自动带上这些技能，不用装。要在面板外直接用某个 CLI 时，再把技能安装到那个 Agent。')}
+        {t('面板里的对话会自动带上这些技能，不用装。要在终端里的 Claude Code、Codex 用，去挂载页连生图工具一起勾上。')}
       </p>
       {skills.map((s) => (
         <div
@@ -54,14 +57,9 @@ export function SkillCard() {
               </p>
             )}
           </div>
-          <Button size="sm" variant="secondary" onClick={() => setOpen(s.name)} className="gi:shrink-0">
-            <Download className="gi:h-3.5 gi:w-3.5" />
-            {t('安装到 Agent…')}
-          </Button>
         </div>
       ))}
       {st.error && <p className="gi:text-footnote gi:text-danger">{st.error}</p>}
-      {open && <InstallToAgentDialog skill={open} onClose={() => setOpen('')} />}
     </div>
   )
 }
