@@ -748,8 +748,57 @@ export interface ServerPlugin {
    * 用户点了完成、跳过或对话停了时面板调 stop。判断不了（编辑器没开、版本太旧）时 emit error，用户仍可以手动点「完成了」
    */
   arrival?: ArrivalWatcher
+  /**
+   * 和这个插件一起用的独立工具（插件接口 25，例如 UE 插件登记 UEToVS、EmmyLua）：装没装、各 Agent 接没接，显示在挂载页。
+   * 只读配置和文件，不起进程、不探测端口；替用户写进 Agent 配置由面板做（entry）
+   */
+  companions?: (c: CompanionCtx) => Promise<Companion[]>
   /** 关掉、删除、重启前：停后台进程、清定时器 */
   stop?: () => void | Promise<void>
+}
+
+// ---- 一起用的独立工具（插件接口 25）：面板 shared/mounts/companions.ts 的副本 ----
+/** 配置里的一条 MCP 服务里认得出是谁的那几项；环境变量、请求头里可能有密钥，不给插件 */
+export interface CompanionServer {
+  command?: string
+  args?: string[]
+  url?: string
+}
+
+export interface CompanionCtx {
+  /**
+   * 能接 MCP 服务的 Agent。projectFiles 是它自己还会读的项目配置（相对项目根，例如 .mcp.json），没有的为空：
+   * 有些工具的安装器把条目写在那里、提交给全组用，那样的 Agent 就不用再往全局配置里写一份
+   */
+  clis: { id: string; name: string; projectFiles: string[] }[]
+  /** 这个 CLI 全局配置里的 MCP 条目；读不通当没有 */
+  entries: (cli: string) => Promise<Record<string, CompanionServer>>
+  /** 在这个目录里开这个 CLI 时，项目配置（projectFiles，含上面几层目录里的）带来的 MCP 条目；没有的为空 */
+  projectEntries: (cli: string, root: string) => Promise<Record<string, CompanionServer>>
+  /** 打开了这个插件的项目 */
+  projects: { id: string; name: string; root: string }[]
+}
+
+export interface Companion {
+  /** 所有插件里唯一，例如 uetovs */
+  id: string
+  /** 名字和说明用插件自己的 t() 取好 */
+  name: string
+  desc: string
+  installed: boolean
+  /** 没装时怎么装、装了但有问题时怎么办 */
+  note?: string
+  /** 去哪装 */
+  url?: string
+  /**
+   * 替用户写进 Agent 全局配置的条目，和它自己的安装器写的一字不差；没有就只能看。
+   * fields 是额外的字段（Codex 的 env_vars）；clis 是能替哪几个 Agent 写（CLI id），不写是都行，别的只显示接没接上
+   */
+  entry?: CompanionServer & { name: string; fields?: Record<string, unknown>; clis?: string[] }
+  /** CLI id → 接上没有（全局配置或哪个项目的配置里有） */
+  on: Record<string, boolean>
+  /** 接着时要提醒的话 */
+  warn?: string
 }
 
 /** 一条到达条件此刻成不成立（卡片上一行） */

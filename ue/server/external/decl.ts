@@ -1,6 +1,8 @@
 import type { ExternalDecl, McpTool } from '../../../sdk/server.ts'
 import { describe } from '../op-describe.ts'
-import { gmCommand } from '../safety/danger.ts'
+import { gmCommand } from '../safety/commands.ts'
+import { stepCommands } from '../safety/gt-steps.ts'
+import { selfTestWhat } from '../self-test-gate.ts'
 import { t } from '../util.ts'
 import { uePerm } from './perms.ts'
 import { outsideText } from './text.ts'
@@ -8,7 +10,7 @@ import { outsideText } from './text.ts'
 /**
  * 哪些 ue_* 对面板外的 Agent 开放、归「外面能做什么」的哪一行、弹窗里怎么说（面板 ADR 0114）。
  * 工具定义不动，列工具和能力目录时套上去（withExternal）。没写在这里的不对外：
- * GameTest、性能、AssetForge、VS 调试的几个还没核对过在面板外会不会坏
+ * VS 调试的几个外面用 UEToVS 自己的，不经面板
  */
 type Args = Record<string, unknown>
 
@@ -47,6 +49,23 @@ const ASKS: Readonly<Record<string, (a: Args) => string>> = {
     return describe('asset.delete', a.select && !a.path ? { ...a, path: `select ${str(a.select)}` } : a)
   },
   ue_log: (a) => (a.action === 'clear' ? t('清空 UE 日志（不能撤回）') : ''),
+  // 临时步骤里带着命令的，命令也要看得见
+  ue_gametest: (a) =>
+    [selfTestWhat('ue_gametest', a), ...stepCommands(a.action === 'step' ? a.step : a.steps)]
+      .filter(Boolean)
+      .join('\n'),
+  ue_perf: (a) => {
+    if (a.action !== 'record') return ''
+    const steps = (Array.isArray(a.steps) ? a.steps : []) as Args[]
+    const runs = steps.map((s) => (s.console ? str(s.console) : s.gm ? gmCommand({ name: s.gm, args: s.args }) : ''))
+    return [t('录一段性能 trace'), ...runs].filter(Boolean).join('\n')
+  },
+  ue_capture: (a) => (a.action === 'delete' ? t('删除性能抓取文件（不能撤回）：{id}', { id: str(a.id) }) : ''),
+  ue_forge: (a) => {
+    const configs = a.configs ?? (a.config ? [a.config] : [])
+    if (a.action === 'import') return describe('forge.import', { ...a, configs })
+    return a.action === 'export' ? describe('forge.export', { assets: a.assets ?? (a.asset ? [a.asset] : []) }) : ''
+  },
 }
 
 const TOOLS = [
@@ -67,10 +86,22 @@ const TOOLS = [
   'ue_undo',
   'ue_editor',
   'ue_python',
+  'ue_gametest',
+  'ue_perf',
+  'ue_capture',
+  'ue_forge',
 ] as const
 
-/** 一次只跑一个的：编译互相等锁，换地图、开关 PIE 撞在一起谁都做不成。只看状态的不排队（按权限行认） */
-const EXCLUSIVE: Readonly<Record<string, string>> = { ue_compile: 'ue-compile', ue_editor: 'ue-editor' }
+/**
+ * 一次只跑一个的：编译互相等锁，换地图、开关 PIE、跑测试、导入配置撞在一起谁都做不成。
+ * 只看状态的、等进度的、停下来的归「查」，不排队（按权限行认）：停测试不能等测试跑完
+ */
+const EXCLUSIVE: Readonly<Record<string, string>> = {
+  ue_compile: 'ue-compile',
+  ue_editor: 'ue-editor',
+  ue_gametest: 'ue-gametest',
+  ue_forge: 'ue-forge',
+}
 
 /** 整个工具从来不改东西的才写：只读的 Claude Code 会同时跑几个，标错会撞车 */
 const READ_ONLY = new Set<string>(['ue_status', 'ue_screenshot', 'ue_find', 'ue_get'])

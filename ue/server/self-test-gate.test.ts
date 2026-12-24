@@ -34,6 +34,12 @@ test('只拦跑测试、执行 GM、开 PIE，查询和演练不拦', () => {
   assert.equal(needsSelfTest('ue_editor', { action: 'pie_start' }), true)
   assert.equal(needsSelfTest('ue_editor', { action: 'start_editor' }), false)
   assert.equal(needsSelfTest('ue_call', { path: 'x', function: 'f' }), false)
+  // 换成在控制台里跑也是跑测试
+  assert.equal(needsSelfTest('ue_console', { command: 'GameTest.Step click BtnBuy' }), true)
+  assert.equal(needsSelfTest('ue_console', { command: 'stat fps | Automation RunTests GameTest' }), true)
+  assert.equal(needsSelfTest('ue_console', { command: 'Automation List; RunTests Bag' }), true)
+  assert.equal(needsSelfTest('ue_console', { command: 'Automation List' }), false)
+  assert.equal(needsSelfTest('ue_console', { command: 'GameTest.Actions' }), false)
 })
 
 test('同意了放行，卡片带本对话不再询问的规则键', async () => {

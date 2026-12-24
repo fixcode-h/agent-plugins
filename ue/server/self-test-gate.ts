@@ -1,5 +1,6 @@
 import { nowhereToAsk, refusal } from './ask.ts'
 import type { OpCtx } from './ops.ts'
+import { runsGameTest } from './safety/commands.ts'
 import { t } from './util.ts'
 import { reviewOf } from './uekit/gt-covers/state.ts'
 
@@ -20,6 +21,8 @@ export const SELF_TEST_RULE = 'self-test'
 export interface SelfTestOp {
   tool: string
   actions: string[]
+  /** 光看 action 认不出的，按参数认 */
+  when?: (a: Record<string, unknown>) => boolean
   /** 面板外的 Agent 调时归「外面能做什么」的哪一行，和 external/perms.ts 同一行：开 PIE 设成直接做就不再弹 */
   perm: 'gametest' | 'exec' | 'play'
   /** 卡片上写「要做什么」 */
@@ -35,6 +38,7 @@ export const SELF_TEST_OPS: SelfTestOp[] = [
     perm: 'gametest',
     what: (a) => {
       if (a.action === 'step') return t('执行一步 GameTest：{step}', { step: s(a.step).slice(0, 200) })
+      if (a.resume === true) return t('接着跑停住的 GameTest 测试')
       if (a.tag) return t('跑标签为 {tag} 的 GameTest 脚本', { tag: s(a.tag) })
       if (Array.isArray(a.scenarios) && a.scenarios.length)
         return t('跑 GameTest 脚本：{list}', { list: a.scenarios.map(s).join('、') })
@@ -56,10 +60,20 @@ export const SELF_TEST_OPS: SelfTestOp[] = [
             }),
   },
   { tool: 'ue_editor', actions: ['pie_start'], perm: 'play', what: () => t('在编辑器里开 PIE') },
+  {
+    tool: 'ue_console',
+    actions: [],
+    when: (a) => runsGameTest(s(a.command)),
+    perm: 'gametest',
+    what: (a) => t('执行控制台命令：{cmd}', { cmd: s(a.command) }),
+  },
 ]
 
 const opOf = (tool: string, a: Record<string, unknown>) =>
-  SELF_TEST_OPS.find((o) => o.tool === tool && o.actions.includes(String(a.action ?? '')))
+  SELF_TEST_OPS.find((o) => o.tool === tool && (o.actions.includes(String(a.action ?? '')) || !!o.when?.(a)))
+
+/** 要在游戏里做什么；不是测试类的调用回空串。面板外的弹窗（external/decl.ts）用同一句 */
+export const selfTestWhat = (tool: string, a: Record<string, unknown>) => opOf(tool, a)?.what(a) ?? ''
 
 /** 这次调用要不要先过授权卡 */
 export const needsSelfTest = (tool: string, a: Record<string, unknown>) =>

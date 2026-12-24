@@ -3,6 +3,7 @@ import { ueFindSources } from './find-sources.ts'
 import { projectState } from './actions.ts'
 import { buildProcs } from './build/procs.ts'
 import { bridgeNotice } from './bridge-notice.ts'
+import { ueCompanions } from './external/companions.ts'
 import { withExternal } from './external/decl.ts'
 import { externalTools } from './external/run.ts'
 import { handle } from './api.ts'
@@ -177,6 +178,9 @@ const activate: ActivateServer = async (ctx) => {
 
     // 等用户进到玩法点（面板插件接口 22）：盯 GameTest 统一条件，到了面板自动叫醒 Agent
     arrival: ueArrival,
+
+    // 一起用的独立工具（面板插件接口 25）：UEToVS、EmmyLua 装没装、各 Agent 接没接，显示在挂载页
+    companions: ueCompanions,
 
     // 项目能力（插件接口 9）：新建项目时按目录推荐，打开了但没接入、没装桥接时提示
     detect: detectUe,

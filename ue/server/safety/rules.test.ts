@@ -3,7 +3,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { ReportStep } from '../batch/undo.ts'
-import { dangerIn, matchDanger, runsPython } from './danger.ts'
+import { runsPython } from './commands.ts'
+import { dangerIn, matchDanger } from './danger.ts'
 import { deleteProblem, selectProblem } from './select-check.ts'
 import { backgroundFor, isRuntimePath, itemPaths, objectPathOf, packageOf, targetKind } from './targets.ts'
 import { isRuntimeChange, touchedBySteps, touchedPackages } from './touched.ts'
@@ -62,6 +63,12 @@ test('危险命令：GM、函数库里转手执行的也认', () => {
     ],
   }
   assert.equal(dangerIn('call', many, '')?.rule, 'exit')
+  // GameTest 的临时步骤：套在块里的、接口库里转手执行的
+  const steps = [{ action: 'group', steps: [{ action: 'wait' }, { action: 'console', command: 'quit' }] }]
+  assert.equal(dangerIn('gt.run', { steps }, '')?.rule, 'quit')
+  const viaApi = { action: 'api', api: 'console.run', args: { cmd: 'open Town' } }
+  assert.equal(dangerIn('gt.step', { step: viaApi }, '')?.rule, 'open *')
+  assert.equal(dangerIn('gt.step', { step: { action: 'click', target: 'quit' } }, ''), undefined)
 })
 
 test('select 写错键名直接报错，不会退回整个 /Game', () => {
