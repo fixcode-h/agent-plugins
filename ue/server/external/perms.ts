@@ -2,7 +2,9 @@ import { kindOf } from '../op-kind.ts'
 import { kindOf as gmKind } from '../gm-custom/adhoc.ts'
 import { parseLuaPath } from '../luapath.ts'
 import { isBatch } from '../batch/select-filter.ts'
-import { commandOf, commandsIn, gmCommand, runsPython } from '../safety/danger.ts'
+import { commandOf, gmCommand, runsGameTest, runsPython } from '../safety/commands.ts'
+import { commandsIn } from '../safety/danger.ts'
+import { callsEditorLibrary, runsCode, stepCommands, stepsIn } from '../safety/gt-steps.ts'
 
 /**
  * 面板外的 Agent 调 ue_* 时归「外面能做什么」的哪一行（清单 mount.perms 的 id，面板 ADR 0114）。两道：
@@ -33,8 +35,9 @@ const dry =
   (a) =>
     a.dryRun === true ? 'read' : perm
 
-/** 控制台命令看内容：py 能做的事和 ue_python 一样多 */
-const command = (cmd: string): UePerm => (runsPython(cmd) ? 'python' : 'exec')
+/** 控制台命令看内容：py 能做的事和 ue_python 一样多；在控制台里跑测试的，除了「执行控制台命令」还要过「跑 GameTest」 */
+const command = (cmd: string): Perm =>
+  runsPython(cmd) ? 'python' : runsGameTest(cmd) ? (['gametest', 'exec'] as const) : 'exec'
 
 /**
  * Lua 自带的、能跑系统命令或任意代码的：调它们就不是「调一个函数」了，和执行 Lua 代码同一行。
@@ -52,29 +55,30 @@ function rawLua(keys: readonly unknown[], from?: unknown): boolean {
   return RAW_LUA_LIBS.has(path[0]) || (path.length === 1 && RAW_LUA_FNS.has(path[0]))
 }
 
-/** GM、GameTest 的对象写成 Lua 自带库的：来源字符串 @luaMod.os，或匹配规则 {class: 'lua:os'} */
+const isObj = (v: unknown): v is Args => !!v && typeof v === 'object' && !Array.isArray(v)
+
+/** GM、GameTest 的对象写成 Lua 自带库的：来源字符串 @luaMod.os、@luaG.os（也写成 {lua: …}），或匹配规则 {class: 'lua:os'} */
 function rawLuaObject(o: unknown): boolean {
+  const from = isObj(o) ? o.lua : o
   const said =
-    typeof o === 'string'
-      ? /^@luaMod\.([^.]+)/.exec(o)?.[1]
-      : /^lua:(.+)/.exec(String((o as { class?: unknown } | undefined)?.class ?? ''))?.[1]
+    typeof from === 'string'
+      ? /^@lua(?:Mod|G)\.([^.:[]+)/.exec(from)?.[1]
+      : /^lua:(.+)/.exec(String(isObj(o) ? (o.class ?? '') : ''))?.[1]
   return !!said && (RAW_LUA_LIBS.has(said) || said === '_G')
 }
 
-const isObj = (v: unknown): v is Args => !!v && typeof v === 'object' && !Array.isArray(v)
-
 /** 调一个函数：带控制台命令的看命令，别的是 call */
-const calling = (fn: unknown, args: unknown): UePerm => {
+const calling = (fn: unknown, args: unknown): Perm => {
   const cmd = commandOf(fn, args)
   return cmd === undefined ? 'call' : command(cmd)
 }
 
-function luaCall(a: Args): UePerm {
+function luaCall(a: Args): Perm {
   const keys = parseLuaPath(String(a.lua ?? ''))
   return rawLua(keys, a.path) ? 'exec' : calling(keys.at(-1), a.args)
 }
 
-function gmCall(a: Args): UePerm {
+function gmCall(a: Args): Perm {
   if (!isObj(a.def)) return 'call'
   const kind = gmKind(a.def)
   if (kind === 'get') return 'call'
@@ -82,8 +86,39 @@ function gmCall(a: Args): UePerm {
   return rawLuaObject(a.def.obj) ? 'exec' : calling(a.def.function, a.def.args)
 }
 
+/**
+ * 临时的 GameTest 步骤里带着命令、代码的，除了「跑 GameTest」还要过那几行：不然把 ue_console、ue_python 不让做的写成一步就绕过去了。
+ * 点击、等待、检查这些普通步骤回空的
+ */
+function stepsPerms(steps: unknown, objects: unknown): UePerm[] {
+  const out = new Set(stepCommands(steps).flatMap(command))
+  if (callsEditorLibrary(steps)) out.add('python')
+  const objs = [...(isObj(objects) ? Object.values(objects) : []), ...stepsIn(steps).map((x) => x.obj)]
+  const luaApi = stepsIn(steps).some((x) => String(x.api).toLowerCase() === 'lua.call' && rawLuaApi(x.args))
+  if (runsCode(steps) || luaApi || objs.some(rawLuaObject)) out.add('exec')
+  out.delete('gametest') // 开头已经问了
+  // 严的在前：第二道一次只问一行
+  return [...out].sort((a, b) => Number(b === 'python') - Number(a === 'python'))
+}
+
+/** 接口 Lua.Call(module, fn, args) 调的是 Lua 自带库 */
+function rawLuaApi(args: unknown): boolean {
+  const [module, fn] = Array.isArray(args) ? args : isObj(args) ? [args.module, args.fn] : []
+  return rawLua([module, fn].filter((x) => x !== undefined))
+}
+
+/** 性能录制的 steps 里敲的命令、跑的 GM（perf/record.ts），和直接用 ue_console、ue_gm 一样算 */
+const recordPerms = (steps: unknown): UePerm[] => [
+  ...new Set(
+    (Array.isArray(steps) ? steps : []).filter(isObj).flatMap((s) => {
+      const cmd = s.console ? String(s.console) : s.gm ? gmCommand({ name: s.gm, args: s.args }) : ''
+      return cmd ? [command(cmd)].flat() : []
+    }),
+  ),
+]
+
 /** 编辑器函数库的静态函数什么都能做，和执行 Python 同一行；对象上的函数是 call */
-const ueCall = (a: Args): UePerm => (a.class || (!a.path && a.query) ? 'python' : calling(a.function, a.args))
+const ueCall = (a: Args): Perm => (a.class || (!a.path && a.query) ? 'python' : calling(a.function, a.args))
 
 const all = (perm: Rule, ...actions: string[]) => Object.fromEntries(actions.map((x) => [x, perm]))
 
@@ -160,6 +195,39 @@ const TOOLS: Record<string, Rule | ToolRules> = {
       open_map: (a) => (a.unsaved === 'save' ? ['play', 'write'] : 'play'),
     },
   },
+  ue_gametest: {
+    actions: {
+      ...all('read', 'look', 'resolve', 'inspect', 'job', 'report', 'stop'),
+      // 写场景文件；校验带 fix 时也会直接改文件
+      edit: 'write',
+      validate: (a) => (a.fix === true ? 'write' : 'read'),
+      run: (a) => ['gametest', ...stepsPerms(a.steps, a.objects)],
+      step: (a) => ['gametest', ...stepsPerms(a.step, a.objects)],
+    },
+  },
+  ue_perf: {
+    actions: {
+      ...all('read', 'live', 'status', 'wait', 'help'),
+      ...all('play', 'start', 'stop', 'mark'),
+      record: (a) => ['play', ...recordPerms(a.steps)],
+    },
+  },
+  ue_capture: {
+    actions: {
+      ...all('read', 'list', 'summary', 'diagnose', 'query', 'compare', 'help'),
+      ...all('write', 'export', 'import'),
+      delete: 'destroy',
+    },
+  },
+  ue_forge: {
+    actions: {
+      ...all('read', 'status', 'schema', 'list', 'plan', 'diff', 'job', 'stop'),
+      // 给了 text 就是把这一段写回配置文件
+      describe: (a) => (typeof a.text === 'string' ? 'write' : 'read'),
+      import: dry('write'),
+      export: 'write',
+    },
+  },
 }
 
 const hasActions = (r: Rule | ToolRules): r is ToolRules => typeof r === 'object' && 'actions' in r
@@ -190,11 +258,11 @@ export function opPerm(op: string, args: Args): UePerm | undefined {
   const kind = kindOf(op, args)
   if (kind === 'python') return 'python'
   if (kind === 'delete') return 'destroy'
+  if (op === 'gt.step') return stepsPerms(args.step ?? args, args.objects)[0]
+  if (op === 'gt.run') return stepsPerms(args.steps, args.objects)[0]
   const commands = commandsIn(op, args)
-  if (commands.length) return commands.some(runsPython) ? 'python' : 'exec'
+  if (commands.length) return commands.some(runsPython) ? 'python' : commands.some(runsGameTest) ? 'gametest' : 'exec'
   if (op === 'lua.gm') return 'exec'
   if (op === 'lua.call') return rawLua(Array.isArray(args.keys) ? args.keys : [], args.path) ? 'exec' : undefined
-  if (op === 'gt.step' && isObj(args.objects))
-    return Object.values(args.objects).some(rawLuaObject) ? 'exec' : undefined
   return undefined
 }

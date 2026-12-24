@@ -6092,5 +6092,20 @@
   "跑 GameTest": "Run GameTest",
   "删除资源、清空日志、删除性能抓取": "Delete assets, clear the log, delete performance captures",
   "执行 Python、调编辑器函数库": "Run Python and call editor libraries",
-  "能改编辑器里的任何东西；改成先问或直接做以后，工具里才会出现 ue_python": "Can change anything in the editor; ue_python only shows up in the tools after you switch this to ask first or run directly"
+  "能改编辑器里的任何东西；改成先问或直接做以后，工具里才会出现 ue_python": "Can change anything in the editor; ue_python only shows up in the tools after you switch this to ask first or run directly",
+  "也包括写 GameTest 脚本、AssetForge 导入导出、把性能数据导出成文件": "Also covers writing GameTest scripts, AssetForge imports and exports, and exporting performance data to files",
+  "Agent 临时写的步骤里带着命令、Lua 或 GM 时，还要过「跑 GM 和宏……」那一行": "When steps the agent writes on the fly contain commands, Lua or GMs, the \"Run GMs and macros…\" row applies too",
+  "接着跑停住的 GameTest 测试": "Resume the paused GameTest run",
+  "录一段性能 trace": "Record a performance trace",
+  "删除性能抓取文件（不能撤回）：{id}": "Delete a performance capture file (can't be undone): {id}",
+  "在 VS 建好的索引里查 C++ 符号、引用和文件，用 VS 调试器查问题": "Look up C++ symbols, references and files in the Visual Studio index, and debug with the VS debugger",
+  "没找到 UEToVS：装好这个 VS 扩展后，用 VS 打开一次 UE 解决方案": "UEToVS not found: install the Visual Studio extension, then open a UE solution in VS once",
+  "{files} 由 UEToVS 写：在 VS 的「UEToVS 设置 → Agent / API」里点「写入 .mcp.json」。": "UEToVS writes {files} itself: in VS, click \"Write .mcp.json\" under UEToVS settings → Agent / API. ",
+  "还没接上的项目：{names}": "Projects not connected yet: {names}",
+  "查 Lua 的声明、引用和报错，在 IDEA 里断点调试 Lua": "Look up Lua declarations, references and problems, and debug Lua with breakpoints in IDEA",
+  "没找到 EmmyLua：在 IDEA 里装上插件，或把旧版升级到最新，再打开一次项目": "EmmyLua not found: install the plugin in IDEA, or update an old version to the latest, then open a project once",
+  "IDEA 没开着：打开项目以后 Agent 才用得了": "IDEA isn't running: agents can only use this after you open the project",
+  "{files} 由 EmmyLua 写：在 IDEA 的「工具 → EmmyLua 调试 → 安装 MCP 到项目」里装。": "EmmyLua writes {files} itself: in IDEA, use Tools → EmmyLua Debug → Install MCP to Project. ",
+  "Epic 官方的 UE 编辑器工具": "Epic's official UE editor tools",
+  "Epic 的 Unreal MCP 也接着：它改资源不签出 P4、不能撤回，和面板的 UE 工具同时用容易绕过签出。建议只留一个。": "Epic's Unreal MCP is connected too. It edits assets without checking them out in P4 and its changes can't be undone, so using it alongside the panel's UE tools can easily bypass checkout. Keep only one of them."
 }

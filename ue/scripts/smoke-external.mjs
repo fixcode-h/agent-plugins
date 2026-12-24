@@ -2,7 +2,7 @@
 // 本脚本当 CLI；只有 UE 是假的（fake-editor.mjs）。UELink 2.28（用户现在装的）和 2.29 各跑一遍，分别当 Claude Code 和 Codex。
 // 查：列出哪些工具；读的不问；要问的只弹一次、弹窗里看得到命令、拒绝和弹不出来都没执行、各说各的下一步；
 // 演练不弹也不真做；改完提醒没撤回的；读表格、改格子；保存前从假 P4 签出；换地图、开关 PIE；PIE 起得慢先回编号、再拿得到结果；
-// 开着两个编辑器让选；没接入的目录说清楚；改了权限行马上生效。
+// 开着两个编辑器让选；没接入的目录说清楚；改了权限行马上生效；另外勾的 GameTest、性能、AssetForge（smoke-external-ext.mjs）。
 // 用法：npm run build -- ue && node ue/scripts/smoke-external.mjs
 //       加 --src   直接跑源码，不用先构建
 // 面板源码用 .panel（npm run panel）；主目录、数据目录都是临时的，不碰真的 ~/.claude、~/.codex
@@ -22,6 +22,7 @@ import {
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { companions, extensionTools } from './smoke-external-ext.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.resolve(here, '..', '..')
@@ -329,7 +330,11 @@ async function luaCovered(cli, root) {
     writeFileSync(path.join(root, rel), text)
   }
   put('Plugins/GameTest/GameTest.uplugin', JSON.stringify({ VersionName: '1.0.0', Modules: [] }))
-  put('docs/GameTest/regression/碰杯.json', JSON.stringify({ covers: ['Content/Script/Clink/**'], steps: [] }))
+  // P4 项目的文档根在项目外面（面板接入时建好的 ProjectDoc/docs）
+  put(
+    '../ProjectDoc/docs/GameTest/regression/碰杯.json',
+    JSON.stringify({ covers: ['Content/Script/Clink/**'], steps: [] }),
+  )
   put('Content/Script/Clink/Clink.lua', '-- v1\n')
   // 继承来的 GIT_DIR 会让下面几条落到别的仓库上
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')))
@@ -378,7 +383,8 @@ async function twoEditors(cli, one, root, version) {
 }
 
 async function runVersion(version, cli) {
-  const root = path.join(tmp, `Game${version.replace('.', '')}`)
+  // 各放各的上级目录：项目外面的文档目录（ProjectDoc）不能共用
+  const root = path.join(tmp, version, `Game${version.replace('.', '')}`)
   mkdirSync(path.join(root, 'Content'), { recursive: true })
   mkdirSync(path.join(root, 'Saved', 'Logs'), { recursive: true })
   mkdirSync(path.join(root, 'Plugins', 'UELink'), { recursive: true })
@@ -411,6 +417,9 @@ async function runVersion(version, cli) {
   await step('资源、蓝图、P4 签出保存、换地图、PIE', () => assets(me, ue, root))
   await step('别人的改动、Live Coding 禁令', () => guarded(me, cli, ue, root))
   if (version === '2.29') await step('有回归脚本时提醒', () => luaCovered(me, root))
+  const pick = (set) => api('PUT', '/mounts/picks', { cli, set })
+  const open = () => openCli(cli, root)
+  await step('GameTest、性能、AssetForge', () => extensionTools({ open, ue, root, pick }))
   await step('两个编辑器', () => twoEditors(me, ue, root, version))
   me.close()
   await ue.stop()
@@ -422,6 +431,8 @@ try {
   await api('POST', '/plugins/install/confirm', { token })
   await runVersion('2.28', 'claude')
   await runVersion('2.29', 'codex')
+  await companions({ api, home })
+  console.log('  一起用的工具通过：装没装、接上、取消')
   console.log('面板外的 Agent 冒烟测试通过（UELink 2.28、2.29）')
 } finally {
   for (const stop of stops.reverse()) await stop()

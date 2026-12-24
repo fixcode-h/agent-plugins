@@ -1,13 +1,17 @@
 // 面板外的 Agent（面板 ADR 0114）：每个动作归哪一行、演练降档、第二道确认、对外说明、认项目、两个编辑器。
 // 用法（在仓库根）：node scripts/test.mjs ue server/external/external.test.ts
 import assert from 'node:assert/strict'
+import { writeFileSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { after, test } from 'node:test'
+import { setTimeout as sleep } from 'node:timers/promises'
 import type { McpTool, PluginConfirm, PluginRun, PluginServerContext } from '../../../sdk/server.ts'
+import { captureList } from '../captures.ts'
 import { GRANT_PERMS } from '../confirm-grants.ts'
 import { liveCards, pickOne } from '../instances.ts'
 import { runOp, type OpCtx } from '../ops.ts'
+import { markCapture, startCapture } from '../perf.ts'
 import { cleanupFakes, fakeProcess, fakeProject, fakeUe, userCtx } from '../test-kit/fake-ue.ts'
 import { ueToolDefs } from '../tools.ts'
 import { c, setCtx } from '../util.ts'
@@ -35,8 +39,8 @@ test('每个工具的每个动作都写了归哪一行：漏了会悄悄按先�
   const tools = await defs()
   assert.deepEqual(
     tools.map((x) => x.name).sort(),
-    [...(manifest.mount.tools.find((g) => g.id === 'editor')?.tools ?? [])].sort(),
-    '清单里 editor 组的工具和 decl.ts 声明的要一致',
+    manifest.mount.tools.flatMap((g) => g.tools).sort(),
+    '清单里各组的工具和 decl.ts 声明的要一致',
   )
   for (const x of tools) {
     const listed = listedActions(x.name)
@@ -60,6 +64,7 @@ test('dryRun:true 只让真的认演练的动作降成只读，别的带着它�
     ),
     'ue_blueprint edit',
     'ue_gm save',
+    'ue_forge import',
   ])
   for (const x of await defs())
     for (const action of actionsOf(x).length ? actionsOf(x) : [undefined]) {
@@ -86,6 +91,9 @@ test('按参数看才分得清的：命令内容、批量写法、没写 action�
     ['ue_get', { retry: 'uelink-1' }, 'read'],
     ['ue_console', { command: 'stat fps' }, 'exec'],
     ['ue_console', { action: 'run', command: ' PY "x.py"' }, 'python'],
+    // 「执行控制台命令」设成直接做时，在控制台里跑测试也要先问
+    ['ue_console', { command: 'GameTest.Step click BtnBuy' }, ['gametest', 'exec']],
+    ['ue_gm', { action: 'run', name: 'Automation', args: ['RunTests', 'Bag'] }, ['gametest', 'exec']],
     ['ue_console', { name: 'r.VSync', value: 0 }, 'write'],
     ['ue_console', {}, 'call'],
     ['ue_log', {}, 'read'],
@@ -108,6 +116,35 @@ test('按参数看才分得清的：命令内容、批量写法、没写 action�
     ['ue_undo', { id: 'h1' }, 'write'],
     ['ue_editor', { action: 'open_map', path: '/Game/M', unsaved: 'save' }, ['play', 'write']],
     ['ue_python', { code: 'print(1)', dryRun: true }, 'python'],
+    // 跑脚本、点一下只归「跑 GameTest」；临时步骤里写着命令、代码的，不能绕过那几行
+    ['ue_gametest', { action: 'run', scenario: 'a.json' }, ['gametest']],
+    ['ue_gametest', { action: 'step', step: { action: 'click', target: 'BtnBuy' } }, ['gametest']],
+    ['ue_gametest', { action: 'step', step: { action: 'console', command: 'stat fps' } }, ['gametest', 'exec']],
+    [
+      'ue_gametest',
+      {
+        action: 'run',
+        steps: [
+          { action: 'if', then: [{ action: 'lua', code: 'x()' }], else: [{ action: 'console', command: 'py a' }] },
+        ],
+      },
+      ['gametest', 'python', 'exec'],
+    ],
+    ['ue_gametest', { action: 'step', step: { action: 'obj.call', obj: { lua: '@luaG.os' } } }, ['gametest', 'exec']],
+    [
+      'ue_gametest',
+      { action: 'step', step: { action: 'obj.call', function: 'EditorAssetLibrary.DeleteAsset' } },
+      ['gametest', 'python'],
+    ],
+    ['ue_gametest', { action: 'validate', scenario: 'a.json' }, 'read'],
+    ['ue_gametest', { action: 'validate', scenario: 'a.json', fix: true }, 'write'],
+    ['ue_gametest', { action: 'stop' }, 'read'],
+    ['ue_perf', { action: 'record', steps: [{ mark: 'a' }, { wait: 3 }] }, ['play']],
+    ['ue_perf', { action: 'record', steps: [{ console: 'py x' }, { gm: 'Open' }] }, ['play', 'python', 'exec']],
+    ['ue_capture', { action: 'delete', id: 'x' }, 'destroy'],
+    ['ue_capture', { action: 'export', id: 'x' }, 'write'],
+    ['ue_forge', { action: 'describe', config: 'a.json', section: 'root' }, 'read'],
+    ['ue_forge', { action: 'describe', config: 'a.json', section: 'root', text: '"root": {}' }, 'write'],
   ]
   for (const [tool, args, want] of cases) assert.deepEqual(uePerm(tool, args), want, `${tool} ${JSON.stringify(args)}`)
 })
@@ -140,6 +177,34 @@ test('第二道：真发给 UE 之前按操作再问一次，内部命令、面�
   assert.equal(opPerm('get', { path: '/x', prop: 'y' }), undefined)
 })
 
+test('性能抓取自己发的命令不当成 Agent 要执行命令：不多问，到时间自动停得下来', async () => {
+  const p = await fakeProject()
+  const csv = path.join(p.root, 'Saved', 'Profiling', 'CSV')
+  await mkdir(csv, { recursive: true })
+  const sent: string[] = []
+  await fakeUe(p, {
+    reply: (op, args) => {
+      if (op !== 'console') return { ok: true, ops: [], worlds: [] }
+      sent.push(String(args.command))
+      if (args.command === 'CsvProfile Stop') writeFileSync(path.join(csv, 'Profile(1).csv'), 'EVENTS,FrameTime\n,16')
+      return { ok: true, output: [] }
+    },
+  })
+  const ctx: OpCtx = {
+    project: p,
+    actor: { kind: 'agent', taskId: 's1' } as OpCtx['actor'],
+    confirm: async (r) => assert.fail(`不该问：${r.title}`),
+    origin: { kind: 'external', cli: 'codex', cliName: 'Codex' },
+  }
+  await startCapture(ctx, { kind: 'csv', seconds: 1, label: 'boss' })
+  // 竖线后面的会被控制台当成另一条命令
+  await markCapture(ctx, 'a|quit')
+  // 名字是停完、认出文件以后才记上的：等到它，收尾删目录时就没有还在写的
+  const saved = async () => (await captureList(p)).items.some((x) => x.label === 'boss')
+  for (let i = 0; i < 80 && !(await saved()); i++) await sleep(100)
+  assert.deepEqual(sent, ['CsvProfile Start', 'CsvEvent a_quit', 'CsvProfile Stop'])
+})
+
 test('确认卡归的权限行都在清单里', () => {
   for (const [grant, g] of Object.entries(GRANT_PERMS)) if (g.perm) assert.ok(ROWS.has(g.perm), `${grant} → ${g.perm}`)
   // 收不回的、动别人东西的总是单独问，不能归进会被设成直接做的行
@@ -164,6 +229,11 @@ test('对外说明里没有面板对话的用语，也不让用那边没有的�
       assert.ok(raw.get(x.name)!.includes(JSON.stringify(from).slice(1, -1)), `${x.name} 的原文里找不到：${from}`)
   }
   check('hint', UE_EXTERNAL_HINT)
+  // 用户的原则：没明确要求就不跑。那边常常只看得到说明的开头，这句要在最前面
+  assert.match(
+    (await defs()).find((x) => x.name === 'ue_gametest')!.external!.description!,
+    /^只在用户明确要求在游戏里测试时才 run/,
+  )
   assert.ok(UE_EXTERNAL_HINT.length <= 1200)
   // Codex 只留最前面两百多字
   for (const must of ['ue_status', 'ue_save', '不要直接改文件', 'UEToVS'])

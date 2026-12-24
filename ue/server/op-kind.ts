@@ -1,4 +1,4 @@
-import { runsPython } from './safety/danger.ts'
+import { runsPython } from './safety/commands.ts'
 import { targetKind } from './safety/targets.ts'
 
 /** 一次操作属于哪一档、要不要走资源：权限、选进程、占用、记录都按它分。纯函数，单测直接跑 */

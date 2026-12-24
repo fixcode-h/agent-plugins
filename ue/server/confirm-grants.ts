@@ -69,7 +69,8 @@ export const GRANT_PERMS: Readonly<Record<UeGrant, Pick<PluginConfirm, 'perm' | 
   struct: { perm: 'write', must: true },
   'runtime-write': { perm: 'write', must: true },
   'editor-level': { perm: 'write', must: true },
-  'perf-capture': { perm: 'write', must: true },
+  // 和 external/perms.ts 里 ue_perf 归的那一行一样：开头问过「录性能」就不再问
+  'perf-capture': { perm: 'play', must: true },
   'call-any': {},
   'map-discard': {},
   'save-others': {},

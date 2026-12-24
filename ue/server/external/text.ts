@@ -13,7 +13,11 @@ const COMMON: readonly Swap[] = [
   ['别的对话', '别的会话'],
 ]
 
-const IMPORT_HINT = '改配置，再请用户在 UE 页的 AssetForge 里导入'
+/**
+ * GameTest、性能、AssetForge 三组是另外勾的，常见的是只勾了「UE 编辑器」：别的工具提到它们时要说清没有怎么办，
+ * 不然 Agent 会去调一个列表里没有的工具
+ */
+const IMPORT_HINT = '改配置再导入（有 ue_forge 就用它 import，没有就请用户在 UE 页的 AssetForge 里导入）'
 
 /** 工具名 → 只在它的说明和用法里换的；右边是空串就是删掉这一句 */
 export const SWAPS: Readonly<Record<string, readonly Swap[]>> = {
@@ -23,13 +27,27 @@ export const SWAPS: Readonly<Record<string, readonly Swap[]>> = {
   ],
   ue_set: [['改配置再 ue_forge import', IMPORT_HINT]],
   ue_asset: [['改配置再 ue_forge import', IMPORT_HINT]],
-  ue_blueprint: [['改完用 ue_forge export 写回配置', '改完请用户在 UE 页的 AssetForge 里导出写回配置']],
+  ue_blueprint: [
+    [
+      '改完用 ue_forge export 写回配置',
+      '改完写回配置（有 ue_forge 就用它 export，没有就请用户在 UE 页的 AssetForge 里导出）',
+    ],
+  ],
   ue_lua: [
     ['（会请用户确认，用户可选本对话不再询问）', '（会请用户确认）'],
-    ['（平铺总表；要看哪一帧慢、调用关系，改用 ue_perf 录含 Lua 的 trace）', '（平铺总表）'],
+    [
+      '（平铺总表；要看哪一帧慢、调用关系，改用 ue_perf 录含 Lua 的 trace）',
+      '（平铺总表；要看哪一帧慢、调用关系，有 ue_perf 时改用它录含 Lua 的 trace）',
+    ],
     ['（/createtool 做的，不经过 UE）', '（不经过 UE）'],
-    ['用户要求在游戏里验证时用 ue_gametest 跑覆盖它的回归脚本（look what=covers），不在这里调业务接口手搓；', ''],
-    ['（要看哪一帧慢、从哪个 UE 回调进来，用 ue_perf kind=trace lua=true）', ''],
+    [
+      '用户要求在游戏里验证时用 ue_gametest 跑覆盖它的回归脚本（look what=covers），不在这里调业务接口手搓；',
+      '用户要求在游戏里验证、又有 ue_gametest 时，用它跑覆盖改动的回归脚本（look what=covers），不在这里调业务接口手搓；',
+    ],
+    [
+      '（要看哪一帧慢、从哪个 UE 回调进来，用 ue_perf kind=trace lua=true）',
+      '（要看哪一帧慢、从哪个 UE 回调进来，有 ue_perf 时用它 kind=trace lua=true）',
+    ],
     [
       '；用户要验证改动、又有回归脚本时用 ue_gametest run，不用 exec / call 开界面、发协议、改数据来「试一下」',
       '；不用 exec / call 开界面、发协议、改数据来「试一下」就当验证通过',
@@ -51,6 +69,19 @@ export const SWAPS: Readonly<Record<string, readonly Swap[]>> = {
     ['（面板自动包事务，', '（自动包成一个事务，'],
   ],
   ue_compile: [['C++ 代码用面板的 request_build 编译', 'C++ 代码用项目的编译方式']],
+  ue_gametest: [
+    // 最前面一句：那边常常只看得到说明的开头
+    ['GameTest：在 PIE / 游戏进程里跑', '只在用户明确要求在游戏里测试时才 run / step。GameTest：在 PIE / 游戏进程里跑'],
+    ['写法按技能 ue-gametest-authoring）', '写法按技能 ue-gametest-authoring，没有这个技能就 look what=docs 查）'],
+    ['（不默认跑：run 前弹卡问用户，子对话等评审修完再问）', '（用户没要求就不跑，提一句有哪份脚本就行）'],
+    ['job 等进度（最多 45 秒）', 'job 等进度（没跑完就再调一次接着等）'],
+    ['跑场景文件通过的 report / job 算完成依据。', '通没通过只看 report.succeeded。'],
+    [
+      '用户要求了就直接 run，普通对话里第一次 run / step 会弹授权卡请用户确认，不用再用文字问一遍，拒绝了就只编译',
+      '用户要求了就直接 run，要确认时工具会弹窗问他，不用再用文字问一遍，拒绝了就只编译',
+    ],
+  ],
+  ue_forge: [['（正式导入跑完全部成功算进完成依据）', '（正式导入跑完要全部成功才算导好）']],
 }
 
 const swap = (text: string, list: readonly Swap[]) => list.reduce((s, [from, to]) => s.replaceAll(from, to), text)
