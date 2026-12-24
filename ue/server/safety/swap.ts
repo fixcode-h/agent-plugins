@@ -122,15 +122,11 @@ export async function checkReload(p: UeProject, files: Target[], discard = false
     const st = levels.length && card.kind === 'editor' ? await mapStatus(card) : undefined
     // 2.29 在 PIE 里不肯重新加载；2.28 不拦，会把正在跑的游戏用着的资源换掉
     if (st?.pie || inst.worlds.some((w) => w.type === 'PIE'))
-      throw new BridgeError(
-        t(
-          '没有还原，磁盘上的文件没动：正在 PIE，编辑器这时不能重新加载资源。先停掉 PIE（ue_editor action=pie_stop）再来',
-        ),
-      )
+      throw new BridgeError(t('没有还原，磁盘上的文件没动：正在 PIE，编辑器这时不能重新加载资源。先停掉 PIE 再来'))
     if (st?.package && (await openNow(st.package, levels)))
       throw new BridgeError(
         t(
-          '没有还原，磁盘上的文件没动：{map} 正在编辑器里开着，它的 Actor 各自存成文件，不能单独重新加载。先在编辑器里打开别的图（ue_editor action=open_map），还原后再打开它',
+          '没有还原，磁盘上的文件没动：{map} 正在编辑器里开着，它的 Actor 各自存成文件，不能单独重新加载。先在编辑器里打开别的图，还原后再打开它',
           { map: st.package },
         ),
       )
