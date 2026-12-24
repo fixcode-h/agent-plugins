@@ -17,12 +17,10 @@ import { designExporter } from './design-export.ts'
 import { versionMeta, versionStore } from './design-versions.ts'
 import { withToken } from './auth.ts'
 
-import { getCli } from '../shared/clis.ts'
 import {
   Design,
   annotationText,
   widgetCitationText,
-  DesignChatInput,
   DesignProject,
   DesignProjectInput,
   AiStyle,
@@ -64,7 +62,7 @@ import {
   DEFAULT_IMAGE_SOURCE,
 } from '../shared/design.ts'
 import type { Project } from '../shared/schema.ts'
-import { agentRun, cliSettings, defaultCli } from '../shared/settings.ts'
+import { agentRun, runCliSettings } from '../shared/settings.ts'
 import { fixImageTints, migrateGrids, normalizeTree, uniqueName } from '../shared/umg.ts'
 import { getLang, t } from '../shared/i18n.ts'
 import { resolveTextLang, textLangLine } from '../shared/concept/text-lang.ts'
@@ -82,7 +80,7 @@ import {
 } from './design-web-image.ts'
 import { directPlan, editRegions, regionsText } from '../shared/concept/direct.ts'
 import { imageProviders } from './image-gen/providers.ts'
-import { invokeCli, type CliControl } from './exec/invoke.ts'
+import type { CliControl } from './exec/invoke.ts'
 import { decodePng, normalizeGenerated, sliceSheet } from './image.ts'
 import { cropTemplateFile, pickRefined, templatePartCrops } from './design-crop.ts'
 import { restoreThresholds } from '../shared/restore/thresholds.ts'
@@ -102,8 +100,8 @@ import {
 } from './parts/flow.ts'
 import './parts/sources.ts'
 import { BUILTIN_STYLES } from '../shared/styles.ts'
-import { childEnv } from './exec/process.ts'
 import { log } from './log.ts'
+import { askOneshot, oneshotBy } from './oneshot/index.ts'
 import { getSettings } from './settings.ts'
 import { DATA_DIR, readJson, writeJsonAtomic } from './store.ts'
 import { loadStyles } from './styles.ts'
@@ -854,27 +852,6 @@ export function designsApi(deps: {
   }
 
   // ---- AI 对话 ----
-
-  /** 对话用的 CLI：页面选的（装好且没停用时），否则默认 CLI 的高档模型 */
-  function chatRun(
-    settings: Awaited<ReturnType<typeof getSettings>>,
-    pick?: DesignChatInput['run'],
-    /** 这一轮默认用的档位（白模轮用中档）：用户在对话框里换过模型时按用户选的 */
-    tier = '@high',
-  ) {
-    if (pick?.cli && getCli(pick.cli) && cliSettings(settings, pick.cli).enabled) {
-      // 页面总是带着选中的模型：和这个 CLI 的默认模型一样，就当用户没特意选
-      const untouched = !pick.model || pick.model === agentRun({ cli: pick.cli, model: '', effort: '' }, settings).model
-      const run =
-        tier !== '@high' && untouched
-          ? agentRun({ cli: pick.cli, model: tier }, settings)
-          : agentRun({ cli: pick.cli, model: pick.model, effort: pick.effort }, settings)
-      return { cli: pick.cli, model: run.model, effort: run.effort }
-    }
-    const cli = defaultCli(settings)
-    const run = agentRun({ cli, model: tier }, settings)
-    return { cli, model: run.model, effort: run.effort }
-  }
 
   /** 项目提示词和项目里其他设计已有的图片，给设计 AI 参考，保持整个项目风格一致 */
   async function projectContext(d: Design) {
@@ -1689,73 +1666,53 @@ export function designsApi(deps: {
       )
   }
 
-  /** 用默认 CLI 生成或翻译项目提示词；格式不对时让它改一次 */
-  /** 用默认 CLI 跑一次、要一个 JSON 回来（项目提示词、风格提取）；格式不对时让它改一次 */
-  async function askJson<T>(prompt: string, schema: z.ZodType<T>, scope: string, signal: AbortSignal): Promise<T> {
+  /**
+   * 问一次、要一个 JSON 回来（项目提示词、风格提取、还原时认图）；格式不对时让它改一次。
+   * 用设置里的高档模型，走面板的小活入口：走供应商的直接问接口，不用装 CLI，花费也记进用量
+   */
+  async function askJson<T>(
+    prompt: string,
+    schema: z.ZodType<T>,
+    scope: string,
+    signal: AbortSignal,
+    /** 要读磁盘上的图：交给能读文件的 CLI 跑 */
+    readsFiles = false,
+  ): Promise<T> {
     const settings = await getSettings()
-    const run = chatRun(settings)
-    const def = getCli(run.cli)!
-    const cs = cliSettings(settings, run.cli)
-    if (!cs.enabled) throw new Error(t('{cli} 在设置里被停用了', { cli: def.name }))
+    const run = agentRun({ cli: '', model: '@high', effort: '' }, settings)
+    const who = oneshotBy({ run, settings, needsCli: readsFiles })
+    const cs = runCliSettings(settings, run)
     const cwd = path.join(tmpdir(), 'agent-panel-design')
     await mkdir(cwd, { recursive: true })
     let extra = ''
     for (let attempt = 1; attempt <= 2; attempt++) {
-      let text = ''
-      const errors: string[] = []
-      let result: { ok: boolean; error?: string } | undefined
       const asks = askSession(scope)
-      const r = await invokeCli({
-        askUser: asks.askUser,
-        onAsk: asks.onAsk,
-        cliId: run.cli,
-        command: cs.command,
-        build: {
-          model: run.model,
-          effort: run.effort,
-          permission: cs.permission,
-          extraArgs: cs.extraArgs,
-        },
-        cwd,
-        env: childEnv(cs.env),
-        input: prompt + extra,
+      const r = await askOneshot({
+        job: 'design',
+        run,
+        settings,
+        prompt: prompt + extra,
+        needsCli: readsFiles,
         // 提问窗口的关闭也会停掉这一次
         signal: AbortSignal.any([signal, asks.signal]),
-        timeoutMs: 5 * 60_000,
-        onEvent: (ev) => {
-          if (ev.type === 'text_delta') text += ev.text
-          else if (ev.type === 'text') text = text ? `${text.trimEnd()}\n\n${ev.text}` : ev.text
-          else if (ev.type === 'error') errors.push(ev.message)
-          else if (ev.type === 'result') result = ev
-        },
+        cli: { cwd, permission: cs.permission, ownArgs: true, askUser: asks.askUser, onAsk: asks.onAsk },
       }).finally(asks.done)
-      if (r.killed === 'stopped') throw new Error(t('已停止'))
-      if (r.killed === 'timeout') throw new Error(t('超过 5 分钟没有完成，已停止'))
-      if (r.spawnError) throw new Error(t('{error}。请确认已安装 {cli}', { error: r.spawnError, cli: def.name }))
-      if (result ? !result.ok : r.code !== 0)
-        throw new Error(
-          t('{cli} 执行失败：{detail}', {
-            cli: def.name,
-            detail: [result?.error, ...errors, r.stderr.trim().split('\n').slice(-4).join('\n')]
-              .filter(Boolean)
-              .join('\n'),
-          }),
-        )
-      const ex = extractJson(text)
+      if (r.error) throw new Error(r.error)
+      const ex = extractJson(r.text)
       const parsed = ex.error ? undefined : schema.safeParse(ex.json)
       if (parsed?.success) return parsed.data
       const why = ex.error ?? (parsed ? z.prettifyError(parsed.error) : '')
-      if (attempt === 2) throw new Error(t('{cli} 两次都没有按格式输出：{error}', { cli: def.name, error: why }))
-      extra = `\n\n## 你上一次的输出\n${text}\n\n上面的 JSON 不符合要求：${why}\n请重新输出。`
+      if (attempt === 2) throw new Error(t('{cli} 两次都没有按格式输出：{error}', { cli: who, error: why }))
+      extra = `\n\n## 你上一次的输出\n${r.text}\n\n上面的 JSON 不符合要求：${why}\n请重新输出。`
     }
     throw new Error(t('没有拿到结果'))
   }
 
-  /** 用默认 CLI 生成或翻译项目提示词 */
+  /** 生成或翻译项目提示词 */
   const promptAi = (input: PromptAiInput, signal: AbortSignal) =>
     askJson(buildPromptAiPrompt(input), AiPrompts, `prompts:${input.scope || randomUUID()}`, signal)
 
-  /** 让 CLI 从设计里总结整体风格，给用户确认后存进风格库 */
+  /** 让 AI 从设计里总结整体风格，给用户确认后存进风格库 */
   async function extractStyle(d: Design, scope: string, signal: AbortSignal) {
     const project = await projectContext(d)
     return askJson(buildStyleExtractPrompt(d, d.messages, project), AiStyle, `style:${scope || randomUUID()}`, signal)
