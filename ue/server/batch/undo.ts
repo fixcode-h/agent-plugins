@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises'
+import type { UndoInfo } from '../op-undo.ts'
 import { t } from '../util.ts'
 
 /**
@@ -6,12 +7,7 @@ import { t } from '../util.ts'
  * 一次交给 UELink（asset.undo 的 items、set 的 items），也是一个批量作业。撤回信息从作业的 report 文件里取
  */
 
-/** 参数里的每个资源路径（paths 或 items[].path） */
-export function itemPaths(args: Record<string, unknown>): string[] {
-  if (Array.isArray(args.paths)) return args.paths.map(String)
-  if (Array.isArray(args.items)) return args.items.map((x) => String((x as { path?: unknown })?.path ?? ''))
-  return []
-}
+export { itemPaths } from '../safety/targets.ts'
 
 export interface ReportStep {
   op: string
@@ -39,11 +35,20 @@ function applied(steps: ReportStep[]) {
   return steps.filter((s) => s.phase === 'apply' && s.state === 'ok' && !undone.has(s.item))
 }
 
-/** 操作记录的撤回信息：有 tx 的走 asset.undo，set 用 prev 设回去；都没有的说明撤不回 */
-export async function batchUndo(op: string, res: Record<string, unknown>) {
+/**
+ * 操作记录的撤回信息：有 tx 的走 asset.undo，set 用 prev 设回去；都没有的说明撤不回。
+ * world 是改的时候那个世界：以前漏带，PIE 开着几个客户端时撤到了别的世界上（体检 M05）
+ */
+export async function batchUndo(
+  op: string,
+  res: Record<string, unknown>,
+  args: Record<string, unknown> = {},
+  world = '',
+): Promise<UndoInfo> {
   const report = await readReport(res.report)
   if (!report) return { noUndo: t('读不到批量作业的结果文件，撤不回：没保存前用「放弃改动」') }
   const done = applied(report.steps ?? [])
+  if (!done.length) return { noUndo: t('这一批没有改动留下') }
   const tx = done.filter((s) => typeof s.result?.tx === 'string' && s.result.tx)
   if (tx.length)
     return {
@@ -53,16 +58,24 @@ export async function batchUndo(op: string, res: Record<string, unknown>) {
         args: { items: tx.reverse().map((s) => ({ path: s.args?.path, tx: s.result?.tx })), onError: 'keep' },
       },
     }
-  if (op === 'set' && done.some((s) => s.result && 'prev' in s.result))
+  if (op === 'set') {
+    if (args.array || args.class) return { noUndo: t('加删元素、新建子对象不能自动撤回：反向再做一次') }
+    // where 对不上跳过的没改过，不能拿它的当前值再写一遍
+    const back = done.filter((s) => s.result && 'prev' in s.result && !s.result.skipped)
+    if (!back.length) return { noUndo: t('这一批没有改动留下') }
     return {
       undo: {
         op: 'set',
         args: {
-          items: done.reverse().map((s) => ({ path: s.args?.path, prop: s.args?.prop, value: s.result?.prev })),
+          items: back.reverse().map((s) => ({ path: s.args?.path, prop: s.args?.prop, value: s.result?.prev })),
+          ...(world && { world }),
           onError: 'keep',
         },
       },
     }
-  if (!done.length) return { noUndo: t('这一批没有改动留下') }
+  }
+  if (op === 'asset.rename') return { noUndo: t('改名已经写盘，不能自动撤回：反向再改一次名') }
+  if (op === 'asset.delete') return { noUndo: t('删除已经写盘、又没有留备份，不能自动撤回：用版本管理还原') }
+  if (op === 'asset.duplicate') return { noUndo: t('新建、复制不能自动撤回：没保存前用「放弃改动」，或者删掉它') }
   return { noUndo: t('这一批改动不能自动撤回：没保存前用「放弃改动」') }
 }

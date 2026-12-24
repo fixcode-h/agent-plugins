@@ -6,6 +6,7 @@ import { busyConn } from './busy/busy.tsx'
 import { useUe } from './ctx.tsx'
 import { GamepadIcon } from './icon.tsx'
 import { h, t } from './host.ts'
+import { Confirm } from './ui.tsx'
 
 /**
  * 概览页头的项目卡（ProjectCard）和目标小块（nav/TargetChips.tsx）共用的数据：连接状态一句话、后台编辑器的启停。
@@ -132,20 +133,45 @@ export function connLine(s: ProjectState | undefined) {
 export function useBackgroundCtl() {
   const { project, state, reload } = useUe()
   const [busy, setBusy] = useState(false)
+  // 里面有没保存的：列出来再问一次
+  const [unsaved, setUnsaved] = useState<string[]>()
   const bg = state?.background
   if (!bg || !state) return undefined
   // 编辑器开着只是没连上也算：不给「启动后台编辑器」（两个进程开同一个项目会抢文件，起了也会被拦）
   const live = state.instances.some((i) => i.kind !== 'background') || !!state.unlinkedEditor
-  const idle = !bg.running && !bg.starting && !bg.error
+  const idle = !bg.running && !bg.starting && !bg.error && !bg.note
   if (idle && (bg.auto || live || !state.bridge)) return undefined
-  const act = (action: 'start' | 'stop') => {
+  const act = (action: 'start' | 'stop', discard = false) => {
     setBusy(true)
-    void ppost(project.id, 'background', { action })
+    setUnsaved(undefined)
+    void ppost<{ unsaved?: string[] }>(project.id, 'background', { action, discard })
+      .then((r) => r.unsaved?.length && setUnsaved(r.unsaved))
       .catch((e: Error) => h().toast.error(e.message))
       .finally(() => {
         setBusy(false)
         reload()
       })
   }
-  return { bg, busy, live, act }
+  const dialog = (
+    <Confirm
+      open={!!unsaved}
+      title={t('后台编辑器里有 {n} 个资源没保存，还要关吗？', { n: unsaved?.length ?? 0 })}
+      okText={t('丢掉改动并关闭')}
+      danger
+      onOk={() => act('stop', true)}
+      onCancel={() => setUnsaved(undefined)}
+    >
+      <ul className="ue:flex ue:max-h-64 ue:flex-col ue:gap-1 ue:overflow-y-auto ue:font-mono ue:text-footnote">
+        {(unsaved ?? []).map((x) => (
+          <li key={x} className="ue:break-all">
+            {x}
+          </li>
+        ))}
+      </ul>
+      <p className="ue:mt-2 ue:text-footnote ue:text-subtle">
+        {t('要留下就先取消，到「资源」页左栏「当前修改」里保存。')}
+      </p>
+    </Confirm>
+  )
+  return { bg, busy, live, act: (action: 'start' | 'stop') => act(action), dialog }
 }

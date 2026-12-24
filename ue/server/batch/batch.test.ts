@@ -10,7 +10,7 @@ import { after, test } from 'node:test'
 import type { Card } from '../instances.ts'
 import { runAsJob } from '../long-ops.ts'
 import { retryItems } from './retry.ts'
-import { changes, formatBatch } from './run.ts'
+import { changes, formatBatch, stoppedNote } from './run.ts'
 import { batchUndo, itemPaths, type ReportStep } from './undo.ts'
 
 /** 假桥接：batchOps 里登记的操作收到 paths 时回作业号，job.wait 回批量汇总 */
@@ -172,4 +172,24 @@ test('重做失败的：只取没成功的资源，用真改那步的参数', as
     r.items.map((i: Record<string, unknown>) => i.path),
     ['/Game/B'],
   )
+})
+
+test('整批停下：撤不回来的说清楚还是改过的样子，不说「没有留下改动」', () => {
+  assert.match(stoppedNote({ stopped: 'dryRun' }), /整批没有改/)
+  assert.match(stoppedNote({ stopped: 'apply', rolledBack: 2 }), /已撤回改好的 2 个/)
+  assert.match(stoppedNote({ stopped: 'apply', rolledBack: 1, cannotRollback: 3 }), /3 个改了但撤不回来/)
+})
+
+test('批量改属性的撤回：带改的时候那个世界，where 对不上跳过的不写回去', async () => {
+  const step = (p: string, result: Record<string, unknown>): ReportStep => ({
+    op: 'set',
+    state: 'ok',
+    phase: 'apply',
+    args: { path: p, prop: 'HP' },
+    result,
+  })
+  const file = await report([step('/Game/A', { prev: 1, value: 2 }), step('/Game/B', { prev: 9, skipped: true })])
+  const u = await batchUndo('set', { report: file }, {}, 'pie1')
+  assert.deepEqual(u.undo?.args, { items: [{ path: '/Game/A', prop: 'HP', value: 1 }], world: 'pie1', onError: 'keep' })
+  assert.ok((await batchUndo('set', { report: file }, { array: 'add' })).noUndo)
 })

@@ -86,16 +86,39 @@ export async function bridgeVersionIn(root: string) {
   )
 }
 
-export class BridgeError extends Error {}
+export class BridgeError extends Error {
+  /**
+   * UE 明确回了失败时的整个回包（UELink 2.29 起失败也带已经做完的部分，如 asset.save 的 saved）。
+   * 没有它说明是没连上、超时、被中断：UE 那边做没做不知道
+   */
+  body?: Record<string, unknown>
+  constructor(message: string, body?: Record<string, unknown>) {
+    super(message)
+    this.body = body
+  }
+}
+
+export interface RpcOptions {
+  /** 会改东西的操作：过了时限 UE 就不再执行，超时的报错也不叫人直接重试（体检 RT-05 / P03：重试一次就改两遍） */
+  write?: boolean
+}
 
 /** 调桥接：POST /rpc，出错原样抛（面板硬规则：错误显示给用户，不悄悄重试） */
-export async function rpc(card: Card, op: string, args: Record<string, unknown> = {}, timeoutMs = 30000) {
+export async function rpc(
+  card: Card,
+  op: string,
+  args: Record<string, unknown> = {},
+  timeoutMs = 30000,
+  opts: RpcOptions = {},
+) {
   let res: Response
+  // 请求在 UE 的游戏线程上排队：面板等不到放弃了，排着的这条轮到时照样会执行。带上时限，过了就不做（UELink 2.29 起认，旧版忽略）
+  const expiresAt = opts.write ? Date.now() + timeoutMs : undefined
   try {
     res = await fetch(`http://127.0.0.1:${card.port}/rpc`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-AgentPanel-Token': card.token },
-      body: JSON.stringify({ op, args }),
+      body: JSON.stringify({ op, args, ...(expiresAt && { expiresAt }) }),
       signal: AbortSignal.timeout(timeoutMs),
     })
   } catch (e) {
@@ -106,37 +129,50 @@ export async function rpc(card: Card, op: string, args: Record<string, unknown> 
     const timedOut = err.name === 'TimeoutError' || err.message === 'fetch failed'
     // 心跳分清是游戏线程卡住还是整个进程停住，告诉 Agent 该等还是该去继续调试器，别当成断开去重启（UELink 2.25）
     const alive = timedOut ? await probeAlive(card.alivePort) : undefined
+    const after = opts.write && timedOut ? `\n${maybeDone(card)}` : ''
     if (alive?.state === 'gameThread')
       throw new BridgeError(
         t(
           'UE 进程 {pid} 的游戏线程卡住了（{s} 秒没走一帧，可能在加载、死循环或弹着对话框）：进程还在，不是断开，不要重启；等一会儿再调，或看 ue_log 最后几行在做什么',
           { pid: card.pid, s: Math.round(alive.tickAgoMs / 1000) },
-        ),
+        ) + after,
       )
     if (alive?.state === 'frozen')
       throw new BridgeError(
         t('UE 进程 {pid} 整个停住了（连心跳都不回，多半停在调试器断点上）：在 VS / IDE 里继续运行后再调，不要重启', {
           pid: card.pid,
-        }),
+        }) + after,
       )
     throw new BridgeError(
       // fetch failed：游戏线程卡住时排队的连接满了被拒绝，进程活着就和超时一样是在忙（见 info）
-      err.name === 'TimeoutError' || err.message === 'fetch failed'
+      (err.name === 'TimeoutError' || err.message === 'fetch failed'
         ? t('UE 进程 {pid} 在 {s} 秒内没有回应（可能卡在断点、加载或长帧里）', { pid: card.pid, s: timeoutMs / 1000 })
-        : t('连不上 UE 进程 {pid} 的桥接（端口 {port}）：{msg}', { pid: card.pid, port: card.port, msg: err.message }),
+        : t('连不上 UE 进程 {pid} 的桥接（端口 {port}）：{msg}', {
+            pid: card.pid,
+            port: card.port,
+            msg: err.message,
+          })) + after,
     )
   }
   const body = (await res.json().catch(() => null)) as
-    | ({ ok?: boolean; error?: string } & Record<string, unknown>)
-    | null
+    ({ ok?: boolean; error?: string } & Record<string, unknown>) | null
   if (!body) throw new BridgeError(t('桥接回了无法解析的内容（HTTP {code}）', { code: res.status }))
   if (!body.ok)
     throw new BridgeError(
       (await oldBridgeError(card, op, body.error)) ||
         body.error ||
         t('桥接返回失败（HTTP {code}）', { code: res.status }),
+      body,
     )
   return body
+}
+
+/** 改东西的请求没等到回复：做没做不知道，叫人直接重试会改两遍 */
+function maybeDone(card: Card) {
+  // 名片上的版本不低于 2.29 时，过了时限还没开始的 UE 不会再执行；已经开始的仍会做完
+  return olderVersion(card.bridge || '0.0.0', '2.29.0')
+    ? t('这次改动可能已经在 UE 里排上队、过一会儿照样会执行：不要直接重试，等它恢复后先读回来看改没改成')
+    : t('还没开始的不会再执行，已经开始的会做完：不要直接重试，等它恢复后先读回来看改没改成')
 }
 
 /** a 比 b 旧（按语义化版本比，2.0.0-beta.1 比 2.0.0 旧） */

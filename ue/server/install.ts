@@ -276,7 +276,14 @@ export async function build(p: UeProject, opts: { force?: boolean; kill?: boolea
   if (busy) return busy
   const job = newJob(p.id, 'build', t('编译项目（含桥接插件）'))
   // 后台编辑器占着项目模块的 DLL，链接会写不进去：编译前先关掉（用户 2026-11-16）
-  await closeBackground(p, 'build')
+  try {
+    await closeBackground(p, 'build')
+  } catch (e) {
+    // 里面有没保存的、又没法另存：不编，作业按失败收掉，免得一直显示在编
+    jobLog(job, (e as Error).message)
+    endJob(job, false)
+    return job
+  }
   const finish = (ok: Promise<boolean>) =>
     void ok.then(() => {
       if (!job.hint && !job.canceled && job.status === 'failed' && job.log.some((l) => LIVE_CODING_BLOCK.test(l))) {

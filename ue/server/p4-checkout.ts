@@ -35,3 +35,49 @@ export function gameFileOf(root: string, pkg: string, exists: (f: string) => boo
   const base = path.join(root, 'Content', ...pkg.slice('/Game/'.length).split('.')[0].split('/'))
   return ['.uasset', '.umap'].map((x) => base + x).find(exists)
 }
+
+const tools = async (root: string) => {
+  const [plan, { p4Runner }, { p4Esc }] = await Promise.all([
+    import('@panel/server/vcs/p4-plan'),
+    import('@panel/server/p4-split'),
+    import('@panel/server/vcs/p4-path'),
+  ])
+  return { ...plan, p4Esc, run: p4Runner(root) }
+}
+
+/**
+ * 写完盘之后在 P4 里跟着登记（都进默认变更列表，不提交；没办成的返回 p4 的原话，成了是空串）。
+ * 成没成按 p4 说的话判断，不看退出码：以前用退出码，删掉一个已经签出的资源时 p4 没记成删除、退出码却是 0，
+ * 面板报成功，提交变更列表时才发现对不上（体检 M6）
+ */
+export async function p4AddFiles(root: string, files: string[]): Promise<string> {
+  if (!files.length) return ''
+  const { p4Open, run } = await tools(root)
+  return (await p4Open(run, 'add', files)) ?? ''
+}
+
+/** 磁盘上已经删掉的：打开着的先取消记录再标删除，刚 add 的只取消 */
+export async function p4Forget(root: string, files: string[]): Promise<string> {
+  if (!files.length) return ''
+  const [{ run }, { forgetTracked }] = await Promise.all([tools(root), import('@panel/server/vcs/tracked-files')])
+  return forgetTracked(run, files)
+}
+
+/** 磁盘上已经改好名的：记成移动，历史接得上 */
+export async function p4Moved(root: string, moves: { from: string; to: string }[]): Promise<string> {
+  if (!moves.length) return ''
+  const [{ run }, { recordOnDisk }] = await Promise.all([tools(root), import('@panel/server/vcs/tracked-files')])
+  const r = await recordOnDisk(
+    run,
+    [],
+    moves.map((m) => ({ ...m, dir: false })),
+  )
+  return r.many ? `一次改名的文件太多（${r.many} 个），没有登记` : r.error
+}
+
+/** 签出了、内容却没变的退回去：不在变更列表里留一串没改动的文件 */
+export async function p4RevertUnchanged(root: string, files: string[]) {
+  if (!files.length) return
+  const { run, p4Esc } = await tools(root)
+  await run(['revert', '-a', ...files.map(p4Esc)])
+}

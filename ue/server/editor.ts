@@ -1,6 +1,7 @@
 import type { ChildProcess } from 'node:child_process'
 import path from 'node:path'
 import { liveCards, type Card } from './instances.ts'
+import { beforeClose, unsavedIn } from './safety/bg-dirty.ts'
 import { backgroundExitWhy, editorStartingWhy } from './launch/bg-guard.ts'
 import { watchForeground } from './launch/fg-watch.ts'
 import { forgetProcs } from './launch/proc-probe.ts'
@@ -21,6 +22,10 @@ interface Bg {
   error?: string
   /** 因为前台编辑器起来而关掉的：启动中的那次不记成后台编辑器的错误 */
   closedFor?: string
+  /** 就绪以后的名片：插件停的时候按它问有没有没保存的 */
+  card?: Card
+  /** 上次关掉时有没保存的、另存到哪了：目标小块上一直说着，再启动才清 */
+  note?: string
 }
 const bgs = new Map<string, Bg>()
 
@@ -50,12 +55,14 @@ export function backgroundState(p: UeProject, cards: Card[]) {
   // 后台编辑器在跑（也可能是面板上次运行时起的）：盯着前台，前台一起来就关掉它
   if (card) watchForeground(p, (why) => closeBackground(p, why))
   // 编辑器连上以后读写都走它，上一次起后台编辑器的报错已经没意义，清掉（不然左栏一直挂着一条红字）
-  if (bg?.error && cards.some((x) => x.kind === 'editor')) bg.error = undefined
+  // 后台编辑器还在（里面有没保存的、没关成）时留着，不然两个编辑器一起开着却没人知道为什么
+  if (bg?.error && !card && cards.some((x) => x.kind === 'editor')) bg.error = undefined
   return {
     running: !!card,
     starting: !!bg?.starting,
     pid: card?.pid,
     error: bg?.error,
+    ...(bg?.note && { note: bg.note }),
     auto: autoBackground(),
   }
 }
@@ -107,6 +114,7 @@ export async function ensureBackground(p: UeProject): Promise<Card> {
   }
   const idle = Number(c().config().idleMinutes) || 10
   bg.error = undefined
+  bg.note = undefined
   bg.closedFor = undefined
   bg.starting = (async () => {
     let child: ChildProcess | undefined
@@ -121,11 +129,12 @@ export async function ensureBackground(p: UeProject): Promise<Card> {
       const mine = child
       bg.child = mine
       mine.on('exit', () => {
-        if (bg.child === mine) bg.child = undefined
+        if (bg.child === mine) Object.assign(bg, { child: undefined, card: undefined })
       })
       // 等它起来的这一下里前台编辑器起来了（closeBackground 那时还没有子进程可关）：按关掉处理
       if (bg.closedFor) throw new Error(bg.closedFor)
       const card = await waitCard(p, 'background', 10 * 60 * 1000, mine)
+      bg.card = card
       watchForeground(p, (why) => closeBackground(p, why))
       return card
     } catch (e) {
@@ -150,9 +159,22 @@ export function stopBackground(id: string) {
 /**
  * 前台编辑器要起来了：关掉后台编辑器（启动中的那次也取消），同时只开一个编辑器（用户 2026-11-16）。
  * 面板上次运行时起的后台编辑器不是这次的子进程，按名片上的 PID 结束。等它真退出（最多 15 秒）再返回，
- * 免得前台编辑器打开项目时后台还占着资源文件和模块 DLL
+ * 免得前台编辑器打开项目时后台还占着资源文件和模块 DLL。
+ * 里面有没保存的改动时（safety/bg-dirty.ts）：人点的、Agent 调的不关、报错列出，带 discard 才关；面板自己要关的先另存一份再关
  */
-export async function closeBackground(p: UeProject, why: string) {
+export async function closeBackground(p: UeProject, why: string, opts: { discard?: boolean } = {}) {
+  const cardNow = (await liveCards(p.root)).find((x) => x.kind === 'background')
+  if (cardNow && !opts.discard) {
+    const bg = bgs.get(p.id) ?? {}
+    bgs.set(p.id, bg)
+    try {
+      bg.note = await beforeClose(p, cardNow, why === 'user' || why === 'agent')
+    } catch (e) {
+      // 面板自己要关却没关成：没有人在等这个报错（前台起来后自动关的那条），挂在目标小块上
+      if (why !== 'user' && why !== 'agent') bg.error = (e as Error).message
+      throw e
+    }
+  }
   const bg = bgs.get(p.id)
   const pids = new Set<number>()
   if (bg?.child?.pid) pids.add(bg.child.pid)
@@ -163,6 +185,7 @@ export async function closeBackground(p: UeProject, why: string) {
     bg.error = undefined
     bg.child?.kill()
     bg.child = undefined
+    bg.card = undefined
   }
   for (const pid of pids) {
     try {
@@ -176,8 +199,18 @@ export async function closeBackground(p: UeProject, why: string) {
   forgetProcs()
 }
 
+/** 插件停用、升级时：里面有没保存的就不关（闲置到时间它会自己另存一份再退），问不到也当有 */
 export function stopAllBackground() {
-  for (const id of bgs.keys()) stopBackground(id)
+  for (const [id, bg] of bgs) {
+    if (!bg.card) stopBackground(id)
+    else
+      void unsavedIn(bg.card).then(
+        (list) => {
+          if (!list.length) stopBackground(id)
+        },
+        () => undefined,
+      )
+  }
 }
 
 /**

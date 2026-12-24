@@ -18,7 +18,8 @@ export async function offlineFirst(
 ): Promise<{ res?: Record<string, unknown>; why?: string }> {
   if (!readOnly || isBatchArgs(args) || !canOffline(op, args)) return {}
   if (target?.instance === 'background' || typeof target?.instance === 'number') return {}
-  if ((await liveCards(project.root)).some((x) => x.kind === 'editor')) return {}
+  // 后台编辑器开着时也问它：里面可能有改了没保存的，读磁盘拿到的是旧内容（体检 P07）
+  if ((await liveCards(project.root)).some((x) => x.kind === 'editor' || x.kind === 'background')) return {}
   try {
     return { res: await runOffline(op, { project, args }) }
   } catch (e) {

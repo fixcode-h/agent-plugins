@@ -23,7 +23,8 @@ export async function restoreAsset(
   const rel = path.relative(project.root, file).replaceAll('\\', '/')
   const editor = (await liveCards(project.root)).find((x) => x.kind === 'editor')
   if (editor && !force) {
-    const d = (await rpc(editor, 'asset.dirty', {}).catch(() => ({}))) as { items?: { package: string }[] }
+    // all：用户手动改的也算（UELink 2.29 起认）
+    const d = (await rpc(editor, 'asset.dirty', { all: true }).catch(() => ({}))) as { items?: { package: string }[] }
     if ((d.items ?? []).some((i) => i.package === pkg)) return { dirty: true }
   }
   const data = await fileAt(project.root, rel, rev)
@@ -42,7 +43,8 @@ export async function restoreAsset(
   await runOp(
     { project, actor: { kind: 'user' }, target: { instance: editor.pid } },
     'asset.revert',
-    { packages: [pkg] },
+    // 网页上已经确认过丢掉没保存的改动；里面有手动改的时不带 force 会被拒绝
+    { packages: [pkg], force: true },
     120000,
   )
   return { restored: rel, reloaded: true }

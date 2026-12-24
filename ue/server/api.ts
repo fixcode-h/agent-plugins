@@ -2,7 +2,7 @@ import { clearLogs, logTail, logTargets, projectState, runMacro, undo } from './
 import { watchState } from './state-feed/feed.ts'
 import { watchLogs } from './log-tail/feed.ts'
 import { detect } from './detect.ts'
-import { closeBackground, ensureBackground, launchEditor, stopBackground } from './editor.ts'
+import { closeBackground, ensureBackground, launchEditor } from './editor.ts'
 import { launchOutcome } from './launch/track.ts'
 import { badges } from './badges.ts'
 import { closeInstance } from './editor-close/close.ts'
@@ -14,7 +14,10 @@ import { cancelJob, getJob } from './jobs.ts'
 import { buildProcs } from './build/procs.ts'
 import { killBuildProcs, watchBuildProcs } from './build/routes.ts'
 import { crashes } from './logs.ts'
-import { dangerousMatch, runOp, type OpCtx } from './ops.ts'
+import { runOp, type OpCtx } from './ops.ts'
+import { UnsavedError } from './safety/bg-dirty.ts'
+import { matchDanger } from './safety/danger.ts'
+import { saveAndWait } from './safety/save.ts'
 import { perfRoute } from './perf-api.ts'
 import { luaGmRoute } from './lua-gm/api.ts'
 import { luaBuildRoute } from './lua-build/api.ts'
@@ -174,7 +177,7 @@ async function route(req: Request): Promise<Response> {
       }
       case 'POST remove':
         if (b.uninstall) await uninstall(project)
-        stopBackground(project.id)
+        await closeBackground(project, 'user')
         await removeProject(project.id)
         return json({ ok: true })
       case 'POST install': {
@@ -234,11 +237,19 @@ async function route(req: Request): Promise<Response> {
         return json(await runOp(ctx, String(b.op), (b.args as Body) ?? {}, Number(b.timeout) || 30000))
       case 'POST console': {
         const command = String(b.command ?? '').trim()
-        const rule = dangerousMatch(command)
+        const rule = matchDanger(command, String(c().config().dangerous ?? ''))
         if (rule && !ctx.confirmed) return json({ needConfirm: true, rule })
         await pushConsoleHistory(project.id, command)
         return json(await runOp(ctx, 'console', { command }))
       }
+      // 资源页「签出并保存」：和 ue_save 同一条路，先编译、全过才写盘（safety/save.ts）
+      case 'POST assets/save':
+        return json(
+          await saveAndWait(ctx, (b.packages as string[]) ?? [], {
+            compile: b.compile !== false,
+            ignoreAffected: b.ignoreAffected === true,
+          }),
+        )
       case 'POST undo':
         return json(await undo(ctx, String(b.id)))
       case 'GET history':
@@ -320,7 +331,13 @@ async function route(req: Request): Promise<Response> {
       case 'POST background':
         if (b.action === 'stop') {
           // 按名片 PID 也关：面板上次运行时起的后台编辑器不是这次的子进程
-          await closeBackground(project, 'user')
+          try {
+            await closeBackground(project, 'user', { discard: b.discard === true })
+          } catch (e) {
+            // 里面有没保存的：列出来让人确认（网页带 discard 再来）
+            if (e instanceof UnsavedError) return json({ ok: false, unsaved: e.packages })
+            throw e
+          }
           return json({ ok: true })
         }
         {

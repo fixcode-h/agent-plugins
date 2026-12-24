@@ -59,7 +59,7 @@ export const UE_GUIDES: Record<string, Guide> = {
     title: '改属性',
     summary: '改对象或资源的属性，数组 / 集合 / 映射加删元素、新建内嵌子对象，UnLua 的简单字段，可以 ue_undo 撤回',
     useWhen:
-      '验证改一个数值能不能修好问题、调整资源默认值、给数组或映射加删一项、给实例化属性新建子对象（如输入触发器）时；资源的修改之后要 ue_save 才写盘；同一处修改作用到多个资源用 paths / select 一次改',
+      '验证改一个数值能不能修好问题、调整资源默认值、给数组或映射加删一项、给实例化属性新建子对象（如输入触发器）时；拿不准值写得对不对先 dryRun=true 看改前改后；资源的修改之后要 ue_save 才写盘；同一处修改作用到多个资源用 paths / select 一次改',
     avoidWhen:
       'Lua 里的表和函数用 ue_lua；改蓝图逻辑用 ue_blueprint；结果提醒资源由 AssetForge 配置管着时，要保留的改动改配置再 ue_forge import',
     group: RUN,
@@ -91,7 +91,7 @@ export const UE_GUIDES: Record<string, Guide> = {
     title: '资源读写',
     summary: '资源的通用读写、改名移动、引用关系和 DataTable 的行',
     useWhen:
-      '查资源信息和引用、改 DataTable、新建 / 改名 / 移动资源时；修改只在编辑器里，ue_save 才写盘；多个资源一起 describe / refs / 改名 / 删除用 paths、items 或 select 一次调',
+      '查资源信息和引用、改 DataTable、新建 / 改名 / 移动资源时；改内容只在编辑器里，ue_save 才写盘，改名和删除当场写盘；多个资源一起 describe / refs / 改名 / 删除用 paths、items 或 select 一次调',
     avoidWhen:
       '蓝图的图和变量用 ue_blueprint；单个属性用 ue_get / ue_set；结果提醒资源由 AssetForge 配置管着时，改 DataTable 等要保留的修改改配置再 ue_forge import，改名删除要同步改配置',
     group: ASSET,
@@ -100,15 +100,16 @@ export const UE_GUIDES: Record<string, Guide> = {
     title: '蓝图',
     summary: '由粗到细读蓝图（大纲、伪代码、节点），按操作列表改图和变量',
     useWhen:
-      '要看懂或修改蓝图逻辑时：先 outline，再 graph 读伪代码，改完 ue_compile；多个蓝图读大纲或做同一组修改时用 paths / select 一次调，不要逐个调',
+      '要看懂或修改蓝图逻辑时：先 outline，再 graph 读伪代码（看清要接的那条执行线现在连着谁），改动大的先 dryRun，改完直接 ue_save（会先编译）；多个蓝图读大纲或做同一组修改时用 paths / select 一次调，不要逐个调',
     avoidWhen:
       '跨蓝图搜调用点用 ue_find kind=node；只改类默认值用 ue_set；结果提醒蓝图由 AssetForge 配置管着时，改完用 ue_forge export 写回配置，否则下次导入会被覆盖',
     group: ASSET,
   },
   ue_save: {
     title: '保存资源',
-    summary: '先编译要保存的蓝图，全部通过才写回磁盘（P4 项目自动签出）',
-    useWhen: '资源和蓝图改完、要让修改留下来时；蓝图不用先 ue_compile，ue_save 会先编译，编不过整批不存并返回错误',
+    summary: '先编译要保存的蓝图，全部通过才写回磁盘（P4 项目自动签出，写之前留一份原来的文件）',
+    useWhen:
+      '资源和蓝图改完、要让修改留下来时；不写 packages 只存这个对话改过的；蓝图不用先 ue_compile，ue_save 会先编译，编不过整批不存并返回错误；存错了 ue_undo 能还原',
     avoidWhen: '只是试验数值时别存，用 ue_undo 撤回即可',
     confirms: true,
     group: ASSET,
@@ -160,8 +161,8 @@ export const UE_GUIDES: Record<string, Guide> = {
   },
   ue_undo: {
     title: '撤回修改',
-    summary: '列出本对话做过的修改，按顺序撤回运行时修改和没保存的资源修改',
-    useWhen: '试验性的修改要还原、改错了要回退时；不写 id 先看记录',
+    summary: '列出本对话做过的修改，撤回运行时修改、没保存的资源修改，还原保存或删除之前的文件',
+    useWhen: '试验性的修改要还原、改错了要回退时，存错、删错了也用它；不写 id 先看记录',
     group: EDITOR,
   },
   ue_perf: {

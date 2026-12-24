@@ -250,6 +250,22 @@ declare module '@panel/server/vcs/p4-plan' {
   export function p4Open(run: P4Run, verb: 'edit' | 'add', files: string[]): Promise<string | undefined>
 }
 
+/** 版本管理服务：P4 命令行里的路径要转义 */
+declare module '@panel/server/vcs/p4-path' {
+  export function p4Esc(file: string): string
+}
+
+/** 版本管理服务：磁盘上已经删掉、改好名的文件在 P4 里跟着登记（UE 删除、改名资源后用） */
+declare module '@panel/server/vcs/tracked-files' {
+  import type { P4Run } from '@panel/server/vcs/p4-plan'
+  export function forgetTracked(run: P4Run, files: string[]): Promise<string>
+  export function recordOnDisk(
+    run: P4Run,
+    gone: { path: string; dir?: boolean }[],
+    moves: { from: string; to: string; dir: boolean }[],
+  ): Promise<{ error: string; many?: number }>
+}
+
 /** 在目录里跑 p4（走版本管理服务的统一入口） */
 declare module '@panel/server/p4-split' {
   export function p4Runner(cwd: string): import('@panel/server/vcs/p4-plan').P4Run

@@ -7,6 +7,7 @@ import path from 'node:path'
 import { makeCsv, makeMemReport } from './perf-fixtures.mjs'
 import { makeDetails } from './fake-details.mjs'
 import { luaDevOps } from './fake-lua-dev.mjs'
+import { assetOps } from './fake-assets.mjs'
 import { editorToolOps } from './fake-editor-tools.mjs'
 import { traceOps } from './fake-trace.mjs'
 
@@ -637,46 +638,7 @@ export async function startFakeBridge(
       referencers: [{ package: '/Game/Maps/Town', level: 1 }],
       referencerTotal: 1,
     }),
-    'asset.create': (a) => {
-      if (!a.dryRun) {
-        state.bp.created.push(a.path)
-        state.bp.dirty.add(a.path)
-      }
-      return { path: `${a.path}.${a.path.split('/').pop()}`, class: a.class, dryRun: !!a.dryRun }
-    },
-    'asset.duplicate': (a) => ({ path: `${a.to}.${a.to.split('/').pop()}`, dryRun: !!a.dryRun }),
-    'asset.delete': (a) => {
-      const referencers = a.path === BP ? ['/Game/Maps/Town'] : []
-      if (a.dryRun) return { package: a.path, referencers, referencerTotal: referencers.length, dryRun: true }
-      if (referencers.length && !a.force) throw new Error(`${a.path} 还被 1 个资源引用，没有删：/Game/Maps/Town`)
-      state.bp.deleted.push(a.path)
-      return { package: a.path, file: '', onDisk: false, referencers, referencerTotal: referencers.length }
-    },
-    'asset.dirty': () => ({
-      items: [...state.bp.dirty].map((p) => ({ package: p, file: `${p}.uasset`, readOnly: false, isNew: false })),
-    }),
-    'asset.save': (a) => {
-      // 真桥接回写回的磁盘文件；这里按 /Game → Content 拼出来
-      const pkgs = a.packages?.length ? a.packages : [...state.bp.dirty]
-      const saved = pkgs.map(
-        (p) =>
-          path.join(
-            root,
-            'Content',
-            ...String(p)
-              .replace(/^\/Game\//, '')
-              .split('.')[0]
-              .split('/'),
-          ) + '.uasset',
-      )
-      state.bp.dirty.clear()
-      return { saved }
-    },
-    'asset.undo': (a) => {
-      if (state.bp.tx.at(-1)?.id !== a.tx) throw new Error('这一步不在撤销栈顶')
-      state.bp.tx.pop().undo()
-      return { undone: true }
-    },
+    ...assetOps(state, root, BP),
     'bp.outline': (a) => {
       if (packageOf(a.path) !== BP) throw new Error(`${a.path} 不是蓝图`)
       return {

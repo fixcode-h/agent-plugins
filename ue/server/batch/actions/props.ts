@@ -18,7 +18,9 @@ registerBatch('ue_set', {
     ...(a.value !== undefined ? { value: a.value } : {}),
     ...(a.class ? { class: String(a.class) } : {}),
     ...(a.where !== undefined ? { where: a.where } : {}),
+    ...(a.dryRun ? { dryRun: true } : {}),
   }),
   timeoutMs: 600000,
   write: true,
+  dryRun: true,
 })

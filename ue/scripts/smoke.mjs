@@ -17,6 +17,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { fakeLuaError } from './fake-lua-dev.mjs'
+import { saveUndoChecks } from './smoke-safety.mjs'
 import { startFakeBridge } from './fake-bridge.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -394,7 +395,7 @@ try {
   await api('POST', '/p/p1/settings', { perms: { runtime: 'write', asset: 'ask', struct: 'ask', python: 'ask' } })
   assert.ok((await call('ue_python', { code: 'print(1)' })).isError)
   const py = await call('ue_python', { code: 'print(1)' }, yes)
-  assert.ok(!py.isError && bridge.state.calls.some((c) => /^py ".*run-\d+\.py"$/.test(c)), text(py))
+  assert.ok(!py.isError && bridge.state.calls.some((c) => /^py ".*run-[\w-]+\.py"$/.test(c)), text(py))
   await api('POST', '/p/p1/settings', { perms: { runtime: 'write', asset: 'ask', struct: 'allow', python: 'allow' } })
   const pyAllow = await call('ue_python', { code: 'print(2)' })
   assert.ok(!pyAllow.isError, text(pyAllow))
@@ -1057,6 +1058,7 @@ try {
   const savedRes = await call('ue_save', { packages: [bridge.bp.split('.')[0]] }, yes)
   assert.ok(!savedRes.isError, text(savedRes))
   assert.deepEqual(savedRes.changed, [bpFile])
+  await saveUndoChecks({ call, api, yes, text, bridge, bpFile, pkg: bridge.bp.split('.')[0] })
 
   // 评审转 .uasset：临时文件在项目 Saved 下、用完删掉，包名按 Content 换成 /Game；同一内容不再调桥接
   assert.deepEqual(plugin.textify.exts, ['uasset'])

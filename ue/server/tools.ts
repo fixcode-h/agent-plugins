@@ -1,6 +1,6 @@
 import type { McpCallContext, McpResult, McpTool } from '../../sdk/server.ts'
 import { clearLogs, logTail, projectState, runMacro, undo } from './actions.ts'
-import { ensureBackground, launchEditor, stopBackground } from './editor.ts'
+import { closeBackground, ensureBackground, launchEditor } from './editor.ts'
 import { waitEditorReady } from './launch/wait-ready.ts'
 import { readHistory } from './history.ts'
 import { crashes } from './logs.ts'
@@ -24,6 +24,8 @@ import { EXT_TOOLS } from './uekit/tools-ext.ts'
 import { FORGE_GUARDED, forgeNotice } from './uekit/forge-guard.ts'
 import { runLuaGm } from './lua-gm/run.ts'
 import { listGm } from './lua-gm/tool.ts'
+import { ownedBy } from './safety/owners.ts'
+import { askDiscardBackground, dirtyItems, revertPackages } from './safety/save.ts'
 import { removeGmDef } from './gm-custom/remove.ts'
 import { runAdhoc } from './gm-custom/adhoc.ts'
 import { runCustom } from './gm-custom/run.ts'
@@ -32,6 +34,7 @@ import { findLua, LUA_DEV_ACTIONS, luaDevAction } from './lua/tool-actions.ts'
 import { selectionBrief } from './selection.ts'
 import { luaCompileTool } from './lua-build/tool.ts'
 import { consoleConfig, consoleTags, editorDestroy, editorSpawn } from './editor-tools/tool-actions.ts'
+import { runLiveCoding } from './editor-tools/livecoding.ts'
 import { openMap, startPie, stopPie } from './editor-tools/map.ts'
 import { pieLogSince } from './editor-tools/pie-log.ts'
 import { liveCards } from './instances.ts'
@@ -254,7 +257,7 @@ const DEFS = [
   ),
   tool(
     'ue_set',
-    '改属性：path + prop（同 ue_get 的属性路径）+ value（JSON 值，或 UE 文本格式如 (X=1,Y=2,Z=3)）。**多个资源 / 组件改同一个属性时只调一次：paths=[全部路径]（或 select），不要逐个调、也不要并行发多次。**运行时对象的修改进操作记录、可用 ue_undo 撤回，停止 PIE 后不保留；同步属性在客户端改会被服务器盖掉，结果里 client=true 时改到服务器世界再试。资源（/Game/...）的修改只暂存在编辑器里（标脏），要用 ue_save 保存。\n' +
+    '改属性：path + prop（同 ue_get 的属性路径）+ value（JSON 值，或 UE 文本格式如 (X=1,Y=2,Z=3)）。**多个资源 / 组件改同一个属性时只调一次：paths=[全部路径]（或 select），不要逐个调、也不要并行发多次。**运行时对象的修改进操作记录、可用 ue_undo 撤回，停止 PIE 后不保留；同步属性在客户端改会被服务器盖掉，结果里 client=true 时改到服务器世界再试。资源（/Game/...）和编辑器里打开的关卡（没在 PIE）的修改只暂存在编辑器里（标脏），要用 ue_save 保存，保存前可 ue_undo 撤回。dryRun=true 只看改前改后、不真改。\n' +
       '容器加删元素用 array，不整体替换（实例化子对象里的数据不会丢）：数组 add 末尾加、insert 在 index 前插、duplicate 复制第 index 个、remove 删第 index 个、clear 清空；add / insert 可带 value（新元素的值）或 class（元素是对象时新建这个类的内嵌子对象）。集合和映射按 key 增删：add / remove 给 key（元素或键），映射 add 可带 value 或 class；改映射已有键的值用 prop=名字[键] + value。\n' +
       '新建内嵌子对象（细节面板实例化属性的「选类」下拉，如输入触发器、修饰器、DataAsset 里的内嵌对象）：只给 class（原生类名或蓝图类路径），prop 可以是 Triggers[2] 这样的元素；结果里 created 是新子对象路径，接着用 ue_set path=created 改它的属性。集合 / 映射按键和 class 要 UELink 2.13。\n' +
       'UnLua 项目改 Lua 字段：写 lua（字段路径，同 ue_get）代替 prop；不写 path 时从全局表 _G 开始。只能改原值是数字、字符串、布尔或 nil 的字段，value 也只能是这几种（null 表示 nil），同样可以 ue_undo 撤回；表和函数用 ue_lua。' +
@@ -270,16 +273,18 @@ const DEFS = [
       key: {},
       class: { type: 'string' },
       where: {},
+      dryRun: { type: 'boolean' },
       ...BATCH_PROPS,
       target: TARGET,
     },
     [],
     async (a, ctx) => {
-      // 批量：同一处修改作用到多个资源；资源上的 set 没有事务，失败回滚靠原值设回去
+      // 批量：同一处修改作用到多个资源；失败时按事务（旧 UELink 按原值）整批撤回
       if (isBatch(a)) return runBatch('ue_set', a, ctx)
       const keys = luaKeys(a.lua)
       if (keys) {
         if (!keys.length) return mcpText('lua 要写到具体字段，例如 Bag.Gold', true)
+        if (a.dryRun) return mcpText('没有执行：改 Lua 字段不支持演练，直接改（能 ue_undo 撤回）', true)
         return out(await runOp(ctx, 'lua.set', { path: a.path ?? '', keys, value: a.value ?? null }))
       }
       if (!a.path || !a.prop) return mcpText('要给 path 和 prop（改 Lua 字段时给 lua）', true)
@@ -293,6 +298,7 @@ const DEFS = [
             ...(a.key !== undefined ? { key: a.key } : {}),
             ...(a.value !== undefined ? { value: a.value } : {}),
             ...(a.class ? { class: String(a.class) } : {}),
+            ...(a.dryRun ? { dryRun: true } : {}),
           }),
         )
       return out(
@@ -302,6 +308,7 @@ const DEFS = [
           value: a.value,
           // UELink 2.14：当前值对得上才改
           ...(a.where !== undefined ? { where: a.where } : {}),
+          ...(a.dryRun ? { dryRun: true } : {}),
         }),
       )
     },
@@ -384,10 +391,10 @@ const DEFS = [
     'ue_asset',
     '资源：通用读写和 DataTable。' +
       '读：describe（摘要）；export（整份属性和内嵌子对象，depth 限深、offset / limit 分页，file=true 写成文件只回路径）；refs（direction=dependencies 它用了谁 / referencers 谁用了它 / both，hard 只看硬引用，depth 层数）；validate（数据校验，paths 一次查多个）。' +
-      '结构性操作（按权限确认，dryRun=true 只检查）：create 新建（class 默认 Blueprint 要给 parent；DataTable 给 rowStruct；也可以是 DataAsset 子类、曲线）；duplicate 复制到 to；rename 改名或移动到 to（引用它的资源一起改）；delete 删除（有引用方时拒绝并列出，force=true 强删）。' +
+      '结构性操作（按权限确认，dryRun=true 只检查）：create 新建（class 默认 Blueprint 要给 parent；DataTable 给 rowStruct；也可以是 DataAsset 子类、曲线）；duplicate 复制到 to；rename 改名或移动到 to（引用它的资源一起改）；delete 删除（有引用方时拒绝并列出，force=true 强删）。改名和删除当场写盘，不用 ue_save；删错了用 ue_undo 还原。' +
       'DataTable：rows 分页读行（filter 筛行名前缀或单元格文字）；row 读一行；set 改单元格（row + column + value；row 给数组或通配符、或 where {列: 值} 按别的列挑行时一次改多行，结果带改前改后，dryRun 演练；多张表或不同列用 items）；add / remove / duplicate（给 row 时是复制行）/ rename 增删行（to 是新行名）。' +
       'import 导入 FBX、贴图等外部文件（files 磁盘路径 → to 目录，force 覆盖已有，先 dryRun）；reimport 按源文件重新导入。' +
-      '没保存的改动：dirty 列出改了没保存的；revert 放弃改动；保存用 ue_save。open 在编辑器里打开。' +
+      '没保存的改动：dirty 列出改了没保存的（mine 是这个对话改的）；revert 放弃改动（不写 packages 只放弃这个对话改的，找不回来）；保存用 ue_save。open 在编辑器里打开。' +
       'help 列出某个类型（class）有哪些专用动作和参数。属性读写用 ue_get / ue_set，蓝图的图表和成员用 ue_blueprint。编辑器没开时走后台编辑器（默认不自动起，先 ue_editor background_start）。' +
       JOB_HINT +
       ' describe / refs / export / duplicate / rename / delete / reimport 能批量（export 批量时一律写文件）。' +
@@ -411,6 +418,7 @@ const DEFS = [
       column: { type: 'string' },
       where: { type: 'object' },
       value: {},
+      all: { type: 'boolean' },
       filter: { type: 'string' },
       offset: { type: 'number' },
       limit: { type: 'number' },
@@ -443,14 +451,27 @@ const DEFS = [
         case 'remove':
         case 'duplicate':
         case 'rename':
-          return out(await runOp(ctx, 'datatable.rows', { path: a.path, action: a.action, row: a.row, to: a.to }))
-        case 'dirty':
-          return out(await runOp(ctx, 'asset.dirty', {}))
+          return out(
+            await runOp(ctx, 'datatable.rows', {
+              path: a.path,
+              action: a.action,
+              row: a.row,
+              to: a.to,
+              ...(a.dryRun ? { dryRun: true } : {}),
+            }),
+          )
+        case 'dirty': {
+          const items = await dirtyItems(ctx, a.all === true)
+          return out({
+            count: items.length,
+            items: items.map((i) => ({ ...i, ...(ownedBy(ctx, i.package) && { mine: true }) })),
+          })
+        }
         // 保存拆成了 ue_save（面板据此把写回的文件算进改动）；老会话里还按旧说明调的，指过去
         case 'save':
           return mcpText('保存改用 ue_save 工具（packages 参数不变）', true)
         case 'revert':
-          return out(await runOp(ctx, 'asset.revert', { packages: a.packages ?? [] }, 120000))
+          return out(await revertPackages(ctx, a))
         case 'open':
           return out(await runOp(ctx, 'asset.open', { path: a.path }))
         case 'rows':
@@ -551,7 +572,7 @@ const DEFS = [
   ),
   tool(
     'ue_editor',
-    '编辑器控制：start_editor 启动编辑器（VS 开着这个项目时经 VS 按 F5 带调试器启动）；wait_ready 等编辑器可用（主窗口出来、资源扫完；面板或 VS 里启动后都用它，不要干等；timeoutMs 默认 180000、最多 600000，没就绪返回卡在哪，再调接着等）；open_map 让编辑器本身换图（map 写地图名、/Game 包名或 .umap；PIE 在跑会先停掉；关卡有没保存的改动时报错列出，unsaved=save 先保存、unsaved=discard 丢掉（请用户确认）；等加载完才返回，timeoutMs 默认 120000；不要用 ue_console open + sleep）；pie_start（map 只在 PIE 里玩这张图、不动编辑器里的图和没保存的改动，测试换图优先用它；players 玩家数、netMode 为 standalone / listen / client；window 默认 viewport 开进选中的视口，new 开独立窗口；等 PIE 世界起来才返回）、pie_stop、pie_status；livecoding 触发 Live Coding；background_start / background_stop 启停后台编辑器（编辑器没开时读资源用）；' +
+    '编辑器控制：start_editor 启动编辑器（VS 开着这个项目时经 VS 按 F5 带调试器启动）；wait_ready 等编辑器可用（主窗口出来、资源扫完；面板或 VS 里启动后都用它，不要干等；timeoutMs 默认 180000、最多 600000，没就绪返回卡在哪，再调接着等）；open_map 让编辑器本身换图（map 写地图名、/Game 包名或 .umap；PIE 在跑会先停掉；关卡有没保存的改动时报错列出，unsaved=save 先保存、unsaved=discard 丢掉（请用户确认）；等加载完才返回，timeoutMs 默认 120000；不要用 ue_console open + sleep）；pie_start（map 只在 PIE 里玩这张图、不动编辑器里的图和没保存的改动，测试换图优先用它；players 玩家数、netMode 为 standalone / listen / client；window 默认 viewport 开进选中的视口，new 开独立窗口；等 PIE 世界起来才返回；有编不过的蓝图时不启动并列出，修好再开，force=true 照样启动）、pie_stop、pie_status；livecoding 触发 Live Coding 并等编完（最多 90 秒），没编过按报错返回；background_start / background_stop 启停后台编辑器（编辑器没开时读写资源用；停的时候有没保存的改动会报错列出，discard=true 丢掉它们，会请用户确认）；' +
       'spawn 在编辑器打开的关卡里放 Actor（class 写类名或蓝图路径，location [x,y,z]、rotation [pitch,yaw,roll]、label、level、folder 可选），destroy 删掉 actors（Actor 路径数组，ue_find kind=actor 找）。spawn / destroy 进撤销栈（ue_undo 能撤）、按结构性操作权限确认，PIE 运行中不能用，改完关卡要 ue_save 才落盘。',
     {
       action: {
@@ -573,6 +594,8 @@ const DEFS = [
       map: { type: 'string' },
       unsaved: { type: 'string', enum: ['error', 'save', 'discard'] },
       reload: { type: 'boolean' },
+      force: { type: 'boolean' },
+      discard: { type: 'boolean' },
       players: { type: 'number' },
       netMode: { type: 'string' },
       window: { type: 'string', enum: ['viewport', 'new'] },
@@ -618,13 +641,14 @@ const DEFS = [
             true,
           )
         case 'livecoding':
-          return out(await runOp({ ...ctx, target: { instance: 'editor' } }, 'livecoding', {}, 120000))
+          return out(await runLiveCoding(ctx))
         case 'background_start': {
           const card = await ensureBackground(ctx.project)
           return out({ pid: card.pid, port: card.port })
         }
         case 'background_stop':
-          stopBackground(ctx.project.id)
+          if (a.discard === true) await askDiscardBackground(ctx)
+          await closeBackground(ctx.project, 'agent', { discard: a.discard === true })
           return out('已停止')
         case 'spawn':
           return out(await editorSpawn(ctx, a))
@@ -637,7 +661,7 @@ const DEFS = [
   ),
   tool(
     'ue_undo',
-    '撤回本对话做过的修改：运行时修改，以及还没保存的资源修改（蓝图操作列表、DataTable 单元格；要从最近的一步开始按顺序撤，中间编辑器里有别的修改时会拒绝）。不写 id 列出本对话的修改记录（id、改了什么、能不能撤回）；写 id 撤回那一条。',
+    '撤回本对话做过的修改：运行时修改；还没保存的资源、蓝图和关卡修改（要从最近的一步开始按顺序撤，中间编辑器里有别的修改时会拒绝；撤完编辑器里又是没保存的状态，磁盘上已经存过的要再 ue_save 一次）；ue_save 和删除资源也能撤，撤回是把写盘前自动留的那份文件放回去、编辑器重新加载。不写 id 列出本对话的修改记录（id、改了什么、能不能撤回）；写 id 撤回那一条。',
     { id: { type: 'string' } },
     [],
     async (a, ctx) => {

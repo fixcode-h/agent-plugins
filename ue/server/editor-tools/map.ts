@@ -1,6 +1,7 @@
 import { runOp, type OpCtx } from '../ops.ts'
 import { BridgeError, info, liveCards, rpc, type Card } from '../instances.ts'
 import { withGrant } from '../confirm-grants.ts'
+import { saveAndWait } from '../safety/save.ts'
 import type { Instance } from '../types.ts'
 import { t } from '../util.ts'
 import { markPieLog } from './pie-log.ts'
@@ -19,6 +20,8 @@ interface MapStatus {
   pie?: boolean
   dirty?: string[]
   dirtyCount?: number
+  /** 从没存过盘的新关卡（UELink 2.29）：没有文件名，面板没法替人存 */
+  unsavedNew?: string[]
   loading?: boolean
   last?: { package: string; previous: string; ok?: boolean; ms?: number; error?: string }
 }
@@ -77,7 +80,8 @@ async function handleDirty(
   st: MapStatus,
   unsaved: Unsaved,
 ): Promise<{ saved?: string[]; discard?: boolean }> {
-  const dirty = st.dirty ?? []
+  const fresh = st.unsavedNew ?? []
+  const dirty = [...(st.dirty ?? []), ...fresh.filter((x) => !st.dirty?.includes(x))]
   if (!dirty.length) return {}
   const list = dirty.slice(0, 10).join('、') + ((st.dirtyCount ?? dirty.length) > 10 ? ` 等 ${st.dirtyCount} 个` : '')
   if (unsaved === 'error')
@@ -87,7 +91,13 @@ async function handleDirty(
   if (unsaved === 'save') {
     if ((st.dirtyCount ?? 0) > dirty.length)
       throw new BridgeError(`没保存的关卡包太多（${st.dirtyCount} 个）：请用户在编辑器里保存后再打开`)
-    await runOp(editorCtx(ctx), 'asset.save', { packages: dirty })
+    if (fresh.length)
+      throw new BridgeError(
+        `没有换地图：当前关卡 ${st.map} 是新建的、还没存过盘，没有文件名可存。请用户在编辑器里「另存为」，或确定不要就加 unsaved=discard（会请用户确认）`,
+      )
+    // 关卡蓝图编不过也不存（和 ue_save 同一条路，以前直接写盘）
+    const r = await saveAndWait(editorCtx(ctx), dirty)
+    if (r.state === 'blocked') throw new BridgeError(`没有换地图，当前关卡也没有保存：${r.message}`)
     return { saved: dirty }
   }
   if (!ctx.confirm) throw new BridgeError('丢掉没保存的关卡改动要用户确认，但这次调用不在对话里，没法弹确认卡片')
@@ -208,8 +218,7 @@ export async function openMap(ctx: OpCtx, a: Record<string, unknown>) {
 async function pieWindow(ctx: OpCtx, a: Record<string, unknown>) {
   if (a.window === 'new' || a.window === 'viewport') return a.window
   const r = (await runOp(editorCtx(ctx), 'gt.config', {}).catch(() => undefined)) as
-    | { config?: { pieWindow?: string } }
-    | undefined
+    { config?: { pieWindow?: string } } | undefined
   return r?.config?.pieWindow === 'new' ? 'new' : 'viewport'
 }
 
@@ -238,6 +247,8 @@ export async function startPie(ctx: OpCtx, a: Record<string, unknown>) {
     players: a.players ?? 1,
     netMode: a.netMode ?? 'standalone',
     ...(map && { map }),
+    // 有编不过的蓝图时 UELink 2.29 起不启动、报错列出；force 照样启动
+    ...(a.force === true && { force: true }),
     // window：UELink 2.24 起认，默认 viewport（选中的视口，用户 2026-11-27 要跑测试不弹独立窗口）；旧版忽略，照旧开独立窗口
     ...(window === 'new' && { window }),
   })

@@ -226,6 +226,9 @@ export interface HistoryItem {
   /** 不能撤回的原因（清日志、调函数…） */
   noUndo?: string
   undone?: string
+  /** 取记录时现算的：现在能撤回；改的是正在运行的 UE（「全部撤回」只管这些） */
+  live?: boolean
+  runtime?: boolean
   /** gt.run：这次运行的编号，对话右栏「这个对话」按它到 gt.runs 里找结果 */
   runId?: string
 }
@@ -303,6 +306,8 @@ export interface ProjectState {
     starting: boolean
     pid?: number
     error?: string
+    /** 上次关掉时有没保存的、另存到哪了 */
+    note?: string
     /** 插件参数「编辑器没开时读资源」选了自动起后台编辑器（默认不自动起，用户 2026-11-16） */
     auto: boolean
   }

@@ -1,7 +1,7 @@
 {
   "id": "ue",
   "name": "UE",
-  "version": "0.94.2",
+  "version": "0.95.0",
   "icon": "gamepad",
   "description": "按项目连接正在运行的 Unreal Engine（5.4 及以上）：控制台、GM、按类和名字找 Actor 等运行时对象、读改运行时属性、DataTable 和资源（编辑器没开也能读）、日志和截图；资源的摘要、引用关系、新建复制改名删除，蓝图的变量、组件和图表读写与编译，资源的版本差异（每一版改了哪些属性、组件、节点）；对话里点 .uasset 直接弹窗看数据表、属性和蓝图；装了 UnLua 的项目还能搜 Lua 实例、看改 Lua 字段、执行 Lua；Agent 也能用这些操作排查、调数值和改蓝图；项目里装了 UEKit 的 AssetForge、GameTest 扩展时，还能在 UE 页管配置驱动的资产、跑和录制游戏测试。",
   "author": "fixcode-h",
@@ -401,6 +401,28 @@
       "min": 1,
       "max": 365,
       "unit": "天"
+    },
+    {
+      "key": "backupDays",
+      "type": "number",
+      "group": "安全",
+      "label": "写盘前的备份保留",
+      "desc": "保存、删除资源前把原来的文件留一份在 <项目>/Saved/UELink/Backup（不进版本管理），操作记录里点「撤回修改」就能还原；0 是不备份",
+      "default": 7,
+      "min": 0,
+      "max": 90,
+      "unit": "天"
+    },
+    {
+      "key": "backupMaxMB",
+      "type": "number",
+      "group": "安全",
+      "label": "备份最多占用",
+      "desc": "超过就从最旧的开始清；单个文件比这还大时不备份，会在结果里说明",
+      "default": 2048,
+      "min": 100,
+      "max": 102400,
+      "unit": "MB"
     }
   ],
   "skillGuide": {

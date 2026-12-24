@@ -22,6 +22,7 @@ registerBatch('ue_blueprint.edit', {
   args: (a) => ({ ops: a.ops, compile: a.compile === 'end' ? 'end' : a.compile !== false, dryRun: !!a.dryRun }),
   timeoutMs: 1800000,
   write: true,
+  dryRun: true,
 })
 
 registerBatch('ue_compile', { op: 'bp.compile', args: () => ({}), timeoutMs: 1800000 })

@@ -11,6 +11,8 @@ export interface BatchEntry {
   timeoutMs: number
   /** 写操作：资源 + 演练 + 回滚的说明进汇总 */
   write?: boolean
+  /** args 会把 dryRun 带给 UE。没有的写操作收到 dryRun=true 直接报错，不能悄悄真改 */
+  dryRun?: boolean
 }
 
 const entries = new Map<string, BatchEntry>()

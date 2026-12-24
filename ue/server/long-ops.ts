@@ -1,4 +1,5 @@
 import { BridgeError, info, rpc, type Card } from './instances.ts'
+import { alive } from './util.ts'
 
 /**
  * 长操作变作业（UELink 2.13 的 job.start / job.wait，UEKit docs/protocol.md「作业」）：编译蓝图、改名、删除、批量校验
@@ -39,14 +40,18 @@ async function canBatch(card: Card, op: string) {
 
 export type JobOutcome = { done: true; res: Record<string, unknown> } | { done: false; res: Record<string, unknown> }
 
+/** UE 明确说作业失败或取消了（区别于没连上、超时：那时作业可能还在跑，作业号不能丢） */
+class JobFailed extends BridgeError {}
+
 /** 作业的结果：一步的拆出 result（和直接调这个操作的回包一样），失败、取消按报错抛；多步的整个给出 */
 function unwrap(r: Record<string, unknown>): Record<string, unknown> {
   // 批量作业：按资源的汇总（batch）整个给出，失败的资源在汇总里，不按报错抛
   if (r.batch) return r
   const steps = Number(r.total ?? 1)
-  if (r.status === 'cancelled' && steps === 1) throw new BridgeError(`作业 ${r.id} 已取消`)
+  if (r.status === 'cancelled' && steps === 1) throw new JobFailed(`作业 ${r.id} 已取消`)
   if (steps !== 1) return r
-  if (r.status === 'failed') throw new BridgeError(String(r.error ?? '执行失败'))
+  if (r.status === 'failed')
+    throw new JobFailed(String(r.error ?? '执行失败'), r.result as Record<string, unknown> | undefined)
   return (r.result as Record<string, unknown> | undefined) ?? {}
 }
 
@@ -69,8 +74,11 @@ export async function waitJob(card: Card, id: string, ms = WAIT_MS): Promise<Job
   try {
     r = await rpc(card, 'job.wait', { id, timeoutMs: ms }, limit)
   } catch (e) {
-    // 超时（一步本身就跑了很久，回复排在它后面）：作业还在 UE 里跑，不当失败
-    if (Date.now() - t0 >= limit - 1000) return { done: false, res: running(id, { status: 'running' }) }
+    // 超时（一步本身就跑了很久，回复排在它后面）、忙得连不上：进程还在，作业就还在 UE 里跑，不当失败。
+    // UE 明确回了失败的（没有这个作业……）带着回包，照常抛
+    const noReply = !(e as BridgeError).body
+    if (noReply && (Date.now() - t0 >= limit - 1000 || alive(card.pid)))
+      return { done: false, res: running(id, { status: 'running' }) }
     throw e
   }
   if (r.status === 'running' || r.status === 'queued') return { done: false, res: running(id, r) }
@@ -83,6 +91,8 @@ export async function runAsJob(
   op: string,
   args: Record<string, unknown>,
   timeoutMs: number,
+  /** 会改东西的：过期不执行、超时不叫人重试（见 rpc 的 write） */
+  write = false,
 ): Promise<JobOutcome> {
   // 批量：操作本身收到 paths / items 就回作业号（UELink 2.14），不再套一层 job.start
   if (isBatchArgs(args)) {
@@ -90,11 +100,11 @@ export async function runAsJob(
       throw new BridgeError(
         `这个 UE 进程的 UELink 不支持批量 ${op}（要 UELink 2.14 起，在 UE 页「UE 插件」升级后完整编译）：先逐个调`,
       )
-    const started = await rpc(card, op, args, 60000)
+    const started = await rpc(card, op, args, 60000, { write })
     return waitJob(card, String(started.job))
   }
-  if (!(await canJob(card))) return { done: true, res: await rpc(card, op, args, timeoutMs) }
-  const started = await rpc(card, 'job.start', { op, args }, 30000)
+  if (!(await canJob(card))) return { done: true, res: await rpc(card, op, args, timeoutMs, { write }) }
+  const started = await rpc(card, 'job.start', { op, args }, 30000, { write })
   return waitJob(card, String(started.job))
 }
 
@@ -129,6 +139,8 @@ export async function resumeJob(project: string, id: string): Promise<Record<str
     pending.delete(key)
     return await p.finish(r.res)
   } catch (e) {
+    // 没连上、超时：作业号留着，UE 恢复后还能接着取结果；UE 明确说失败、说没有这个作业，或进程没了才算完
+    if (!(e instanceof JobFailed) && !(e as BridgeError).body && alive(p.card.pid)) throw e
     pending.delete(key)
     await p.fail(e as Error)
     throw e

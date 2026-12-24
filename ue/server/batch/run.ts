@@ -9,6 +9,7 @@ import './actions/blueprint.ts'
 import './actions/props.ts'
 import { noBatchMessage } from './no-batch.ts'
 import { batchEntry, batchKeys, type BatchEntry } from './registry.ts'
+import { deleteProblem } from '../safety/select-check.ts'
 import { resolveTargets } from './targets.ts'
 import { readReport, type ReportStep } from './undo.ts'
 
@@ -40,11 +41,13 @@ export const BATCH_PROPS = {
   },
   onError: { type: 'string', enum: ['rollback', 'keep'] },
   retry: { type: 'string' },
+  expect: { type: 'number', description: '用 select 批量删除时写演练看到的个数，对不上不删' },
 }
 
 export const BATCH_HINT =
   '\n批量（多个资源做同样的读或改时一次调，别逐个调）：优先 select 按条件选、不限个数（例 select={path:"/Game/Enemies", class:"Blueprint", parent:"BP_EnemyBase", exclude:"*_Old"}）；paths（路径数组）/ items（[{path, vars?, ...这一项的参数}]）逐个列出超过设置的上限（默认 20 个）时这次调用直接拦下不执行，每项参数不同的用 itemsFile。字符串里 {name} {path} {vars.键} 按资源替换。' +
-  '写操作先整批演练、全过才真改，失败默认撤回整批（onError=keep 保留成功的）；retry=上一批的作业号 只重做没成的。回包按资源汇总，全部结果在 report 文件。'
+  '写操作的 select 至少写 path / parent / name / prefix / tags 里的一个；用 select 删除要先 dryRun=true 看清单，再带 expect=个数。' +
+  '写操作先整批演练、全过才真改，失败默认撤回整批（onError=keep 保留成功的；撤不回的在 cannotRollback）；retry=上一批的作业号 只重做没成的。回包按资源汇总，全部结果在 report 文件。'
 
 /** 一个值的一行摘要：数组给个数、短的标量原样、对象给键数 */
 function brief(res: Record<string, unknown> | undefined) {
@@ -82,6 +85,16 @@ export function changes(res: Record<string, unknown> | undefined, max = 3) {
   return found.length > max ? [...found.slice(0, max), '…'] : found
 }
 
+/** 中途停下时磁盘和编辑器里是什么样：只按 UE 报的个数说，撤不回来的要说清楚（以前一律写「已撤回」，体检 M06） */
+export function stoppedNote(b: Record<string, unknown>) {
+  if (b.stopped === 'dryRun') return '演练有失败，整批没有改'
+  const back = Number(b.rolledBack) || 0
+  const stuck = Number(b.cannotRollback) || 0
+  if (stuck)
+    return `真改有失败${back ? `，撤回了改好的 ${back} 个` : ''}；另有 ${stuck} 个改了但撤不回来，现在还是改过的样子（看 lines 和 report，没保存的可以 ue_asset action=revert 放弃）`
+  return back ? `真改有失败，已撤回改好的 ${back} 个` : '真改有失败就停下了，没有留下改动'
+}
+
 /** 把 UELink 的批量回包整理给 Agent */
 export async function formatBatch(res: Record<string, unknown>, write: boolean) {
   const b = (res.batch ?? {}) as Record<string, unknown>
@@ -113,16 +126,16 @@ export async function formatBatch(res: Record<string, unknown>, write: boolean) 
     lines.push(line)
   }
   const counts = Object.fromEntries(
-    ['ok', 'failed', 'skipped', 'rolledBack', 'dryRunOk', 'pending'].filter((k) => b[k]).map((k) => [k, b[k]]),
+    ['ok', 'failed', 'skipped', 'rolledBack', 'cannotRollback', 'dryRunOk', 'pending']
+      .filter((k) => b[k])
+      .map((k) => [k, b[k]]),
   )
   const outObj: Record<string, unknown> = {
     job: res.id,
     status: res.status,
     items: b.items,
     ...counts,
-    ...(b.stopped
-      ? { stopped: b.stopped === 'dryRun' ? '演练有失败，整批没有改' : '真改有失败，已撤回这批改好的' }
-      : {}),
+    ...(b.stopped ? { stopped: stoppedNote(b) } : {}),
     lines,
     report: res.report,
     ...(res.history ? { history: res.history } : {}),
@@ -161,8 +174,14 @@ export async function runBatch(
 ): Promise<McpResult> {
   const e = batchEntry(tool, a.action)
   if (!e) return mcpText(noBatchMessage(tool, a.action, batchableActions(tool), actions), true)
+  if (a.dryRun && e.write && !e.dryRun)
+    return mcpText(`没有执行：${tool} 的这个动作不支持演练（dryRun），带着它发过去会直接真改`, true)
   if (a.retry) return retryBatch(str(a.retry), e, a, ctx)
-  const targets = await resolveTargets(a, ctx)
+  const targets = await resolveTargets(a, ctx, !!e.write)
+  if (opOf(e, a) === 'asset.delete' && a.select && !a.paths && 'paths' in targets) {
+    const why = deleteProblem(targets.paths, a)
+    if (why) return mcpText(why, true)
+  }
   const args = {
     ...e.args(a),
     ...targets,

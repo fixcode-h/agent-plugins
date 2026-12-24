@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { after, test } from 'node:test'
-import type { Card } from './instances.ts'
+import { rpc, type Card } from './instances.ts'
 import { keepJob, resumeJob, runAsJob } from './long-ops.ts'
 
 /** 假桥接：jobs=true 时支持作业；finishAfter 是第几次 job.wait 才做完 */
@@ -100,4 +100,48 @@ test('一步失败：按报错抛', async () => {
   const b = await fakeBridge(true, 1, true)
   opened.push(b.close)
   await assert.rejects(runAsJob(b.card, 'bp.compile', {}, 5000), /找不到蓝图/)
+})
+
+/** 只回指定内容的桥接：看请求里带了什么 */
+async function echo(reply: (n: number) => unknown) {
+  const got: Record<string, unknown>[] = []
+  const server = http.createServer((req, res) => {
+    let body = ''
+    req.on('data', (c) => (body += c))
+    req.on('end', () => {
+      got.push(JSON.parse(body) as Record<string, unknown>)
+      const r = reply(got.length)
+      if (r === undefined) return void req.socket.destroy()
+      res.end(JSON.stringify(r))
+    })
+  })
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+  opened.push(() => server.close())
+  const port = (server.address() as AddressInfo).port
+  // pid 用本进程的：「进程还活着」才会当成在忙
+  return {
+    got,
+    card: { pid: process.pid, port, token: 't', kind: 'editor', bridge: '2.29.0', project: '' } as unknown as Card,
+  }
+}
+
+test('改东西的请求带时限：排队排过了头 UE 就不再执行；只读的不带', async () => {
+  const b = await echo(() => ({ ok: true }))
+  const t0 = Date.now()
+  await rpc(b.card, 'set', {}, 5000, { write: true })
+  await rpc(b.card, 'get', {}, 5000)
+  const at = b.got[0].expiresAt as number
+  assert.ok(at >= t0 + 5000 && at <= Date.now() + 5000)
+  assert.equal(b.got[1].expiresAt, undefined)
+})
+
+test('等作业时断了一下：作业号留着，下一次还能取到结果', async () => {
+  const b = await echo((n) =>
+    n === 1 ? undefined : { ok: true, id: 'j1', status: 'done', total: 1, result: { v: 1 } },
+  )
+  let failed = 0
+  keepJob('p', 'j1', { card: b.card, finish: async (r) => r, fail: async () => void failed++ })
+  assert.match(String((await resumeJob('p', 'j1')).note), /还没做完/)
+  assert.deepEqual(await resumeJob('p', 'j1'), { v: 1 })
+  assert.equal(failed, 0)
 })

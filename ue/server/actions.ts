@@ -13,7 +13,10 @@ import { projectJobs } from './jobs.ts'
 import { clearOfflineLog, levelMatches, logFile, type LogLine, logSize, searchFile } from './logs.ts'
 import { logTailOf } from './log-tail/registry.ts'
 import { markOf, readMarks, saveMark } from './log-clear/mark.ts'
+import { resumeJob } from './long-ops.ts'
 import { runOp, type OpCtx } from './ops.ts'
+import { restoreBackup } from './safety/backup.ts'
+import { isRuntimeChange, RESTORE_OP } from './safety/touched.ts'
 import { runLuaGm } from './lua-gm/run.ts'
 import { hasUnLua } from './lua/unlua-detect.ts'
 import { readGm } from './store.ts'
@@ -82,12 +85,60 @@ export async function undo(ctx: OpCtx, id: string) {
   if (!it) throw new BridgeError(t('操作记录里没有这一条（可能超过保留天数被清掉了）'))
   if (it.undone) throw new BridgeError(t('这一条已经撤回过了'))
   if (!it.undo) throw new BridgeError(it.noUndo || t('这一条不能撤回'))
-  // 撤回发回原来那个进程：PIE 停了、进程退了就撤不回，原样报错
+  const by = ctx.actor.kind === 'user' ? 'user' : ctx.actor.taskId
+  // 保存、删除的撤回是把写盘前的文件放回去：编辑器关了、换了一次都能做
+  if (it.undo.op === RESTORE_OP) {
+    const { redo, ...res } = await restoreBackup(ctx.project, String(it.undo.args.dir ?? ''))
+    await markUndone(ctx.project.id, id, by)
+    // 还原也记一条：还原前的样子留了一份，能再换回来
+    await record(ctx.project.id, {
+      actor: ctx.actor,
+      op: RESTORE_OP,
+      summary: (res.restored as string[]).join(', '),
+      ok: true,
+      ...(redo
+        ? { undo: { op: RESTORE_OP, args: { dir: redo } } }
+        : { noUndo: t('还原前磁盘上没有这些文件，不要了就删掉它') }),
+    })
+    return res
+  }
+  // 别的撤回发回原来那个进程：PIE 停了、进程退了就撤不回，原样报错
   const cards = await liveCards(ctx.project.root)
-  if (!cards.some((x) => x.pid === it.pid))
-    throw new BridgeError(t('当时的 UE 进程（{pid}）已经退出，运行时修改已经不在了，不用撤回', { pid: it.pid ?? '?' }))
-  const res = await runOp({ ...ctx, target: { instance: it.pid, world: it.world } }, it.undo.op, it.undo.args)
-  await markUndone(ctx.project.id, id, ctx.actor.kind === 'user' ? 'user' : ctx.actor.taskId)
+  if (!cards.some((x) => x.pid === it.pid)) {
+    const pid = it.pid ?? '?'
+    throw new BridgeError(
+      isRuntimeChange(it)
+        ? t('当时的 UE 进程（{pid}）已经退出，运行时修改已经不在了，不用撤回', { pid })
+        : t(
+            '当时的 UE 进程（{pid}）已经退出，编辑器里的撤销记录没了：这一步之后没保存过的话，改动已经跟着丢了，不用撤回；保存过的话，撤回那一条「保存」就是还原到保存前',
+            { pid },
+          ),
+    )
+  }
+  const res = await settled(
+    ctx,
+    await runOp({ ...ctx, target: { instance: it.pid, world: it.world } }, it.undo.op, it.undo.args, 300000),
+  )
+  await markUndone(ctx.project.id, id, by)
+  return res
+}
+
+/** 批量撤回是个作业：等它真做完、每一项都撤成才算撤回了（以前发出去就标成已撤回，体检 M07） */
+async function settled(ctx: OpCtx, first: Record<string, unknown>) {
+  let res = first
+  const end = Date.now() + 600000
+  while (res.job && !res.batch) {
+    if (Date.now() > end) throw new BridgeError(t('撤回还没做完（作业 {job}），等它做完再看', { job: String(res.job) }))
+    res = await resumeJob(ctx.project.id, String(res.job))
+  }
+  const b = res.batch as
+    { failed?: number; items?: number; list?: { path: string; state: string; error?: string }[] } | undefined
+  if (b?.failed) {
+    const bad = (b.list ?? []).filter((x) => x.state === 'failed').slice(0, 5)
+    throw new BridgeError(
+      `${t('{n} 项里有 {bad} 项没撤回：', { n: b.items ?? '?', bad: b.failed })}\n${bad.map((x) => `${x.path}: ${x.error ?? ''}`).join('\n')}`,
+    )
+  }
   return res
 }
 
