@@ -1,5 +1,6 @@
+import { useEffect, useMemo, useRef } from 'react'
 import { op, useLoad } from '../../../api.ts'
-import { loadBlueprintComps } from '../../../bp-comps.ts'
+import { loadBlueprintComps, withOrphans } from '../../../bp-comps.ts'
 import type { Comp } from '../../../CompTree.tsx'
 import { useUe } from '../../../ctx.tsx'
 import { useTargetInfo } from '../../../ui.tsx'
@@ -14,7 +15,8 @@ export interface BpData {
   online: boolean
   /** 编辑器没开、是从磁盘上的文件直接读的（只读，只有改过的值）：页头标出来，note 是限制说明 */
   fromFile?: string
-  reload: () => void
+  /** 组件树读回来就算完（改继承来的组件后要等它换出自己那份），大纲跟着在后面读 */
+  reload: () => Promise<unknown>
 }
 
 /**
@@ -40,15 +42,36 @@ export function useBpData(path: string): BpData {
   const o = outline.data?.path === path ? outline.data.o : undefined
   const fromFile = o?.offline ? (o.note ?? '') || ' ' : undefined
   const online = !!inst?.online || !!state?.background.running || !!fromFile
+  const items = comps.data?.path === path ? comps.data.items : undefined
+  const own = o?.components
+  const all = useMemo(() => items && withOrphans(items, own), [items, own])
   return {
-    comps: comps.data?.path === path ? comps.data.items : undefined,
-    outline: outline.data?.path === path ? outline.data.o : undefined,
+    comps: all,
+    outline: o,
     outlineError: outline.error ?? '',
     online,
     fromFile,
     reload: () => {
-      comps.reload()
-      outline.reload()
+      void outline.reload()
+      return comps.reload()
     },
   }
+}
+
+/**
+ * 树上选中的组件。继承来的组件第一次改完，模板从父蓝图那份换成当前蓝图自己的，路径变了、名字没变：
+ * 按名字接着选中，不然右栏会跳回类默认值。真没了（在 UE 里删掉、切资源）才回到资源本身
+ */
+export function usePickedComp(comps: BpData['comps'], comp: string, onComp: (path: string) => void) {
+  // 见过的路径 → 名字：后退回到旧路径时也认得出是哪个组件
+  const names = useRef(new Map<string, string>())
+  for (const c of comps ?? []) names.current.set(c.path, c.name)
+  const picked =
+    comps?.find((c) => c.path === comp) ?? (comp ? comps?.find((c) => c.name === names.current.get(comp)) : undefined)
+  useEffect(() => {
+    if (comp && comps !== undefined && picked?.path !== comp) onComp(picked?.path ?? '')
+    // 只在组件读回来时判断
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [comps])
+  return picked
 }

@@ -46,7 +46,7 @@ import { Forge } from './sections/uekit/Forge.tsx'
 import { GameTest } from './sections/uekit/GameTest.tsx'
 import { Plugins } from './sections/uekit/Plugins.tsx'
 import { Watch } from './sections/Watch.tsx'
-import { usePendingPie } from './launch.ts'
+import { usePendingPie } from './pie-start.tsx'
 import { useLaunchEvents } from './launch-progress/store.ts'
 import { Jump } from './Jump.tsx'
 import { useJumpKeys } from './jump/keys.ts'
@@ -311,7 +311,7 @@ export function UePage({ path, project: fixed }: { path: string; project?: strin
 
 /** 「启动编辑器并开始 PIE」排着的 PIE、编辑器启动进度的推送：要在 Ctx 里面才拿得到项目和状态 */
 function PendingPie() {
-  usePendingPie()
+  const dialog = usePendingPie()
   useLaunchEvents()
-  return null
+  return dialog
 }

@@ -2,7 +2,7 @@
   "_说明": "大文件和长函数的基线，只许变小：见 scripts/check-structure.mjs",
   "files": {
     "ui-design/server/design-mcp.ts": 1408,
-    "ui-design/server/designs.ts": 2531,
+    "ui-design/server/designs.ts": 2488,
     "ui-design/shared/design.ts": 1465,
     "ui-design/shared/umg.ts": 1413,
     "ui-design/web/src/pages/DesignPage.tsx": 2084
@@ -13,7 +13,7 @@
     "tables/web/src/components/tables/TableView.tsx::TableView": 1008,
     "tables/web/src/components/tables/use-grid-edit.tsx::useGridEdit": 346,
     "tables/web/src/pages/TablesPage.tsx::Workbench": 585,
-    "ue/scripts/fake-bridge.mjs::startFakeBridge": 781,
+    "ue/scripts/fake-bridge.mjs::startFakeBridge": 769,
     "ue/scripts/fake-trace.mjs::traceOps": 424,
     "ue/web/obj-kit/MemberPane.tsx::MemberPane": 331,
     "ue/web/sections/assets/Folders.tsx::AssetFolders": 353,
@@ -36,7 +36,7 @@
     "ue/web/sections/uekit/GtSettings.tsx::GtSettings": 569,
     "ue/web/timeline/Timeline.tsx::Timeline": 350,
     "ui-design/server/design-mcp.ts::callToolInner": 400,
-    "ui-design/server/designs.ts::designsApi": 2364,
+    "ui-design/server/designs.ts::designsApi": 2323,
     "ui-design/web/src/components/design/AnimationPanel.tsx::AnimationPanel": 650,
     "ui-design/web/src/components/design/ConceptBoard.tsx::ConceptBoard": 378,
     "ui-design/web/src/components/design/DataPanel.tsx::DataPanel": 361,

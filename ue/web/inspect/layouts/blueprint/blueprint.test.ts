@@ -1,6 +1,10 @@
 // Actor 蓝图布局的纯函数单测：node --test ue/web/inspect/layouts/blueprint/blueprint.test.ts
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { needsOverride, withOrphans } from '../../../bp-comps.ts'
+import type { Comp } from '../../../CompTree.tsx'
+import { writeCall } from '../../../details/inherited.ts'
+import { behindTarget } from '../../../details/model.ts'
 import { graphEdges, hasPositions, layoutGraph, pinRows, rankNodes, type GNode } from './graph.ts'
 import {
   byCategory,
@@ -229,4 +233,64 @@ test('我的蓝图（bp.layout 字段）：分发器签名、函数分类和访�
   const d = s.find((x) => x.id === 'dispatchers')!.items[0]
   assert.equal(signature(d.params), '(Damage: Float)')
   assert.equal(signature(undefined), '()')
+})
+
+const COMP: Comp = {
+  path: '/Game/BP_A.BP_A_C:Gun_GEN_VARIABLE',
+  name: 'Gun',
+  class: 'StaticMeshComponent',
+  parent: '',
+  root: false,
+}
+
+test('继承来的组件：没有自己的一份时改动发给当前蓝图，不写父蓝图的模板', () => {
+  const from = { ...COMP, inherited: true, owner: '/Game/BP_A.BP_A' }
+  const write = (c: Comp) =>
+    writeCall(
+      c.path,
+      { bp: '/Game/BP_B.BP_B', name: c.name, owner: c.owner ?? '', own: !needsOverride(c), reread: async () => {} },
+      'Mass',
+      { value: 5 },
+    )
+  const first = write(from)
+  assert.equal(first.op, 'bp.edit')
+  assert.deepEqual(first.args, {
+    path: '/Game/BP_B.BP_B',
+    ops: [{ op: 'set_component', name: 'Gun', prop: 'Mass', value: 5 }],
+  })
+  const path = '/Game/BP_B.BP_B_C:Gun_GEN_VARIABLE'
+  assert.deepEqual(write({ ...from, path, overridden: true }).args, { path, prop: 'Mass', value: 5 })
+  // 2.28 不给 owner：分不清是谁的，照以前直接改
+  assert.ok(!needsOverride({ ...COMP, inherited: true }))
+})
+
+test('不会创建的组件：components 不给，从大纲补到树上，已经有的不重复', () => {
+  const items = withOrphans(
+    [COMP],
+    [
+      { name: 'Gun', class: 'StaticMeshComponent', orphan: true },
+      { name: 'Body', class: 'SceneComponent' },
+      {
+        name: 'Trail',
+        class: 'NiagaraComponent',
+        orphan: true,
+        children: [{ name: 'Spark', class: 'NiagaraComponent' }],
+      },
+    ],
+  )
+  assert.deepEqual(
+    items.map((c) => [c.name, !!c.orphan, c.parent]),
+    [
+      ['Gun', false, ''],
+      ['Trail', true, ''],
+      ['Spark', true, 'Trail'],
+    ],
+  )
+})
+
+test('没跟着变的点开去哪：子蓝图打开蓝图页，关卡里的实例就是它自己', () => {
+  assert.equal(behindTarget('/Game/X/BP_B.BP_B_C:Gun_GEN_VARIABLE'), '/Game/X/BP_B.BP_B')
+  assert.equal(behindTarget('/Game/X/BP_B.Default__BP_B_C'), '/Game/X/BP_B.BP_B')
+  const actor = '/Game/Maps/Town.Town:PersistentLevel.BP_B_C_1.Gun'
+  assert.equal(behindTarget(actor), actor)
 })

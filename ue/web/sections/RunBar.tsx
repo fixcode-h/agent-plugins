@@ -5,6 +5,7 @@ import { useUe } from '../ctx.tsx'
 import { h, t } from '../host.ts'
 import { useLaunch } from '../launch.ts'
 import { LaunchButton } from '../launch-progress/LaunchButton.tsx'
+import { usePieStart } from '../pie-start.tsx'
 
 const NET = [
   { value: 'standalone', label: () => t('单机') },
@@ -21,6 +22,7 @@ export function RunBar() {
   const { ui, cn, toast } = h()
   const { busy, run } = useAction()
   const launch = useLaunch()
+  const pieStart = usePieStart()
   const [players, setPlayers] = useState('1')
   const [net, setNet] = useState('standalone')
   const [menu, setMenu] = useState(false)
@@ -38,14 +40,9 @@ export function RunBar() {
     return () => document.removeEventListener('mousedown', off)
   }, [menu])
 
-  const pie = (action: 'start' | 'stop') =>
-    run(`pie-${action}`, async () => {
-      await op(
-        project.id,
-        'pie',
-        action === 'start' ? { action, players: Number(players), netMode: net } : { action },
-        { instance: 'editor' },
-      )
+  const stopPie = () =>
+    run('pie-stop', async () => {
+      await op(project.id, 'pie', { action: 'stop' }, { instance: 'editor' })
       setTimeout(reload, 800)
     })
   const build = (force: boolean) =>
@@ -124,8 +121,8 @@ export function RunBar() {
           )}
           <button
             type="button"
-            disabled={!!busy}
-            onClick={() => void pie(pieRunning ? 'stop' : 'start')}
+            disabled={!!busy || pieStart.busy}
+            onClick={() => void (pieRunning ? stopPie() : pieStart.start({ players: Number(players), netMode: net }))}
             className={cn(
               'ue:flex ue:h-full ue:cursor-pointer ue:items-center ue:gap-1.5 ue:rounded-r-lg ue:px-2.5 ue:text-body ue:disabled:opacity-50',
               pieRunning
@@ -148,6 +145,7 @@ export function RunBar() {
           {t('启动编辑器')}
         </LaunchButton>
       )}
+      {pieStart.dialog}
     </>
   )
 }

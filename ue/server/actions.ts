@@ -17,6 +17,7 @@ import { resumeJob } from './long-ops.ts'
 import { runOp, type OpCtx } from './ops.ts'
 import { undoWrite } from './safety/restore.ts'
 import { isRuntimeChange, RESTORE_OP } from './safety/touched.ts'
+import { alreadyUndone, isAlreadyUndone, undoResult } from './safety/undo-result.ts'
 import { runLuaGm } from './lua-gm/run.ts'
 import { hasUnLua } from './lua/unlua-detect.ts'
 import { readGm } from './store.ts'
@@ -110,21 +111,22 @@ export async function undo(ctx: OpCtx, id: string) {
           ),
     )
   }
-  const res = await settled(
-    ctx,
-    await runOp(
-      // 撤的是「撤回」：等于把原来那处又改上了，算一处新的改动
-      { ...ctx, undoOf: it.undoOf ? undefined : id, target: { instance: it.pid, world: it.world } },
-      it.undo.op,
-      it.undo.args,
-      300000,
-    ),
+  const { op, args } = it.undo
+  // 撤的是「撤回」：等于把原来那处又改上了，算一处新的改动
+  const at = { ...ctx, undoOf: it.undoOf ? undefined : id, target: { instance: it.pid, world: it.world } }
+  const res = await runOp(at, op, args, 300000).then(
+    async (first) => undoResult(args, await settled(ctx, first)),
+    (e: Error) => {
+      // 用户自己按过 Ctrl+Z：想要的结果已经有了，不标上的话这一条永远显示能撤回，再点还是报错
+      if (op === 'asset.undo' && isAlreadyUndone(e.message)) return alreadyUndone()
+      throw e
+    },
   )
   await markUndone(ctx.project.id, id, by)
   return res
 }
 
-/** 批量撤回是个作业：等它真做完、每一项都撤成才算撤回了（以前发出去就标成已撤回，体检 M07） */
+/** 批量撤回是个作业：等它真做完（以前发出去就标成已撤回，体检 M07），每一项撤成没有由 undoResult 看 */
 async function settled(ctx: OpCtx, first: Record<string, unknown>) {
   let res = first
   const end = Date.now() + 600000
@@ -134,14 +136,6 @@ async function settled(ctx: OpCtx, first: Record<string, unknown>) {
         [t('撤回还没做完（作业 {job}），等它做完再看', { job: String(res.job) }), res.stuck].filter(Boolean).join('\n'),
       )
     res = await resumeJob(ctx.project.id, String(res.job))
-  }
-  const b = res.batch as
-    { failed?: number; items?: number; list?: { path: string; state: string; error?: string }[] } | undefined
-  if (b?.failed) {
-    const bad = (b.list ?? []).filter((x) => x.state === 'failed').slice(0, 5)
-    throw new BridgeError(
-      `${t('{n} 项里有 {bad} 项没撤回：', { n: b.items ?? '?', bad: b.failed })}\n${bad.map((x) => `${x.path}: ${x.error ?? ''}`).join('\n')}`,
-    )
   }
   return res
 }

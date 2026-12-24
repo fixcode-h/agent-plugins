@@ -302,6 +302,7 @@ export function Confirm({
   title,
   children,
   okText,
+  other,
   danger,
   onOk,
   onCancel,
@@ -310,6 +311,8 @@ export function Confirm({
   title: string
   children: ReactNode
   okText: string
+  /** 换掉「取消」的那个按钮：不照做时要去干别的（「先去修」）；关掉弹窗还是 onCancel */
+  other?: { text: string; onClick: () => void }
   danger?: boolean
   onOk: () => void
   onCancel: () => void
@@ -323,8 +326,8 @@ export function Confirm({
       size="sm"
       footer={
         <>
-          <Button variant="secondary" onClick={onCancel}>
-            {t('取消')}
+          <Button variant="secondary" onClick={other?.onClick ?? onCancel}>
+            {other?.text ?? t('取消')}
           </Button>
           <Button variant={danger ? 'danger' : 'primary'} onClick={onOk}>
             {okText}

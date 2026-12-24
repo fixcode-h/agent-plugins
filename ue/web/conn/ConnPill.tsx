@@ -1,11 +1,11 @@
 import { ChevronDown, Gamepad2, MonitorPlay } from 'lucide-react'
 import type { MouseEvent } from 'react'
 import type { LaunchProgress } from '../../server/types.ts'
-import { op, useAction } from '../api.ts'
 import { useUe } from '../ctx.tsx'
 import { h, t } from '../host.ts'
 import { useLaunch } from '../launch.ts'
 import { LaunchButton } from '../launch-progress/LaunchButton.tsx'
+import { usePieStart } from '../pie-start.tsx'
 import { openMenuAt } from '@panel/web/src/components/ui/item-menu'
 import { kindLabel, useTargetInfo, worldLabel } from '../ui.tsx'
 import { busyLine } from '../busy/busy.tsx'
@@ -35,16 +35,11 @@ export function useConnState(): { state: ConnState; label: string } {
  * 各面板就不用再各写一句原因，只把按钮置灰、悬停写短原因
  */
 export function ConnPill() {
-  const { project, reload, target, setTarget } = useUe()
+  const { target, setTarget } = useUe()
   const { list } = useTargetInfo()
-  const { busy, run } = useAction()
+  const pie = usePieStart()
   const launch = useLaunch()
   const c = useConnState()
-  const startPie = () =>
-    run('pie', async () => {
-      await op(project.id, 'pie', { action: 'start', players: 1, netMode: 'standalone' }, { instance: 'editor' })
-      setTimeout(reload, 800)
-    })
   // 选执行目标（F10）：有多个进程或世界时点胶囊选，和 UE 页顶上的目标同一份
   const choices = list.flatMap((i) => [
     { pid: i.pid, kind: i.kind, world: '', label: `${kindLabel(i.kind)} · PID ${i.pid}` },
@@ -64,13 +59,16 @@ export function ConnPill() {
           ])
       : undefined
   return (
-    <ConnPillView
-      {...c}
-      onPick={onPick}
-      pieBusy={busy === 'pie'}
-      onPie={startPie}
-      launch={{ progress: launch.progress, busy: launch.busy, start: () => void launch.start(false) }}
-    />
+    <>
+      <ConnPillView
+        {...c}
+        onPick={onPick}
+        pieBusy={pie.busy}
+        onPie={() => void pie.start({ players: 1, netMode: 'standalone' })}
+        launch={{ progress: launch.progress, busy: launch.busy, start: () => void launch.start(false) }}
+      />
+      {pie.dialog}
+    </>
   )
 }
 

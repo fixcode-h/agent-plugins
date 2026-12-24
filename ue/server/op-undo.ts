@@ -1,5 +1,5 @@
 import { kindOf } from './op-kind.ts'
-import { RESTORE_OP } from './safety/touched.ts'
+import { noChange, RESTORE_OP } from './safety/touched.ts'
 import { isRuntimePath, packageOf } from './safety/targets.ts'
 import { t } from './util.ts'
 
@@ -9,7 +9,7 @@ export type UndoInfo =
 /** 改属性后按原值设回去：只留定位用的参数，where、array 这些带着再发会变成又改一次（体检 M05） */
 function setBack(args: Record<string, unknown>, res: Record<string, unknown>, world: string): UndoInfo {
   if (args.array || args.class) return { noUndo: t('加删元素、新建子对象不能自动撤回：反向再做一次') }
-  if (!('prev' in res) || res.skipped || res.unchanged) return { noUndo: t('没有改动，不用撤回') }
+  if (!('prev' in res)) return { noUndo: t('没有改动，不用撤回') }
   // 资源不属于哪个世界：记下当时的 PIE 世界，停了就找不到、撤不回了
   const at = isRuntimePath(String(args.path)) ? world : ''
   return { undo: { op: 'set', args: { path: args.path, prop: args.prop, value: res.prev, world: at } } }
@@ -29,6 +29,8 @@ export function undoOf(
     return { undo: { op: 'asset.undo', args: { tx: res.tx, path: args.path } } }
   // 保存、删除写了盘：撤回是把写盘前的文件放回去
   if (backup) return { undo: { op: RESTORE_OP, args: { dir: backup } } }
+  // 先于按操作分：没改到东西的 bp.edit、datatable.set 以前落到最后「用放弃改动撤回」，照做会丢掉这个包里别的没保存的改动
+  if (noChange(res)) return { noUndo: t('没有改动，不用撤回') }
   // 改资源没有事务 id 的（2.28 及以前只回原值，C++ 类的默认值引擎也不记进撤销）同样按原值设回去：
   // 以前让人用「放弃改动」，那会把这个包里别的没保存的改动一起丢掉
   if (op === 'set') return setBack(args, res, world)

@@ -28,6 +28,7 @@ import {
 } from './p4-flow.ts'
 import { itemPaths, packageOf } from './targets.ts'
 import { touchedBySteps, touchedPackages } from './touched.ts'
+import { isAlreadyUndone, unsavedNote, unsavedPackages } from './undo-result.ts'
 
 /**
  * 会改东西的操作（ops.ts 的 runOp 查过权限、选好进程之后交到这里）：占住要改的包，写盘的先签出、备份，发给 UE，
@@ -264,6 +265,8 @@ async function leftover(w: Write, body: Res, told: boolean): Promise<Leftover> {
 async function fail(w: Write, e: Error) {
   // 收尾出的错在 finish 里已经处理过，走到这里说明进程随后也没了，不能再把备份当成没用上的删掉
   if (w.finishing) return
+  // 用户自己已经在编辑器里撤掉了：什么都没做、也没什么没做成，记一条失败只会让人以为没撤回来
+  if (w.op === 'asset.undo' && isAlreadyUndone(e.message)) return
   const { noReply, body = {} } = e as BridgeError
   const p = w.ctx.project
   // 清理本身出错不能盖掉 UE 说的原因；备份原样留着
@@ -272,7 +275,9 @@ async function fail(w: Write, e: Error) {
     backup: w.save?.backup ?? w.struct?.backup,
     note: x.message,
   }))
-  const dirtied = (names(body.dirtied) ?? []).map(packageOf)
+  // 分成几段的只撤掉了一部分：撤掉的那部分之前存过盘时，不再存一次就等于没撤
+  const unsaved = w.op === 'asset.undo' ? unsavedPackages(w.args, body) : []
+  const dirtied = [...new Set([...(names(body.dirtied) ?? []).map(packageOf), ...unsaved])]
   if (dirtied.length) noteOwner(w.ctx, dirtied)
   // UE 明确说没做成、也没留下改动：新占的放开（失败时连带弄脏了别的包，也不等于改到了它们）。没等到回复的不知道改没改，继续占着
   if (!noReply && !left.touched)
@@ -281,6 +286,7 @@ async function fail(w: Write, e: Error) {
       w.fresh.filter((x) => !dirtied.includes(x)),
     )
   if (left.note) e.message += `\n${left.note}`
+  if (unsaved.length) e.message += `\n${unsavedNote(unsaved)}`
   await record(p.id, {
     ...base(w),
     ok: false,

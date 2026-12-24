@@ -306,6 +306,41 @@ test('2.28 改好了但编不过、又没撤回来：那一行只写「编译出
   assert.match(String(o.stopped), /撤回了改好的 1 个；另有 1 个改了但撤不回来/)
 })
 
+test('汇总：没改到的、没跟着变的、漏给的参数都看得出来（以前是「3 个 ok」）', async () => {
+  const step = (item: number, result: Record<string, unknown>, phase = 'apply'): ReportStep => ({
+    ...{ op: 'bp.edit', item, phase, state: 'ok' },
+    args: { path: `/Game/${item}` },
+    result,
+  })
+  const alone = { prop: 'HP', prev: 1, value: 2, notPropagated: ['/Game/Child（自己改过这个值）'] }
+  const file = await report([
+    step(0, { tx: 'a', results: [{ count: 2, each: [alone, alone] }] }),
+    // 最后统一编译时，这一步才是一行里显示的
+    step(0, { compile: { status: 'ok' } }, 'compile'),
+    step(1, { unchanged: true, results: [{ prop: 'HP', prev: 2, value: 2, unchanged: true }] }),
+    step(2, { unchanged: true, results: [{ prop: 'HP', prev: 9, skipped: true }] }),
+  ])
+  const list = [0, 1, 2].map((item) => ({ path: `/Game/${item}`, item, state: 'ok', ...(item && { unchanged: true }) }))
+  const batch = { op: 'bp.edit', items: 3, ok: 3, unchanged: 2, list }
+  const o = await formatBatch({ id: 'uelink-7', status: 'done', report: file, batch }, true)
+  assert.deepEqual([o.ok, o.unchanged], [3, 2])
+  assert.deepEqual((o.lines as string[]).slice(1), [
+    '/Game/1  ok（没有改动）',
+    '/Game/2  ok（没有改动）  HP: 跳过（当前 9）',
+  ])
+  assert.match(String(o.notPropagated), /另有 1 处自己单独改过，没有跟着变.*\/Game\/Child/)
+  // 撤回信息：只有真改了的那个
+  const u = await batchUndo('bp.edit', { report: file })
+  assert.deepEqual(u.undo?.args.items, [{ path: '/Game/0', tx: 'a' }])
+  const none = await batchUndo('bp.edit', { report: await report([step(1, { unchanged: true })]) })
+  assert.doesNotMatch(none.noUndo ?? '', /放弃改动/)
+
+  const called = { item: 0, path: '/Game/SM_A', state: 'ok' }
+  const calls = await report([step(0, { ms: 1, defaulted: ['LODCount'] })])
+  const c = await formatBatch({ report: calls, batch: { op: 'editor.call', items: 1, ok: 1, list: [called] } }, true)
+  assert.match((c.lines as string[])[0], /^\/Game\/SM_A {2}ok {2}没给、按零值跑的参数：LODCount/)
+})
+
 test('真没留下改动的照旧说没有：第一个就失败、2.29 里 where 对不上没改的', () => {
   const failed = { path: '/Game/A', state: 'failed', error: '找不到变量' }
   assert.match(stoppedNote({ stopped: 'rolledBack', items: 1, failed: 1, list: [failed] }), /没有留下改动/)

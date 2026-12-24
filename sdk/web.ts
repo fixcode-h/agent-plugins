@@ -144,7 +144,19 @@ export interface WebHost {
     SidePanelRow?: Loose
     StatusChip?: Loose
   }
-  toast: { error: (m: string) => void; success: (m: string) => void }
+  /** 第二个参数原样交给面板的提示：标题下的说明、停留多久（毫秒）、动作按钮（点了提示就关） */
+  toast: Record<
+    'error' | 'success' | 'warning' | 'message',
+    (
+      m: string,
+      o?: {
+        description?: string
+        descriptionClassName?: string
+        duration?: number
+        action?: { label: string; onClick: () => void }
+      },
+    ) => void
+  >
   cn: (...c: unknown[]) => string
   taskSummary: (t: Task) => unknown
 }

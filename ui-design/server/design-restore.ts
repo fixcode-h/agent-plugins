@@ -32,7 +32,14 @@ interface Deps {
   save: (d: Design) => Promise<void>
   storeImage: (d: Design, buf: Buffer) => Promise<{ file: string; width: number; height: number }>
   imagesDir: (id: string) => string
-  askJson: <T>(prompt: string, schema: z.ZodType<T>, scope: string, signal: AbortSignal) => Promise<T>
+  askJson: <T>(
+    prompt: string,
+    schema: z.ZodType<T>,
+    scope: string,
+    signal: AbortSignal,
+    /** 要读磁盘上的图 */
+    readsFiles?: boolean,
+  ) => Promise<T>
   systemNote: (id: string, text: string, error?: boolean) => void
   /** 设计正在跑别的（AI 对话、生成图片）：还原的步骤不能同时改 */
   busy: (id: string) => boolean
@@ -81,7 +88,7 @@ export function restoreRoutes(deps: Deps) {
             await mkdir(dir, { recursive: true })
             const file = path.join(dir, `restore-${d.id}-${randomUUID().slice(0, 6)}.png`)
             await writeFile(file, encodePng(overlay))
-            return deps.askJson(prompt(file), LabelReply, `restore:${d.id}`, abort.signal)
+            return deps.askJson(prompt(file), LabelReply, `restore:${d.id}`, abort.signal, true)
           },
           thresholds: restoreThresholds(deps.config?.()),
           now: deps.now,

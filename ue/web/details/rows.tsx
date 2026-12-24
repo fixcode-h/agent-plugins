@@ -71,6 +71,8 @@ export interface DetailsApi {
   isChanged: (path: string) => boolean
   setValue: (n: Node, raw: string) => void
   arrayOp: (path: string, op: 'add' | 'insert' | 'duplicate' | 'remove' | 'clear', index?: number) => void
+  /** 现在加删不了元素的原因：给了就把这几个按钮灰掉，悬停说明 */
+  noArray?: string
   reset: (n: Node) => void
   pin?: (path: string) => void
   /** 点对象引用：via 是属性的显示名（导航条面包屑上写「经 Static Mesh」）；返回 undefined 表示这个引用不能点 */
@@ -280,23 +282,30 @@ export function Row({ n, depth = 0 }: { n: Node; depth?: number }) {
         </div>
         <div className="ue:flex ue:items-center ue:justify-end ue:gap-0.5 ue:pr-2">
           {n.element && !ro && (
-            <span className="ue:flex ue:gap-0.5 ue:opacity-0 ue:transition-opacity ue:group-hover:opacity-100 ue:focus-within:opacity-100">
+            <span
+              // 灰掉的按钮不接鼠标，原因挂在外面这一层才悬停得到
+              title={d.noArray}
+              className="ue:flex ue:gap-0.5 ue:opacity-0 ue:transition-opacity ue:group-hover:opacity-100 ue:focus-within:opacity-100"
+            >
               <ui.IconButton
                 icon={ListPlus}
                 label={t('在前面插入')}
                 size="xs"
+                disabled={!!d.noArray}
                 onClick={() => d.arrayOp(n.element!.array, 'insert', n.element!.index)}
               />
               <ui.IconButton
                 icon={CopyPlus}
                 label={t('复制这个元素')}
                 size="xs"
+                disabled={!!d.noArray}
                 onClick={() => d.arrayOp(n.element!.array, 'duplicate', n.element!.index)}
               />
               <ui.IconButton
                 icon={Trash2}
                 label={t('删除这个元素')}
                 size="xs"
+                disabled={!!d.noArray}
                 onClick={() => d.arrayOp(n.element!.array, 'remove', n.element!.index)}
               />
             </span>
@@ -363,6 +372,7 @@ function Value({ n, why, changed }: { n: Node; why?: string; changed: boolean })
         canAdd={canEdit}
         canClear={!ro && !n.fixedSize}
         busy={d.busy === `${n.path}#array`}
+        off={d.noArray}
         onAdd={() => d.arrayOp(n.path, 'add')}
         onClear={() => d.arrayOp(n.path, 'clear')}
       />

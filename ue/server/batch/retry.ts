@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { BridgeError } from '../instances.ts'
-import { applied, readReport, type ReportStep } from './undo.ts'
+import { applied, readReport } from './undo.ts'
 
 /**
  * 只重做上一批没成的（batch/run.ts 的 retry）：从 UE 的作业结果文件（Saved/UELink/jobs/<作业号>.json）里
@@ -11,7 +11,7 @@ import { applied, readReport, type ReportStep } from './undo.ts'
 export async function retryItems(root: string, job: string) {
   if (!/^[\w.-]+$/.test(job)) throw new BridgeError(`retry 要给上一批的作业号（如 uelink-12），收到「${job}」`)
   const file = path.join(root, 'Saved', 'UELink', 'jobs', `${job}.json`)
-  const report = (await readReport(file)) as { steps: ReportStep[]; batch?: Record<string, unknown> } | undefined
+  const report = await readReport(file)
   if (!report?.batch) throw new BridgeError(`找不到批量作业 ${job} 的结果文件（${file}）：UE 只留最近 50 份`)
   const list = (report.batch.list as { state: string }[]) ?? []
   const op = String(report.batch.op ?? '')

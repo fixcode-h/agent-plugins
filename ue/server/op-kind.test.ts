@@ -51,6 +51,14 @@ test('撤回：资源没有事务 id 时也按原值设回去，不叫人用「�
   assert.equal(undoOf('set', args, { prev: 3, tx: 'T1' }, '').undo?.op, 'asset.undo')
   // 本来就是这个值：挂了撤回的话，之后点它会把别人后来改的值冲掉
   assert.ok(undoOf('set', args, { prev: 5, unchanged: true }, '').noUndo)
+  // 什么都没改的不能叫人去「放弃改动」：会丢掉这个包里别的没保存的改动
+  const same = { unchanged: true }
+  for (const [op, a] of [
+    ['bp.edit', { path: '/Game/BP_A' }],
+    ['datatable.set', { path: '/Game/DT_A', row: 'R1' }],
+    ['set', { ...args, array: 'remove' }],
+  ] as const)
+    assert.equal(undoOf(op, a, same, '').noUndo, '没有改动，不用撤回')
 })
 
 test('撤回：存盘和删除用写盘前的备份，没备份时说清用版本管理', () => {

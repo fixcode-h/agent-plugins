@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { op, pget, ppost, useAction } from '../api.ts'
 import { useUe } from '../ctx.tsx'
 import { h, t } from '../host.ts'
+import { writeCall, type InheritedComp } from './inherited.ts'
 import { isNumberType } from './model.ts'
 import type { DetailsApi, Node } from './rows.tsx'
 
@@ -23,6 +24,15 @@ export function toValue(n: Node, raw: string): unknown {
   return raw
 }
 
+/** 改值的回包里网页用得上的（set 在顶层，bp.edit 在 results[0]） */
+interface Written {
+  prev?: unknown
+  replicated?: boolean
+  client?: boolean
+  unchanged?: boolean
+  notPropagated?: string[]
+}
+
 /**
  * 一个对象的细节面板动作：改值（记原值好重置）、数组加删、固定到监视、展开时取完整值。
  * Actor 的「变换」三行改的是根组件，用同一套，只是 objPath 不一样
@@ -33,12 +43,17 @@ export function useDetailsApi(
     q,
     reload,
     onReplicatedClient,
+    onLeftBehind,
+    inherited,
     openRef,
     viewOnly,
   }: {
     q: string
     reload: () => void
     onReplicatedClient?: (prop: string) => void
+    /** 每次改完都叫一次：自己单独改过、所以没跟着变的子蓝图和实例（没有就是空的） */
+    onLeftBehind?: (prop: string, paths: string[]) => void
+    inherited?: InheritedComp
     openRef: DetailsApi['openRef']
     viewOnly?: boolean
   },
@@ -47,49 +62,57 @@ export function useDetailsApi(
   const { toast } = h()
   const { busy, run } = useAction()
   const [version, setVersion] = useState(0)
-  const after = () => {
+  // 继承来的组件第一次改完 path 会换：按蓝图和组件名记，换了之后重置箭头还在
+  const id = inherited ? `${inherited.bp}#${inherited.name}` : objPath
+  // 还没有自己的一份：改动走 bp.edit（inherited.ts 的 writeCall）
+  const viaBp = inherited && !inherited.own ? inherited : undefined
+  const write = async (prop: string, args: Record<string, unknown>): Promise<Written> => {
+    const c = writeCall(objPath, inherited, prop, args)
+    const res = await op<Written & { results?: Written[] }>(project.id, c.op, c.args, target, c.timeout)
+    const r = res.results?.[0] ?? res
+    onLeftBehind?.(prop, r.notPropagated ?? [])
+    return r
+  }
+  const after = async () => {
     setVersion((v) => v + 1)
-    reload()
+    // path 换了属性跟着重取，这里不拿旧的 path 再读一遍：读回来的是父蓝图的旧值，会闪一下
+    if (viaBp) await viaBp.reread()
+    else reload()
   }
   return useMemo<DetailsApi>(
     () => ({
       q,
       busy,
       version,
-      changed: (p) => changed.get(`${objPath}|${p}`),
-      isChanged: (p) => changed.has(`${objPath}|${p}`),
+      changed: (p) => changed.get(`${id}|${p}`),
+      isChanged: (p) => changed.has(`${id}|${p}`),
+      noArray: viaBp && t('先改一个值，当前蓝图有了自己的一份之后才能加删元素'),
       setValue: (n, raw) =>
         void run(n.path, async () => {
           if (n.readOnly) return
-          const r = await op<{ prev: unknown; replicated?: boolean; client?: boolean }>(
-            project.id,
-            'set',
-            { path: objPath, prop: n.path, value: toValue(n, raw) },
-            target,
-          )
-          const k = `${objPath}|${n.path}`
-          if (!changed.has(k)) changed.set(k, r.prev)
+          const r = await write(n.path, { value: toValue(n, raw) })
+          const k = `${id}|${n.path}`
+          // bp.edit 的原值太长时只给摘要，拿它重置会写坏：不给箭头
+          const cut = (r.prev as { _truncated?: boolean } | null | undefined)?._truncated
+          if (!changed.has(k) && !r.unchanged && !cut) changed.set(k, r.prev)
           if (r.replicated && r.client) onReplicatedClient?.(n.path)
-          after()
+          await after()
         }),
       reset: (n) =>
         void run(n.path, async () => {
-          const k = `${objPath}|${n.path}`
+          const k = `${id}|${n.path}`
           if (!changed.has(k)) return
-          await op(project.id, 'set', { path: objPath, prop: n.path, value: changed.get(k) }, target)
+          await write(n.path, { value: changed.get(k) })
           changed.delete(k)
-          after()
+          await after()
         }),
       // 数组按钮不记原值：整体写回会丢掉实例化子对象，要撤回用操作记录或「放弃改动」
       arrayOp: (prop, action, index) =>
         void run(`${prop}#array`, async () => {
-          await op(
-            project.id,
-            'set',
-            { path: objPath, prop, array: action, ...(index !== undefined ? { index } : {}) },
-            target,
-          )
-          after()
+          // set_component 只能整个写值：没有自己的一份之前按钮是灰的，这里再拦一道
+          if (viaBp) return
+          await write(prop, { array: action, ...(index !== undefined ? { index } : {}) })
+          await after()
         }),
       pin: viewOnly
         ? undefined
@@ -107,6 +130,6 @@ export function useDetailsApi(
     }),
     // run、toast 每次渲染都是新的引用，按会变的值重建就够
     // oxlint-disable-next-line react-hooks/exhaustive-deps
-    [objPath, q, busy, version, project.id, target.instance, target.world, viewOnly],
+    [objPath, id, viaBp?.name, q, busy, version, project.id, target.instance, target.world, viewOnly],
   )
 }

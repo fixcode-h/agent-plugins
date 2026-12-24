@@ -10,6 +10,7 @@ import './actions/props.ts'
 import { noBatchMessage } from './no-batch.ts'
 import { batchEntry, batchKeys, opsOf, toolOfOp, type BatchEntry } from './registry.ts'
 import { deleteProblem } from '../safety/select-check.ts'
+import { noChange } from '../safety/touched.ts'
 import { resolveTargets } from './targets.ts'
 import { applied, readReport, type ReportStep } from './undo.ts'
 
@@ -47,14 +48,14 @@ export const BATCH_PROPS = {
 export const BATCH_HINT =
   '\n批量（多个资源做同样的读或改时一次调，别逐个调）：优先 select 按条件选、不限个数（例 select={path:"/Game/Enemies", class:"Blueprint", parent:"BP_EnemyBase", exclude:"*_Old"}）；paths（路径数组）/ items（[{path, vars?, ...这一项的参数}]）逐个列出超过设置的上限（默认 20 个）时这次调用直接拦下不执行，每项参数不同的用 itemsFile。字符串里 {name} {path} {vars.键} 按资源替换。' +
   '写操作的 select 至少写 path / parent / name / prefix / tags 里的一个；用 select 删除要先 dryRun=true 看清单，再带 expect=个数。' +
-  '写操作先整批演练、全过才真改，失败默认撤回整批（onError=keep 保留成功的；撤不回的在 cannotRollback）；retry=上一批的作业号 只重做没成的。回包按资源汇总，全部结果在 report 文件。'
+  '写操作先整批演练、全过才真改，失败默认撤回整批（onError=keep 保留成功的；撤不回的在 cannotRollback）；retry=上一批的作业号 只重做没成的。回包按资源汇总（unchanged 是其中本来就一样、没有改动的），全部结果在 report 文件。'
 
 /** 一个值的一行摘要：数组给个数、短的标量原样、对象给键数 */
 function brief(res: Record<string, unknown> | undefined) {
   if (!res) return ''
   const parts: string[] = []
   for (const [k, v] of Object.entries(res)) {
-    if (k === 'ok' || k === 'path' || k === 'instance') continue
+    if (['ok', 'path', 'instance', 'defaulted'].includes(k)) continue
     if (Array.isArray(v)) parts.push(`${k}=${v.length}`)
     else if (v && typeof v === 'object') {
       const status = (v as { status?: unknown }).status
@@ -90,6 +91,49 @@ interface ItemLine {
   item?: number
   state: string
   error?: string
+  /** 本来就是这样、where 对不上：没写（UELink 2.29 起，state 照旧是 ok） */
+  unchanged?: boolean
+}
+
+/** 一个资源的一行：没改到的写出来，漏给的函数参数排最前（一行放不下时从后面截） */
+function lineOf(it: ItemLine, res: Record<string, unknown> | undefined) {
+  const head = `${it.path}  ${it.state}${it.unchanged ? '（没有改动）' : ''}`
+  if (it.error) return `${head}  ${it.error}`
+  if (!res) return head
+  // 没改到的只留「跳过（当前…）」：再写一遍「5 → 5」看着像改过
+  const diff = changes(res).filter((x) => !it.unchanged || x.includes(': 跳过（'))
+  const lost =
+    Array.isArray(res.defaulted) && res.defaulted.length ? `没给、按零值跑的参数：${res.defaulted.join('、')}` : ''
+  const rest = diff.length ? diff.join('；') : it.unchanged ? '' : brief(res)
+  return [head, lost, rest].filter(Boolean).join('  ')
+}
+
+/** UE 每次改动最多列这么多处没跟着变的，列满了说明可能还有 */
+const NOT_FOLLOWED_MAX = 10
+
+/**
+ * 改了默认值、但自己单独改过所以没跟着变的子蓝图和实例，整批合计。汇总一个资源一行放不下，以前直接丢了：
+ * Agent 以为子蓝图都跟着改好了
+ */
+function notFollowed(steps: ReportStep[]) {
+  const found = new Set<string>()
+  let more = false
+  const walk = (v: unknown) => {
+    if (Array.isArray(v)) return v.forEach(walk)
+    if (!v || typeof v !== 'object') return
+    const r = v as Record<string, unknown>
+    if (Array.isArray(r.notPropagated)) {
+      for (const x of r.notPropagated) found.add(String(x))
+      more ||= r.notPropagated.length >= NOT_FOLLOWED_MAX
+    }
+    // bp.edit 在每个操作里，一条改多个组件时再套一层 each
+    walk(r.results)
+    walk(r.each)
+  }
+  for (const s of applied(steps)) walk(s.result)
+  if (!found.size) return ''
+  const some = [...found].slice(0, 5)
+  return `另有${more ? '至少' : ''} ${found.size} 处自己单独改过，没有跟着变（要一起改就单独改它们）：${some.join('、')}${found.size > some.length ? ' …（全部在 report 的 notPropagated）' : ''}`
 }
 
 /** 改了却没撤回来的：2.28 及以前「成功但没撤销信息」写「改动还在」，撤回报错写「回滚失败」 */
@@ -105,7 +149,7 @@ export function stuckCount(b: Record<string, unknown>, list: ItemLine[], steps?:
   if (!b.stopped || b.stopped === 'dryRun') return 0
   if (b.cannotRollback !== undefined) return Number(b.cannotRollback) || 0
   // where 对不上跳过的、值本来就一样的：没有改动可撤，不算还在
-  if (steps?.length) return applied(steps).filter((s) => !s.result?.skipped && !s.result?.unchanged).length
+  if (steps?.length) return applied(steps).filter((s) => !noChange(s.result)).length
   const told = list.filter((x) => STILL_CHANGED.test(x.error ?? '')).length
   // 没列出来的成功项：这一批要整个撤回，还算成功的就是没撤，按还在算
   const hidden =
@@ -171,13 +215,7 @@ export async function formatBatch(res: Record<string, unknown>, write: boolean) 
   let used = 0
   for (const [i, it] of list.entries()) {
     // item 是资源序号（UELink 2.14 把失败的排在前面，列表下标不等于序号）；没有 item 时按下标
-    const step = byItem.get(it.item ?? i)
-    const diff = step ? changes(step.result).join('；') : ''
-    const line =
-      `${it.path}  ${it.state}${it.error ? `  ${it.error}` : diff ? `  ${diff}` : step ? `  ${brief(step.result)}` : ''}`.slice(
-        0,
-        LINE_MAX,
-      )
+    const line = lineOf(it, byItem.get(it.item ?? i)?.result).slice(0, LINE_MAX)
     if (used + line.length > LINES_MAX) {
       lines.push(`…还有 ${list.length - lines.length} 个没列出（看 report 文件）`)
       break
@@ -186,8 +224,12 @@ export async function formatBatch(res: Record<string, unknown>, write: boolean) 
     lines.push(line)
   }
   const stuck = stuckCount(b, list, steps)
+  const alone = notFollowed(steps)
+  // unchanged 已经算在 ok / dryRunOk 里：单独列出来，不然「10 个 ok」看不出其实只改了 2 个
   const counts = Object.fromEntries(
-    ['ok', 'failed', 'skipped', 'rolledBack', 'dryRunOk', 'pending'].filter((k) => b[k]).map((k) => [k, b[k]]),
+    ['ok', 'unchanged', 'failed', 'skipped', 'rolledBack', 'dryRunOk', 'pending']
+      .filter((k) => b[k])
+      .map((k) => [k, b[k]]),
   )
   const outObj: Record<string, unknown> = {
     job: res.id,
@@ -196,6 +238,7 @@ export async function formatBatch(res: Record<string, unknown>, write: boolean) 
     ...counts,
     ...(stuck ? { cannotRollback: stuck } : {}),
     ...(b.stopped ? { stopped: stoppedNote(b, stuck) } : {}),
+    ...(alone && { notPropagated: alone }),
     lines,
     report: res.report,
     ...(res.history ? { history: res.history } : {}),
