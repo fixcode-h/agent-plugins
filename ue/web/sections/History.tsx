@@ -4,6 +4,7 @@ import type { HistoryItem } from '../../server/types.ts'
 import { pget, ppost, show, useAction, useLoad } from '../api.ts'
 import { useUe } from '../ctx.tsx'
 import { h, t } from '../host.ts'
+import { undoItem } from '../restore-result.ts'
 import { Badge, Confirm, ErrorText, LinkBtn, PageHead, kindLabel } from '../ui.tsx'
 
 type Item = HistoryItem
@@ -92,7 +93,7 @@ export function History() {
   const undoOne = (id: string) =>
     run(id, async () => {
       try {
-        await ppost(project.id, 'undo', { id })
+        await undoItem(project.id, id)
         setUndoErr(({ [id]: _, ...rest }) => rest)
       } catch (e) {
         setUndoErr((m) => ({ ...m, [id]: (e as Error).message }))

@@ -15,7 +15,7 @@ import { logTailOf } from './log-tail/registry.ts'
 import { markOf, readMarks, saveMark } from './log-clear/mark.ts'
 import { resumeJob } from './long-ops.ts'
 import { runOp, type OpCtx } from './ops.ts'
-import { restoreBackup } from './safety/backup.ts'
+import { undoWrite } from './safety/restore.ts'
 import { isRuntimeChange, RESTORE_OP } from './safety/touched.ts'
 import { runLuaGm } from './lua-gm/run.ts'
 import { hasUnLua } from './lua/unlua-detect.ts'
@@ -88,18 +88,8 @@ export async function undo(ctx: OpCtx, id: string) {
   const by = ctx.actor.kind === 'user' ? 'user' : ctx.actor.taskId
   // 保存、删除的撤回是把写盘前的文件放回去：编辑器关了、换了一次都能做
   if (it.undo.op === RESTORE_OP) {
-    const { redo, ...res } = await restoreBackup(ctx.project, String(it.undo.args.dir ?? ''))
+    const res = await undoWrite(ctx, String(it.undo.args.dir ?? ''))
     await markUndone(ctx.project.id, id, by)
-    // 还原也记一条：还原前的样子留了一份，能再换回来
-    await record(ctx.project.id, {
-      actor: ctx.actor,
-      op: RESTORE_OP,
-      summary: (res.restored as string[]).join(', '),
-      ok: true,
-      ...(redo
-        ? { undo: { op: RESTORE_OP, args: { dir: redo } } }
-        : { noUndo: t('还原前磁盘上没有这些文件，不要了就删掉它') }),
-    })
     return res
   }
   // 别的撤回发回原来那个进程：PIE 停了、进程退了就撤不回，原样报错
@@ -128,7 +118,10 @@ async function settled(ctx: OpCtx, first: Record<string, unknown>) {
   let res = first
   const end = Date.now() + 600000
   while (res.job && !res.batch) {
-    if (Date.now() > end) throw new BridgeError(t('撤回还没做完（作业 {job}），等它做完再看', { job: String(res.job) }))
+    if (Date.now() > end)
+      throw new BridgeError(
+        [t('撤回还没做完（作业 {job}），等它做完再看', { job: String(res.job) }), res.stuck].filter(Boolean).join('\n'),
+      )
     res = await resumeJob(ctx.project.id, String(res.job))
   }
   const b = res.batch as

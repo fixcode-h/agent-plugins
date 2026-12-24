@@ -222,6 +222,14 @@ async function pieWindow(ctx: OpCtx, a: Record<string, unknown>) {
   return r?.config?.pieWindow === 'new' ? 'new' : 'viewport'
 }
 
+/**
+ * 开 PIE 默认等多久（网页的「开始 PIE」也用）：UELink 2.29 起启动前在同一个请求里把改过的蓝图编一遍，
+ * 改了被很多蓝图引用的基类时要几十秒，按平常的 30 秒会报「没有回应」，而编辑器编完照样进了 PIE
+ */
+export const PIE_START_MS = 120000
+/** 请求回来以后至少再等这么久 PIE 世界：编译用掉了大半时限时，别刚启动就报没起来 */
+const PIE_WORLD_MS = 5000
+
 /** ue_editor action=pie_start：开 PIE 并等 PIE 世界起来再返回，Agent 不用 sleep 再查 */
 export async function startPie(ctx: OpCtx, a: Record<string, unknown>) {
   const card = await editorCard(ctx)
@@ -242,18 +250,26 @@ export async function startPie(ctx: OpCtx, a: Record<string, unknown>) {
     }
   const logSince = await markPieLog(ctx, card.pid)
   const window = await pieWindow(ctx, a)
-  const r = await runOp(editorCtx(ctx), 'pie', {
-    action: 'start',
-    players: a.players ?? 1,
-    netMode: a.netMode ?? 'standalone',
-    ...(map && { map }),
-    // 有编不过的蓝图时 UELink 2.29 起不启动、报错列出；force 照样启动
-    ...(a.force === true && { force: true }),
-    // window：UELink 2.24 起认，默认 viewport（选中的视口，用户 2026-11-27 要跑测试不弹独立窗口）；旧版忽略，照旧开独立窗口
-    ...(window === 'new' && { window }),
-  })
+  // 编译蓝图和等 PIE 起来合用一个时限：各等一遍的话，给 180 秒的可能要等 6 分钟
+  const total = clampMs(a.timeoutMs, PIE_START_MS, 300000)
+  const end = Date.now() + total
+  const r = await runOp(
+    editorCtx(ctx),
+    'pie',
+    {
+      action: 'start',
+      players: a.players ?? 1,
+      netMode: a.netMode ?? 'standalone',
+      ...(map && { map }),
+      // 有编不过的蓝图时 UELink 2.29 起不启动、报错列出；force 照样启动
+      ...(a.force === true && { force: true }),
+      // window：UELink 2.24 起认，默认 viewport（选中的视口，用户 2026-11-27 要跑测试不弹独立窗口）；旧版忽略，照旧开独立窗口
+      ...(window === 'new' && { window }),
+    },
+    total,
+  )
   const want = Math.min(Math.max(Number(a.players) || 1, 1), 8)
-  const w = await waitInfo(card, (i) => pieWorlds(i).length >= want, clampMs(a.timeoutMs, 60000, 300000))
+  const w = await waitInfo(card, (i) => pieWorlds(i).length >= want, Math.max(end - Date.now(), PIE_WORLD_MS))
   const worlds = w.inst ? pieWorlds(w.inst) : []
   const log =
     logSince !== undefined ? { logSince, logHint: '只看这次 PIE 之后的日志：ue_log action=tail pie=true' } : {}

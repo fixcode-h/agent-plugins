@@ -25,7 +25,16 @@ export async function saveUndoChecks({ call, api, yes, text, bridge, bpFile, pkg
   // 存错了：撤回「保存」这一条，磁盘上回到存之前
   const item = (await api('GET', '/p/p1/history')).items.find((i) => i.op === 'asset.save' && !i.undone)
   assert.equal(item?.undo?.op, 'backup.restore', JSON.stringify(item))
+  // PIE 里编辑器不肯重新加载：整个不做，不能先把磁盘换了
+  const { map } = bridge.state
+  const { pie } = map
+  map.pie = true
+  const early = await call('ue_undo', { id: item.id }, yes)
+  assert.ok(early.isError && /没有还原/.test(text(early)), text(early))
+  assert.notEqual(readFileSync(bpFile, 'utf8'), before)
+  map.pie = false
   const undone = await call('ue_undo', { id: item.id }, yes)
+  map.pie = pie
   assert.ok(!undone.isError, text(undone))
   assert.equal(readFileSync(bpFile, 'utf8'), before)
   assert.ok(bridge.state.assets.reverted.includes(pkg), '编辑器里开着的要重新从磁盘读')

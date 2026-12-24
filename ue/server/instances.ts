@@ -92,11 +92,18 @@ export class BridgeError extends Error {
    * 没有它说明是没连上、超时、被中断：UE 那边做没做不知道
    */
   body?: Record<string, unknown>
+  /**
+   * 请求发出去了却没等到回复（超时、连不上、停在断点、回包读不懂）：写盘的操作可能已经做了，也可能过一会儿才做。
+   * 不能只看有没有 body：2.28 的作业单步失败只给一句原因、不带回包，那是 UE 明确说没做成
+   */
+  noReply?: boolean
   constructor(message: string, body?: Record<string, unknown>) {
     super(message)
     this.body = body
   }
 }
+
+const lost = (message: string) => Object.assign(new BridgeError(message), { noReply: true })
 
 export interface RpcOptions {
   /** 会改东西的操作：过了时限 UE 就不再执行，超时的报错也不叫人直接重试（体检 RT-05 / P03：重试一次就改两遍） */
@@ -125,25 +132,25 @@ export async function rpc(
     const err = e as Error
     // UE 停在 VS 断点时整个进程冻住：直接说停在哪、先 continue，别让 Agent 以为卡死了去重启（vs-debug/break-note.ts）
     const paused = card.project ? await vsBreakNote(rootOfCard(card.project), card.project) : undefined
-    if (paused) throw new BridgeError(paused)
+    if (paused) throw lost(paused)
     const timedOut = err.name === 'TimeoutError' || err.message === 'fetch failed'
     // 心跳分清是游戏线程卡住还是整个进程停住，告诉 Agent 该等还是该去继续调试器，别当成断开去重启（UELink 2.25）
     const alive = timedOut ? await probeAlive(card.alivePort) : undefined
     const after = opts.write && timedOut ? `\n${maybeDone(card)}` : ''
     if (alive?.state === 'gameThread')
-      throw new BridgeError(
+      throw lost(
         t(
           'UE 进程 {pid} 的游戏线程卡住了（{s} 秒没走一帧，可能在加载、死循环或弹着对话框）：进程还在，不是断开，不要重启；等一会儿再调，或看 ue_log 最后几行在做什么',
           { pid: card.pid, s: Math.round(alive.tickAgoMs / 1000) },
         ) + after,
       )
     if (alive?.state === 'frozen')
-      throw new BridgeError(
+      throw lost(
         t('UE 进程 {pid} 整个停住了（连心跳都不回，多半停在调试器断点上）：在 VS / IDE 里继续运行后再调，不要重启', {
           pid: card.pid,
         }) + after,
       )
-    throw new BridgeError(
+    throw lost(
       // fetch failed：游戏线程卡住时排队的连接满了被拒绝，进程活着就和超时一样是在忙（见 info）
       (err.name === 'TimeoutError' || err.message === 'fetch failed'
         ? t('UE 进程 {pid} 在 {s} 秒内没有回应（可能卡在断点、加载或长帧里）', { pid: card.pid, s: timeoutMs / 1000 })
@@ -156,7 +163,7 @@ export async function rpc(
   }
   const body = (await res.json().catch(() => null)) as
     ({ ok?: boolean; error?: string } & Record<string, unknown>) | null
-  if (!body) throw new BridgeError(t('桥接回了无法解析的内容（HTTP {code}）', { code: res.status }))
+  if (!body) throw lost(t('桥接回了无法解析的内容（HTTP {code}）', { code: res.status }))
   if (!body.ok)
     throw new BridgeError(
       (await oldBridgeError(card, op, body.error)) ||

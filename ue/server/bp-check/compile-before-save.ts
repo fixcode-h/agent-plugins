@@ -22,6 +22,8 @@ export interface CompileGate {
   compiled?: number
   /** 还在编：作业号，编完接着判断（gateOfJob） */
   job?: string
+  /** 还在编、又问不到进度的原因（UE 停在断点、游戏线程卡住，long-ops.ts 的 waitJob）：要告诉等的人 */
+  stuck?: string
 }
 
 export interface GateOptions {
@@ -50,7 +52,7 @@ export async function compileBeforeSave(ctx: OpCtx, packages: string[], opts: Ga
 export async function gateOfJob(packages: string[], res: Record<string, unknown>, opts: GateOptions = {}) {
   if (!res.batch) {
     const job = String(res.job ?? '')
-    if (job) return { ok: false, job } as CompileGate
+    if (job) return { ok: false, job, ...(res.stuck ? { stuck: String(res.stuck) } : {}) } as CompileGate
     return { ok: false, message: '没拿到编译结果，没有保存：再调一次 ue_save' } as CompileGate
   }
   const pkgs = [...new Set(packages.map(packageOf))].filter(compilable)

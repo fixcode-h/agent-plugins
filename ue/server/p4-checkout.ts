@@ -1,5 +1,10 @@
 import path from 'node:path'
 
+/** 一条 p4 命令最多带多少个文件：Windows 的命令行最长 32K 字符，删一张世界分区的图要连它的几百上千个 Actor 文件一起签出 */
+const CHUNK = 100
+const chunks = (files: string[]) =>
+  Array.from({ length: Math.ceil(files.length / CHUNK) }, (_, i) => files.slice(i * CHUNK, (i + 1) * CHUNK))
+
 /**
  * 保存 UE 资源前后的 P4 签出：规则在面板（开放模块 server/vcs/p4-plan，Agent 改文件的钩子、表格保存用同一份，面板 ADR 0073）。
  * 在库里、还没打开的保存前 edit 进 default（不论只不只读）；库里没有的、库里已删除的保存后 add；已在某个 pending 里的留在原处；
@@ -10,16 +15,30 @@ export async function p4SavePlan(root: string, files: string[]) {
     import('@panel/server/vcs/p4-plan'),
     import('@panel/server/p4-split'),
   ])
-  return p4WritePlan(p4Runner(root), files)
+  const run = p4Runner(root)
+  const all = await p4WritePlan(run, files.slice(0, CHUNK))
+  for (const part of chunks(files.slice(CHUNK))) {
+    if (all.error) break
+    const one = await p4WritePlan(run, part)
+    for (const k of ['edit', 'add', 'opened', 'stale'] as const) (all[k] as unknown[]).push(...one[k])
+    all.error = one.error
+  }
+  return all
 }
 
-/** 保存前签出：返回出错原因（没有就是成功） */
+/** 保存前签出：返回出错原因（没有就是成功）。有一批没签出就把这次签出的都退回去（内容改过的留着），变更列表里不留没改动的 */
 export async function p4EditFiles(root: string, files: string[]) {
   const [{ p4Open }, { p4Runner }] = await Promise.all([
     import('@panel/server/vcs/p4-plan'),
     import('@panel/server/p4-split'),
   ])
-  return p4Open(p4Runner(root), 'edit', files)
+  for (const part of chunks(files)) {
+    const bad = await p4Open(p4Runner(root), 'edit', part)
+    if (!bad) continue
+    await p4RevertUnchanged(root, files).catch(() => undefined)
+    return bad
+  }
+  return undefined
 }
 
 /** 本地版本落后于 P4 最新版的资源 */
@@ -53,7 +72,9 @@ const tools = async (root: string) => {
 export async function p4AddFiles(root: string, files: string[]): Promise<string> {
   if (!files.length) return ''
   const { p4Open, run } = await tools(root)
-  return (await p4Open(run, 'add', files)) ?? ''
+  const bad: string[] = []
+  for (const part of chunks(files)) bad.push((await p4Open(run, 'add', part)) ?? '')
+  return [...new Set(bad.filter(Boolean))].join('；')
 }
 
 /** 磁盘上已经删掉的：打开着的先取消记录再标删除，刚 add 的只取消 */
@@ -79,5 +100,5 @@ export async function p4Moved(root: string, moves: { from: string; to: string }[
 export async function p4RevertUnchanged(root: string, files: string[]) {
   if (!files.length) return
   const { run, p4Esc } = await tools(root)
-  await run(['revert', '-a', ...files.map(p4Esc)])
+  for (const part of chunks(files)) await run(['revert', '-a', ...part.map(p4Esc)])
 }

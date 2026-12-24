@@ -7,20 +7,48 @@ import path from 'node:path'
 import { makeCsv, makeMemReport } from './perf-fixtures.mjs'
 import { makeDetails } from './fake-details.mjs'
 import { luaDevOps } from './fake-lua-dev.mjs'
-import { assetOps } from './fake-assets.mjs'
+import { assetOps, assetOps228 } from './fake-assets.mjs'
 import { editorToolOps } from './fake-editor-tools.mjs'
 import { traceOps } from './fake-trace.mjs'
+
+/** 写名片，返回它的路径；没有值的字段 JSON 里不会出现（真桥接也是没有就不写） */
+function writeCard(root, fields) {
+  const dir = path.join(root, 'Saved', 'UELink', 'instances')
+  mkdirSync(dir, { recursive: true })
+  const file = path.join(dir, `${process.pid}.json`)
+  writeFileSync(
+    file,
+    JSON.stringify({
+      pid: process.pid,
+      engine: '5.4.4',
+      project: root,
+      ...fields,
+      startedAt: new Date().toISOString(),
+    }),
+  )
+  return file
+}
 
 /**
  * extraOps：再挂几个操作（截图脚本给 AssetForge 之类的扩展用）；extensions：名片和 /info 里报的扩展（UEKit 的 AssetForge、GameTest）；
  * bridge：名片上的桥接版本（默认 1.0.0，冒烟测试按它测旧桥接的提示；看 trace 视图要 1.5.0 以上，Lua 那层按 2.9.0 的接口）；
  * features：名片上的能力名（bp.layout 这类不是操作的能力只在名片上）；
  * heartbeat：起心跳端口（名片 alivePort，fake-heartbeat.mjs）；
+ * v228：资源操作按 UELink 2.28 的真实回包回答（用户现在装的就是它），名片版本默认也写 2.28.0；
  * worlds：/info 报的世界（默认编辑器 + 一个 PIE；只给编辑器世界就是「编辑器开着、游戏没运行」）
  */
 export async function startFakeBridge(
   root,
-  { kind = 'editor', extraOps = {}, extensions, bridge = '1.0.0', features, worlds, heartbeat = false } = {},
+  {
+    kind = 'editor',
+    extraOps = {},
+    extensions,
+    v228 = false,
+    bridge = v228 ? '2.28.0' : '1.0.0',
+    features,
+    worlds,
+    heartbeat = false,
+  } = {},
 ) {
   const token = 'fake-token'
   const state = {
@@ -624,7 +652,7 @@ export async function startFakeBridge(
       file: path.join(root, 'Content', 'BP_Hero.uasset'),
       onDisk: true,
       size: 1234,
-      dirty: state.bp.dirty.has(BP),
+      dirty: state.bp.dirty.has(packageOf(a.path)),
       tags: { ParentClass: '/Script/Engine.Character' },
       subobjects: [],
       subobjectCount: 0,
@@ -748,8 +776,11 @@ export async function startFakeBridge(
     ops,
     luaDevOps({ state, hero: HERO, gi: GI, bp: BP, luaRoot, luaWalk, luaDesc }),
     traceOps(root),
+    v228 && assetOps228(state, root, BP),
     extraOps,
   )
+  // 值写成 undefined 的是这一版没有的操作：/info 里也不能列出来
+  for (const name of Object.keys(ops)) if (!ops[name]) delete ops[name]
   const server = createServer((req, res) => {
     const send = (code, body) => {
       res.writeHead(code, { 'Content-Type': 'application/json' })
@@ -795,26 +826,8 @@ export async function startFakeBridge(
   })
   await new Promise((r) => server.listen(0, '127.0.0.1', r))
   const port = server.address().port
-  const dir = path.join(root, 'Saved', 'UELink', 'instances')
-  mkdirSync(dir, { recursive: true })
-  const card = path.join(dir, `${process.pid}.json`)
   const alivePort = heartbeat ? await startFakeHeartbeat() : undefined
-  writeFileSync(
-    card,
-    JSON.stringify({
-      pid: process.pid,
-      port,
-      token,
-      kind,
-      engine: '5.4.4',
-      bridge,
-      project: root,
-      ...(extensions ? { extensions } : {}),
-      ...(features ? { features } : {}),
-      ...(alivePort ? { alivePort } : {}),
-      startedAt: new Date().toISOString(),
-    }),
-  )
+  const card = writeCard(root, { port, token, kind, bridge, extensions, features, alivePort })
   return {
     state,
     hero: HERO,

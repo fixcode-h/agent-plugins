@@ -19,7 +19,7 @@ const skipBuilt = (f: string) => !/[\\/](Binaries|Intermediate)([\\/]|$)/.test(f
 
 /** Windows 上文件被短暂占用时的错误：等一下再试几次（杀毒、索引扫完就放开了） */
 const BUSY = new Set(['EBUSY', 'EPERM', 'EACCES', 'ENOTEMPTY'])
-async function retry<T>(fn: () => Promise<T>, times = 6): Promise<T> {
+export async function retry<T>(fn: () => Promise<T>, times = 6): Promise<T> {
   for (let i = 0; ; i++) {
     try {
       return await fn()

@@ -55,16 +55,23 @@ function unwrap(r: Record<string, unknown>): Record<string, unknown> {
   return (r.result as Record<string, unknown> | undefined) ?? {}
 }
 
-function running(id: string, r: Record<string, unknown>) {
+function running(id: string, r: Record<string, unknown>, stuck?: string) {
+  const again = `带 job=${id} 再调一次同一个工具接着等结果，不要重复发起`
   return {
     job: id,
     status: r.status ?? 'running',
     finished: r.finished,
     total: r.total,
     ...(r.current ? { current: r.current } : {}),
-    note: `还没做完（UE 在后台接着做）：带 job=${id} 再调一次同一个工具接着等结果，不要重复发起`,
+    ...(stuck && { stuck }),
+    note: stuck
+      ? `还没做完，现在问不到进度（原因见 stuck）：按它说的处理，UE 恢复后会接着做，再${again}`
+      : `还没做完（UE 在后台接着做）：${again}`,
   }
 }
+
+/** 问不到进度时至少隔这么久再返回：调用方多是拿到「还没做完」就马上再问，UE 卡住、连接被拒时每圈瞬间就回来，会空转占满一个核 */
+const STUCK_MS = 2000
 
 /** 等作业做完或等满 ms；UE 的游戏线程被这一步占着时回复会晚到，等不到也只当还在跑 */
 export async function waitJob(card: Card, id: string, ms = WAIT_MS): Promise<JobOutcome> {
@@ -77,8 +84,12 @@ export async function waitJob(card: Card, id: string, ms = WAIT_MS): Promise<Job
     // 超时（一步本身就跑了很久，回复排在它后面）、忙得连不上：进程还在，作业就还在 UE 里跑，不当失败。
     // UE 明确回了失败的（没有这个作业……）带着回包，照常抛
     const noReply = !(e as BridgeError).body
-    if (noReply && (Date.now() - t0 >= limit - 1000 || alive(card.pid)))
-      return { done: false, res: running(id, { status: 'running' }) }
+    if (noReply && (Date.now() - t0 >= limit - 1000 || alive(card.pid))) {
+      const rest = t0 + Math.min(ms, STUCK_MS) - Date.now()
+      if (rest > 0) await new Promise((done) => setTimeout(done, rest))
+      // 原因要带上：停在 VS 断点时光说「还没做完」，会一直等下去，不知道要先 continue
+      return { done: false, res: running(id, { status: 'running' }, (e as Error).message) }
+    }
     throw e
   }
   if (r.status === 'running' || r.status === 'queued') return { done: false, res: running(id, r) }

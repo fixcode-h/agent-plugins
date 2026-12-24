@@ -41,6 +41,18 @@ test('撤回：只带定位用的参数和原来那个世界', () => {
   assert.ok(undoOf('set', { path: PIE, prop: 'List', array: 'add' }, { prev: [] }, '').noUndo)
 })
 
+test('撤回：资源没有事务 id 时也按原值设回去，不叫人用「放弃改动」（那会连别的没保存的改动一起丢）', () => {
+  const args = { path: '/Game/DA_X', prop: 'Hp', value: 5 }
+  // 资源不记世界：记了 PIE 的，停了就撤不回
+  assert.deepEqual(undoOf('set', args, { prev: 3, value: 5 }, 'pie1').undo, {
+    op: 'set',
+    args: { path: '/Game/DA_X', prop: 'Hp', value: 3, world: '' },
+  })
+  assert.equal(undoOf('set', args, { prev: 3, tx: 'T1' }, '').undo?.op, 'asset.undo')
+  // 本来就是这个值：挂了撤回的话，之后点它会把别人后来改的值冲掉
+  assert.ok(undoOf('set', args, { prev: 5, unchanged: true }, '').noUndo)
+})
+
 test('撤回：存盘和删除用写盘前的备份，没备份时说清用版本管理', () => {
   assert.deepEqual(undoOf('asset.save', {}, {}, '', '/b/1').undo, { op: 'backup.restore', args: { dir: '/b/1' } })
   assert.deepEqual(undoOf('asset.delete', { path: '/Game/A' }, {}, '', '/b/2').undo?.op, 'backup.restore')

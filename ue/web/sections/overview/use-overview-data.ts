@@ -3,6 +3,7 @@ import type { HistoryItem } from '../../../server/types.ts'
 import { op, pget, ppost, useAction, useLoad } from '../../api.ts'
 import type { UeCtx } from '../../ctx.tsx'
 import { h, t } from '../../host.ts'
+import { undoItem } from '../../restore-result.ts'
 import { fmtTime } from '../../ui.tsx'
 import type { GtRunSummary } from '../uekit/gt-run/types.ts'
 import { attentionItems } from './attention.ts'
@@ -52,7 +53,7 @@ export function useOverviewData(
       else toast.success(t('撤回了 {n} 处修改', { n: r.done }))
       reloadAll()
     })
-  const undoOne = (it: HistoryItem) => void run(it.id, () => ppost(project.id, 'undo', { id: it.id }).then(reloadAll))
+  const undoOne = (it: HistoryItem) => void run(it.id, () => undoItem(project.id, it.id).then(reloadAll))
   const upgrades = upgradesOf(state, ext.data?.items)
   // 最近一次测试：gt.runs 新的在前还是在后不确定，按开始时间挑
   const sortedRuns = [...(runs.data ?? [])].sort((a, b) =>

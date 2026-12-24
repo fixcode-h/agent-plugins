@@ -6,7 +6,7 @@ import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { after, test } from 'node:test'
 import { rpc, type Card } from './instances.ts'
-import { keepJob, resumeJob, runAsJob } from './long-ops.ts'
+import { keepJob, resumeJob, runAsJob, waitJob } from './long-ops.ts'
 
 /** 假桥接：jobs=true 时支持作业；finishAfter 是第几次 job.wait 才做完 */
 function fakeBridge(jobs: boolean, finishAfter = 1, fail = false) {
@@ -144,4 +144,20 @@ test('等作业时断了一下：作业号留着，下一次还能取到结果',
   assert.match(String((await resumeJob('p', 'j1')).note), /还没做完/)
   assert.deepEqual(await resumeJob('p', 'j1'), { v: 1 })
   assert.equal(failed, 0)
+})
+
+test('UE 卡住、连接马上被拒：隔一会儿才返回，并带上卡在哪', async () => {
+  // 网页「签出并保存」、撤回是「没做完就马上再问」的循环：立刻返回会空转占满一个核；原因丢了，停在断点上也只会一直等
+  const b = await echo(() => undefined)
+  const t0 = Date.now()
+  const r = await waitJob(b.card, 'j1')
+  assert.ok(Date.now() - t0 >= 1900, `${Date.now() - t0} ms`)
+  assert.equal(r.done, false)
+  assert.match(String(r.res.stuck), /没有回应/)
+  assert.match(String(r.res.note), /原因见 stuck.*带 job=j1/)
+  // 正常在跑的不带 stuck，也不多等
+  const ok = await echo(() => ({ ok: true, id: 'j2', status: 'running', total: 1 }))
+  const t1 = Date.now()
+  assert.equal((await waitJob(ok.card, 'j2')).res.stuck, undefined)
+  assert.ok(Date.now() - t1 < 1500)
 })

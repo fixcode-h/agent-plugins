@@ -16,13 +16,23 @@ export interface RedirectorItem {
   readOnly: boolean
   target?: string
   broken?: boolean
-  referencers: { package: string; file: string; readOnly: boolean }[]
+  /** dirty：编辑器里改了没保存（UELink 2.29）：引擎改写引用时会把那些修改一起存盘 */
+  referencers: { package: string; file: string; readOnly: boolean; dirty?: boolean }[]
 }
 interface ListResult {
   path: string
   items: RedirectorItem[]
   total: number
   more?: boolean
+}
+
+interface FixResult {
+  fixed?: { package: string; file: string }[]
+  left?: { package: string; file: string }[]
+  dirtied?: string[]
+  /** 引擎当场写盘的引用方（UELink 2.29） */
+  written?: string[]
+  note?: string
 }
 
 export async function listRedirectors(ctx: OpCtx, folder: string) {
@@ -45,28 +55,43 @@ export async function fixRedirectors(ctx: OpCtx, folder: string) {
     opened = plan.edit
   }
 
-  const res = (await runOp(ctx, 'asset.redirectors', { path: folder, fix: true }, 300000)) as {
-    fixed?: { package: string; file: string }[]
-    left?: { package: string; file: string }[]
-    dirtied?: string[]
-    /** 引擎当场写盘的引用方（UELink 2.29） */
-    written?: string[]
-    note?: string
+  let res: FixResult
+  try {
+    res = (await runOp(ctx, 'asset.redirectors', { path: folder, fix: true }, 300000)) as FixResult
+  } catch (e) {
+    if (p.vcs === 'p4') await afterFailure(p.root, list, opened, e as BridgeError)
+    throw e
   }
 
   // P4：已经从磁盘删掉的重定向器标记删除，签出了没改到的退回去，都留在默认变更列表里等你提交
   let p4Note = ''
   if (p.vcs === 'p4') {
-    const gone = list.items.map((i) => i.file).filter((f) => !existsSync(f))
-    const extra = (res.written ?? []).filter((f) => existsSync(f) && !opened.includes(f))
-    const plan = extra.length ? await p4SavePlan(p.root, extra) : undefined
-    const err = [await p4Forget(p.root, gone), plan?.error, plan && (await p4EditFiles(p.root, plan.edit))]
-      .filter(Boolean)
-      .join('；')
-    await p4RevertUnchanged(p.root, opened.filter(existsSync))
+    const err = await register(p.root, list, opened, res)
     p4Note = err
       ? t('重定向器已经修好，但 P4 里没登记全：{msg}', { msg: err })
       : t('改过的文件和删掉的重定向器都在 P4 默认变更列表里，确认后自己提交')
   }
   return { ...res, ...(p4Note && { p4: p4Note }) }
+}
+
+/** 磁盘上变了的在 P4 里登记，签出了没改到的退回去；返回没登记上的原因 */
+async function register(root: string, list: ListResult, opened: string[], res: FixResult): Promise<string> {
+  const gone = list.items.map((i) => i.file).filter((f) => !existsSync(f))
+  const extra = (res.written ?? []).filter((f) => existsSync(f) && !opened.includes(f))
+  const plan = extra.length ? await p4SavePlan(root, extra) : undefined
+  const err = [await p4Forget(root, gone), plan?.error, plan && (await p4EditFiles(root, plan.edit))]
+  await p4RevertUnchanged(root, opened.filter(existsSync))
+  return err.filter(Boolean).join('；')
+}
+
+/**
+ * 没修成：以前签出的就留在变更列表里，几十个没改动的文件别人那边看着是被占用的。UE 明确说了没成（正在 PIE……）的退回去，
+ * 做了一半的照样登记；没等到回复的不退：UE 缓过来照样会改写它们，退了变回只读，它就存不进去了
+ */
+async function afterFailure(root: string, list: ListResult, opened: string[], e: BridgeError) {
+  if (!e.noReply) {
+    const err = await register(root, list, opened, (e.body ?? {}) as FixResult).catch((x: Error) => x.message)
+    if (err) e.message += `\n${t('P4 里没登记全：{msg}', { msg: err })}`
+  } else if (opened.length)
+    e.message += `\n${t('不知道有没有修完，这 {n} 个签出的文件留在 P4 默认变更列表里没有退：{list}。等 UE 恢复后看一眼，没改动的自己还原（Revert Unchanged）', { n: opened.length, list: opened.slice(0, 20).join('、') + (opened.length > 20 ? ' …' : '') })}`
 }

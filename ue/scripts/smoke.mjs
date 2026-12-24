@@ -6,6 +6,7 @@
 // 资源和蓝图：大纲、图表伪代码、搜节点；操作列表演练不留改动、正式修改能撤回、失败整批取消；另一个对话改同一个没保存的包会被拒绝；
 // 结构性操作和删除按权限确认；Python 按三档权限；新项目默认全放开。（图表和编译本身只有引擎里有，这里只查参数、权限和确认流程）
 // 评审转 .uasset（textify）：临时文件位置、包名、同内容走缓存、没接入的项目报错（真正的加载导出只有引擎里有）。
+// 编辑器里还是 UELink 2.28 的：放弃改动、存了一半失败、后台有没保存的先不关（smoke-228.mjs，单独起进程）。
 // 用法：npm run build -- ue && node ue/scripts/smoke.mjs
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -17,6 +18,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { fakeLuaError } from './fake-lua-dev.mjs'
+import { uelink228Checks } from './smoke-228.mjs'
 import { saveUndoChecks } from './smoke-safety.mjs'
 import { startFakeBridge } from './fake-bridge.mjs'
 
@@ -1059,6 +1061,7 @@ try {
   assert.ok(!savedRes.isError, text(savedRes))
   assert.deepEqual(savedRes.changed, [bpFile])
   await saveUndoChecks({ call, api, yes, text, bridge, bpFile, pkg: bridge.bp.split('.')[0] })
+  await uelink228Checks({ plugin, api, text, tmp })
 
   // 评审转 .uasset：临时文件在项目 Saved 下、用完删掉，包名按 Content 换成 /Game；同一内容不再调桥接
   assert.deepEqual(plugin.textify.exts, ['uasset'])

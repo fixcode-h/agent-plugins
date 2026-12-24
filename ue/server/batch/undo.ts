@@ -29,8 +29,8 @@ export async function readReport(file: unknown): Promise<{ steps: ReportStep[] }
   }
 }
 
-/** 真改成功、之后没被回滚的步骤 */
-function applied(steps: ReportStep[]) {
+/** 真改成功、之后没被回滚的步骤：这些资源现在还是改过的样子（编不过的也算，改动已经在里面了） */
+export function applied(steps: ReportStep[]) {
   const undone = new Set(steps.filter((s) => s.phase === 'undo' && s.state === 'ok').map((s) => s.item))
   return steps.filter((s) => s.phase === 'apply' && s.state === 'ok' && !undone.has(s.item))
 }

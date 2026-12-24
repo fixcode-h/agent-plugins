@@ -2,10 +2,11 @@
 // 用法（在仓库根）：node scripts/test.mjs ue server/safety/rules.test.ts
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import type { ReportStep } from '../batch/undo.ts'
 import { dangerIn, matchDanger, runsPython } from './danger.ts'
 import { deleteProblem, selectProblem } from './select-check.ts'
-import { isRuntimePath, itemPaths, objectPathOf, packageOf, targetKind } from './targets.ts'
-import { isRuntimeChange, touchedPackages } from './touched.ts'
+import { backgroundFor, isRuntimePath, itemPaths, objectPathOf, packageOf, targetKind } from './targets.ts'
+import { isRuntimeChange, touchedBySteps, touchedPackages } from './touched.ts'
 
 const PIE = '/Game/Maps/UEDPIE_0_Town.Town:PersistentLevel.BP_Hero_C_1'
 
@@ -86,6 +87,58 @@ test('一次改动动到了哪些包：连带弄脏的、新建的、改名后�
     '/Game/T_X',
   ])
   assert.deepEqual(touchedPackages('set', { path: PIE }, {}), [])
+})
+
+test('没改到内容的不算动过：编译用户改了一半的蓝图后，它不能变成这个对话改的（之后放弃会不问就丢）', () => {
+  assert.deepEqual(touchedPackages('bp.compile', { path: '/Game/BP_A' }, { dirtied: ['/Game/BP_Child'] }), [
+    '/Game/BP_Child',
+  ])
+  assert.deepEqual(touchedPackages('set', { path: '/Game/A', where: 1 }, { prev: 2, skipped: true }), [])
+  assert.deepEqual(touchedPackages('set', { path: '/Game/A' }, { prev: 2, unchanged: true }), [])
+  // 强制删除：删掉的没东西要存了，被改掉引用的那几个要存
+  assert.deepEqual(touchedPackages('asset.delete', { path: '/Game/A', force: true }, { dirtied: ['/Game/B'] }), [
+    '/Game/B',
+  ])
+})
+
+test('改关卡记到那张图上：漏了的话，不写 packages 的保存会说「不是这个对话改的」', () => {
+  const lamp = '/Game/Maps/Town.Town:PersistentLevel.Lamp'
+  // 图原来就有没保存的改动时 dirtied 里没有它
+  assert.deepEqual(touchedPackages('set', { path: lamp }, { prev: 1, asset: true }), ['/Game/Maps/Town'])
+  // 2.28 改关卡里的对象不标脏（asset: false）：没有东西要存
+  assert.deepEqual(touchedPackages('set', { path: lamp }, { prev: 1, asset: false }), [])
+  assert.deepEqual(touchedPackages('editor.spawn', {}, { actor: { path: lamp, level: '/Game/Maps/Town' } }), [
+    '/Game/Maps/Town',
+  ])
+  assert.deepEqual(touchedPackages('editor.destroy', { actors: [lamp] }, { destroyed: [{ level: '/Game/Maps/A' }] }), [
+    '/Game/Maps/A',
+  ])
+})
+
+test('批量：从每一步的结果里收连带弄脏的，撤回了的和没做成的不算', () => {
+  const step = (item: number, phase: string, state: ReportStep['state'], path: string, dirtied?: string[]) => ({
+    ...{ item, phase, state, op: phase === 'compile' ? 'bp.compile' : 'bp.edit', args: { path } },
+    result: { ...(dirtied && { dirtied }) },
+  })
+  const steps: ReportStep[] = [
+    step(0, 'dryRun', 'ok', '/Game/A'),
+    step(0, 'apply', 'ok', '/Game/A', ['/Game/A']),
+    step(0, 'compile', 'ok', '/Game/A', ['/Game/Child']),
+    step(1, 'apply', 'failed', '/Game/B'),
+    step(2, 'apply', 'ok', '/Game/C'),
+    step(2, 'undo', 'ok', '/Game/C'),
+  ]
+  assert.deepEqual(touchedBySteps('bp.edit', steps), ['/Game/A', '/Game/Child'])
+})
+
+test('资源操作发给后台编辑器：网页存着「编辑器」、同时有游戏在跑时也找得到它，点名游戏的不改', () => {
+  const [ed, bg, game] = ['editor', 'background', 'game'].map((kind) => ({ kind }))
+  assert.equal(backgroundFor([bg], { instance: 'editor' }), bg)
+  assert.equal(backgroundFor([game, bg], undefined), bg)
+  assert.equal(backgroundFor([game, bg], { instance: 'game' }), undefined)
+  assert.equal(backgroundFor([game, bg], { instance: 42 }), undefined)
+  assert.equal(backgroundFor([ed, bg], undefined), undefined)
+  assert.equal(backgroundFor([game], undefined), undefined)
 })
 
 test('「运行时改动没撤回」只算运行时的：改资源、存盘的撤回不混进去', () => {

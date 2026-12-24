@@ -24,6 +24,7 @@ import { EXT_TOOLS } from './uekit/tools-ext.ts'
 import { FORGE_GUARDED, forgeNotice } from './uekit/forge-guard.ts'
 import { runLuaGm } from './lua-gm/run.ts'
 import { listGm } from './lua-gm/tool.ts'
+import { hasUserEdits } from './safety/others.ts'
 import { ownedBy } from './safety/owners.ts'
 import { askDiscardBackground, dirtyItems, revertPackages } from './safety/save.ts'
 import { removeGmDef } from './gm-custom/remove.ts'
@@ -464,7 +465,12 @@ const DEFS = [
           const items = await dirtyItems(ctx, a.all === true)
           return out({
             count: items.length,
-            items: items.map((i) => ({ ...i, ...(ownedBy(ctx, i.package) && { mine: true }) })),
+            items: items.map((i) => ({
+              ...i,
+              ...(ownedBy(ctx, i.package) && { mine: true }),
+              // 用户在网页上改的 UE 标不出来
+              ...(hasUserEdits(ctx.project, i) && { othersEdited: true }),
+            })),
           })
         }
         // 保存拆成了 ue_save（面板据此把写回的文件算进改动）；老会话里还按旧说明调的，指过去
@@ -572,7 +578,7 @@ const DEFS = [
   ),
   tool(
     'ue_editor',
-    '编辑器控制：start_editor 启动编辑器（VS 开着这个项目时经 VS 按 F5 带调试器启动）；wait_ready 等编辑器可用（主窗口出来、资源扫完；面板或 VS 里启动后都用它，不要干等；timeoutMs 默认 180000、最多 600000，没就绪返回卡在哪，再调接着等）；open_map 让编辑器本身换图（map 写地图名、/Game 包名或 .umap；PIE 在跑会先停掉；关卡有没保存的改动时报错列出，unsaved=save 先保存、unsaved=discard 丢掉（请用户确认）；等加载完才返回，timeoutMs 默认 120000；不要用 ue_console open + sleep）；pie_start（map 只在 PIE 里玩这张图、不动编辑器里的图和没保存的改动，测试换图优先用它；players 玩家数、netMode 为 standalone / listen / client；window 默认 viewport 开进选中的视口，new 开独立窗口；等 PIE 世界起来才返回；有编不过的蓝图时不启动并列出，修好再开，force=true 照样启动）、pie_stop、pie_status；livecoding 触发 Live Coding 并等编完（最多 90 秒），没编过按报错返回；background_start / background_stop 启停后台编辑器（编辑器没开时读写资源用；停的时候有没保存的改动会报错列出，discard=true 丢掉它们，会请用户确认）；' +
+    '编辑器控制：start_editor 启动编辑器（VS 开着这个项目时经 VS 按 F5 带调试器启动）；wait_ready 等编辑器可用（主窗口出来、资源扫完；面板或 VS 里启动后都用它，不要干等；timeoutMs 默认 180000、最多 600000，没就绪返回卡在哪，再调接着等）；open_map 让编辑器本身换图（map 写地图名、/Game 包名或 .umap；PIE 在跑会先停掉；关卡有没保存的改动时报错列出，unsaved=save 先保存、unsaved=discard 丢掉（请用户确认）；等加载完才返回，timeoutMs 默认 120000；不要用 ue_console open + sleep）；pie_start（map 只在 PIE 里玩这张图、不动编辑器里的图和没保存的改动，测试换图优先用它；players 玩家数、netMode 为 standalone / listen / client；window 默认 viewport 开进选中的视口，new 开独立窗口；等 PIE 世界起来才返回；有编不过的蓝图时不启动并列出，修好再开，force=true 照样启动；timeoutMs 默认 120000、最多 300000，启动前编译蓝图也算在里面）、pie_stop、pie_status；livecoding 触发 Live Coding 并等编完（最多 90 秒），没编过按报错返回；background_start / background_stop 启停后台编辑器（编辑器没开时读写资源用；停的时候有没保存的改动、或它没有回应会报错说明，discard=true 直接关、没保存的丢掉，会请用户确认）；' +
       'spawn 在编辑器打开的关卡里放 Actor（class 写类名或蓝图路径，location [x,y,z]、rotation [pitch,yaw,roll]、label、level、folder 可选），destroy 删掉 actors（Actor 路径数组，ue_find kind=actor 找）。spawn / destroy 进撤销栈（ue_undo 能撤）、按结构性操作权限确认，PIE 运行中不能用，改完关卡要 ue_save 才落盘。',
     {
       action: {
@@ -649,6 +655,12 @@ const DEFS = [
         case 'background_stop':
           if (a.discard === true) await askDiscardBackground(ctx)
           await closeBackground(ctx.project, 'agent', { discard: a.discard === true })
+          // 只等 15 秒，没退不能说停了：接着编译会链接不上
+          if ((await liveCards(ctx.project.root)).some((x) => x.kind === 'background'))
+            return mcpText(
+              '后台编辑器 15 秒内没有退出（可能卡住了）：再等一会儿看 ue_status；一直不退就请用户到 UE 页「概览」点「后台」小块强制关闭',
+              true,
+            )
           return out('已停止')
         case 'spawn':
           return out(await editorSpawn(ctx, a))
@@ -661,7 +673,7 @@ const DEFS = [
   ),
   tool(
     'ue_undo',
-    '撤回本对话做过的修改：运行时修改；还没保存的资源、蓝图和关卡修改（要从最近的一步开始按顺序撤，中间编辑器里有别的修改时会拒绝；撤完编辑器里又是没保存的状态，磁盘上已经存过的要再 ue_save 一次）；ue_save 和删除资源也能撤，撤回是把写盘前自动留的那份文件放回去、编辑器重新加载。不写 id 列出本对话的修改记录（id、改了什么、能不能撤回）；写 id 撤回那一条。',
+    '撤回本对话做过的修改：运行时修改；还没保存的资源、蓝图和关卡修改（要从最近的一步开始按顺序撤，中间编辑器里有别的修改时会拒绝；撤完编辑器里又是没保存的状态，磁盘上已经存过的要再 ue_save 一次）；ue_save 和删除资源也能撤，撤回是把写盘前自动留的那份文件放回去、编辑器重新加载（PIE 在跑先 ue_editor pie_stop；要还原的世界分区地图正开着时先 open_map 换到别的图）。不写 id 列出本对话的修改记录（id、改了什么、能不能撤回）；写 id 撤回那一条。',
     { id: { type: 'string' } },
     [],
     async (a, ctx) => {

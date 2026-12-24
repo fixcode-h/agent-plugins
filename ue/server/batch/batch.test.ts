@@ -10,7 +10,8 @@ import { after, test } from 'node:test'
 import type { Card } from '../instances.ts'
 import { runAsJob } from '../long-ops.ts'
 import { retryItems } from './retry.ts'
-import { changes, formatBatch, stoppedNote } from './run.ts'
+import { cleanupFakes, fakeProject, fakeUe, userCtx } from '../test-kit/fake-ue.ts'
+import { changes, formatBatch, runBatch, stoppedNote } from './run.ts'
 import { batchUndo, itemPaths, type ReportStep } from './undo.ts'
 
 /** 假桥接：batchOps 里登记的操作收到 paths 时回作业号，job.wait 回批量汇总 */
@@ -174,6 +175,44 @@ test('重做失败的：只取没成功的资源，用真改那步的参数', as
   )
 })
 
+test('重做上一批：改好了却编不过的（onError=keep 留着改动）不再做一遍，不然节点加两份', async () => {
+  const p = await fakeProject()
+  const ue = await fakeUe(p, {
+    reply: (op) => {
+      // 能批量哪些按 PID 记住（这里都是本进程）：下面那条要 asset.delete，一起报
+      if (op === 'info') return { ok: true, ops: ['job.start', 'job.wait'], batchOps: ['bp.edit', 'asset.delete'] }
+      if (op === 'job.wait') return { ok: true, id: 'uelink-6', status: 'done', batch: { items: 1, ok: 1, list: [] } }
+      return { ok: true, job: 'uelink-6' }
+    },
+  })
+  const dir = path.join(p.root, 'Saved', 'UELink', 'jobs')
+  await mkdir(dir, { recursive: true })
+  const step = (item: number, state: string, name: string) => ({
+    ...{ op: 'bp.edit', item, phase: 'apply', state },
+    args: { path: `/Game/${name}`, ops: [{ op: 'add_node' }] },
+    result: { tx: name, compile: { status: 'error' } },
+  })
+  const write = (steps: unknown[], list: unknown[]) =>
+    writeFile(path.join(dir, 'uelink-5.json'), JSON.stringify({ steps, batch: { op: 'bp.edit', list } }))
+  const broken = [step(0, 'ok', 'Broken'), { path: '/Game/Broken', item: 0, state: 'failed', error: '编译出错' }]
+  const refused = [step(1, 'failed', 'Refused'), { path: '/Game/Refused', item: 1, state: 'failed', error: '没有图' }]
+  const retry = () => runBatch('ue_blueprint', { action: 'edit', retry: 'uelink-5' }, userCtx(p))
+  const say = (r: Awaited<ReturnType<typeof retry>>) => r.content.map((c) => (c as { text: string }).text).join('')
+
+  await write([broken[0], refused[0]], [broken[1], refused[1]])
+  assert.match(say(await retry()), /1 个上一批已经改了.*\/Game\/Broken/)
+  const sent = ue.calls.filter((c) => c.op === 'bp.edit')
+  assert.deepEqual(
+    sent.map((c) => (c.args.items as { path: string }[]).map((x) => x.path)),
+    [['/Game/Refused']],
+  )
+  // 只剩改过的：不发，也不能说「都成功了」
+  await write([broken[0]], [broken[1]])
+  const only = await retry()
+  assert.ok(only.isError && !/都成功了/.test(say(only)))
+  assert.equal(ue.calls.filter((c) => c.op === 'bp.edit').length, 1)
+})
+
 test('整批停下：撤不回来的说清楚还是改过的样子，不说「没有留下改动」', () => {
   assert.match(stoppedNote({ stopped: 'dryRun' }), /整批没有改/)
   assert.match(stoppedNote({ stopped: 'apply', rolledBack: 2 }), /已撤回改好的 2 个/)
@@ -192,4 +231,106 @@ test('批量改属性的撤回：带改的时候那个世界，where 对不上�
   const u = await batchUndo('set', { report: file }, {}, 'pie1')
   assert.deepEqual(u.undo?.args, { items: [{ path: '/Game/A', prop: 'HP', value: 1 }], world: 'pie1', onError: 'keep' })
   assert.ok((await batchUndo('set', { report: file }, { array: 'add' })).noUndo)
+})
+
+after(cleanupFakes)
+
+/** 2.28 的批量回包：没有 cannotRollback，撤不回来的写在每一项里（UELinkBatch.cpp 的 ItemState） */
+const NO_ROLLBACK = '这一步不能自动回滚（没有撤销信息），改动还在'
+
+test('2.28 批量改名、删除中途失败：已经写盘的要说出来，不说「没有留下改动」', () => {
+  const list = [
+    { path: '/Game/D', state: 'failed', error: '目标已存在' },
+    { path: '/Game/A', state: 'ok', error: NO_ROLLBACK },
+    { path: '/Game/B', state: 'ok', error: NO_ROLLBACK },
+  ]
+  const b = { op: 'asset.rename', items: 3, stopped: 'rolledBack', ok: 2, failed: 1, list }
+  assert.match(stoppedNote(b), /2 个改了但撤不回来，已经写盘，不能用 action=revert/)
+  assert.match(stoppedNote({ ...b, op: 'asset.delete' }), /2 个.*ue_undo/)
+  // 撤回时报错的是 failed，也算还在
+  const failed = [
+    { path: '/Game/A', state: 'failed', error: '回滚失败：事务对不上（这个资源改动还在，用 asset.revert 放弃整包）' },
+  ]
+  assert.match(
+    stoppedNote({ op: 'bp.edit', items: 1, stopped: 'rolledBack', failed: 1, list: failed }),
+    /1 个改了但撤不回来/,
+  )
+  // 回包里的清单截短了，成功的排在后面先被截掉
+  assert.match(stoppedNote({ ...b, items: 40, ok: 30, list: list.slice(0, 1) }), /30 个改了但撤不回来/)
+})
+
+test('2.28 改好了但编不过、又没撤回来：那一行只写「编译出错」，也要数进还在的', async () => {
+  const step = (item: number, phase: string, state: 'ok' | 'failed', result?: Record<string, unknown>): ReportStep => ({
+    ...{ op: 'bp.edit', item, phase, state },
+    args: { path: `/Game/${item}` },
+    result,
+  })
+  const file = await report([
+    step(0, 'apply', 'ok', { tx: 'a' }),
+    step(1, 'apply', 'ok', { tx: 'b', compile: { status: 'error' } }),
+    step(1, 'undo', 'failed'),
+    step(0, 'undo', 'ok'),
+  ])
+  const list = [
+    { path: '/Game/1', item: 1, state: 'failed', error: '编译出错（1 个错误），详情见 report 里这一步的 compile' },
+    { path: '/Game/0', item: 0, state: 'rolledBack' },
+  ]
+  const batch = { op: 'bp.edit', items: 2, stopped: 'rolledBack', failed: 1, rolledBack: 1, list }
+  const o = await formatBatch({ id: 'uelink-7', status: 'failed', report: file, batch }, true)
+  assert.equal(o.cannotRollback, 1)
+  assert.match(String(o.stopped), /撤回了改好的 1 个；另有 1 个改了但撤不回来/)
+})
+
+test('真没留下改动的照旧说没有：第一个就失败、2.29 里 where 对不上没改的', () => {
+  const failed = { path: '/Game/A', state: 'failed', error: '找不到变量' }
+  assert.match(stoppedNote({ stopped: 'rolledBack', items: 1, failed: 1, list: [failed] }), /没有留下改动/)
+  const kept = { stopped: 'rolledBack', items: 2, failed: 1, ok: 1, list: [failed, { path: '/Game/B', state: 'ok' }] }
+  assert.match(stoppedNote(kept), /没有留下改动/)
+})
+
+test('批量回包：P4 没登记上、没留成备份、和别的对话混在一起，都要让 Agent 看到', async () => {
+  const files = Array.from({ length: 30 }, (_, i) => `D:/G/Content/${i}.uasset`)
+  const o = await formatBatch(
+    {
+      id: 'uelink-8',
+      status: 'done',
+      batch: { op: 'asset.delete', items: 1, ok: 1, list: [{ path: '/Game/A', state: 'ok' }] },
+      vcs: { ok: false, verb: 'delete', files, error: 'Perforce password invalid' },
+      backupNote: '这几个太大没有备份：Big.uasset',
+      warning: '混在一起'.repeat(500),
+      note: '这一版 UELink 不检查顶掉的连线',
+    },
+    true,
+  )
+  assert.deepEqual(o.vcs, { ok: false, verb: 'delete', files: 30, error: 'Perforce password invalid' })
+  assert.match(String(o.backupNote), /Big\.uasset/)
+  assert.match(String(o.note), /不检查/)
+  // 提醒再长也不能把回包撑爆
+  assert.ok(String(o.warning).length <= 501)
+})
+
+test('重做上一批时写了 dryRun：发给 UE 的也要是演练，不能真删', async () => {
+  const p = await fakeProject()
+  const ue = await fakeUe(p, {
+    reply: (op) => {
+      if (op === 'info') return { ok: true, ops: ['job.start', 'job.wait'], batchOps: ['asset.delete'] }
+      if (op === 'job.wait')
+        return { ok: true, id: 'uelink-6', status: 'done', batch: { items: 1, dryRunOk: 1, list: [] } }
+      return { ok: true, job: 'uelink-6' }
+    },
+  })
+  const dir = path.join(p.root, 'Saved', 'UELink', 'jobs')
+  await mkdir(dir, { recursive: true })
+  const args = { path: '/Game/A' }
+  await writeFile(
+    path.join(dir, 'uelink-5.json'),
+    JSON.stringify({
+      steps: [{ op: 'asset.delete', item: 0, phase: 'apply', state: 'failed', args }],
+      batch: { op: 'asset.delete', list: [{ path: '/Game/A', item: 0, state: 'failed' }] },
+    }),
+  )
+  await runBatch('ue_asset', { action: 'delete', retry: 'uelink-5', dryRun: true }, userCtx(p))
+  const sent = ue.calls.find((c) => c.op === 'asset.delete')
+  assert.deepEqual(sent?.args.items, [args])
+  assert.equal(sent?.args.dryRun, true)
 })

@@ -37,5 +37,5 @@ export const COORDINATOR_HINT = `## UE 工具
 - ue_gametest（项目装了 GameTest 才有）：look 查有哪些测试脚本、哪份覆盖了改过的文件，validate 检查脚本。
 ${PARENT_HINT}
 - 其余 ue_* 收在 more_tools 里（有哪些、做什么看它的说明）：用户就要你看一眼或改一下、不值得开子对话时，先调 more_tools 只写 name（例如 ue/ue_log）看参数，再带上 arguments 调。
-- 验证到编译为止；GameTest 只在用户要求在游戏里验证时才安排子对话跑，没要求不跑也不问。用户要验证时先 ue_gametest look what=covers changed=[改过的文件] 找覆盖它的脚本；没有就问用户要不要写一份，同意了交给子对话写（ue-gametest-authoring）和跑（ue-gametest-verify）。
+- 验证到编译为止；GameTest 只在用户要求在游戏里验证时才安排子对话跑，没要求不跑也不问。用户要验证时先 ue_gametest look what=covers changed=[改过的文件] 找覆盖它的脚本；没有就问用户要不要写一份，同意了交给子对话写和跑（ue-gametest-authoring）。
 - 工具报错原样告诉用户，不要绕过权限或换别的办法偷偷重试。`

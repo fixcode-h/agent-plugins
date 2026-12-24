@@ -20,6 +20,8 @@ export type UeGrant =
   | 'delete'
   | 'python'
   | 'save'
+  | 'save-others'
+  | 'save-mixed'
   | 'discard'
   | 'p4-stale'
   | 'perf-capture'
@@ -37,6 +39,8 @@ const LABELS: Record<UeGrant, () => string> = {
   delete: () => t('删除 UE 资源'),
   python: () => t('在 UE 编辑器里执行 Python'),
   save: () => t('保存 UE 资源'),
+  'save-others': () => t('保存另一个对话改过、还没保存的资源'),
+  'save-mixed': () => t('保存里面有你手动改的资源'),
   discard: () => t('放弃没保存的改动（里面可能有你手动改的）'),
   'p4-stale': () => t('不更新直接改本地版本落后的资源'),
   'perf-capture': () => t('性能抓取（CSV、trace、内存报告）'),

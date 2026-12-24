@@ -20,7 +20,9 @@ interface Raw {
   cmd: string
 }
 
-const SCRIPT = /[\\/](Build|RunUBT)\.(bat|sh)\b/i
+// 要带引擎的 BatchFiles 目录：没设引擎目录时不按引擎筛，只看文件名的话，别的项目自己的 build.bat 在跑
+// 也说成「这个引擎还有编译在跑」，编译点不动，还建议把它结束掉
+const SCRIPT = /[\\/]BatchFiles[\\/](?:\w+[\\/])?(Build|RunUBT)\.(bat|sh)\b/i
 const UBT = /UnrealBuildTool/i
 
 const norm = (s: string) => (process.platform === 'win32' ? s.replace(/\//g, '\\').toLowerCase() : s)

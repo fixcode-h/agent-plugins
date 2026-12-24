@@ -63,6 +63,25 @@ test('认出残留的编译，结束后就没了', { skip }, async () => {
   }
 })
 
+test(
+  '没设引擎目录：引擎的编译照样认，别的东西自己的 build.sh 不算（算上就挡着编译，还会建议把它结束掉）',
+  { skip },
+  async () => {
+    const { dir, script, uproject, p } = await setup()
+    const child = fake(script, uproject)
+    const own = fake(path.join(dir, 'MyLua', 'build.sh'), uproject)
+    try {
+      await new Promise((r) => setTimeout(r, 300))
+      const { procs } = await buildProcs({ ...p, engine: { dir: '' } } as unknown as UeProject)
+      const pids = procs.map((x) => x.pid)
+      assert.ok(pids.includes(child.pid!) && !pids.includes(own.pid!), JSON.stringify(procs))
+    } finally {
+      child.kill()
+      own.kill()
+    }
+  },
+)
+
 test('面板作业起的编译带上作业 id，不算挡着自己', { skip }, async () => {
   const { script, uproject, p } = await setup()
   const job = newJob(p.id, 'build', 'test')

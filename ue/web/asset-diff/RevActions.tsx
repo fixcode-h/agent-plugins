@@ -5,6 +5,7 @@ import { ppost } from '../api.ts'
 import { useToChat } from '../chat.tsx'
 import { useUe } from '../ctx.tsx'
 import { h, t } from '../host.ts'
+import { warnRestore, type RestoreResult } from '../restore-result.ts'
 
 /**
  * 头部的两个动作（设计稿「UE资源版本差异-修复与强化」3.3、3.4）：
@@ -38,7 +39,7 @@ export function RevActions({
   const [busy, setBusy] = useState(false)
   const restore = (force: boolean) => {
     setBusy(true)
-    ppost<{ dirty?: true; restored?: string; reloaded?: boolean }>(project.id, 'asset-diff/restore', {
+    ppost<RestoreResult & { dirty?: true; restored?: string }>(project.id, 'asset-diff/restore', {
       path: pkg,
       rev,
       force,
@@ -51,6 +52,7 @@ export function RevActions({
             ? t('已还原到 {rev}，编辑器里重新加载了：{f}', { rev: revLabel, f: r.restored ?? '' })
             : t('已还原到 {rev}：{f}', { rev: revLabel, f: r.restored ?? '' }),
         )
+        warnRestore(r)
         onRestored()
       })
       .catch((e: Error) => toast.error(e.message))
@@ -105,7 +107,8 @@ export function RevActions({
             <p>{t('用 {rev} 的文件覆盖本地的 {name}。', { rev: revLabel, name: pkg.split('/').pop() ?? pkg })}</p>
             <ul className="ue:list-disc ue:pl-5 ue:text-footnote ue:text-muted">
               {project.vcs === 'p4' && <li>{t('P4 先签出这个文件（进默认变更列表，不提交）')}</li>}
-              <li>{t('编辑器开着时让它从磁盘重新加载这个资源')}</li>
+              <li>{t('编辑器开着时让它从磁盘重新加载这个资源；它不肯（正在 PIE）就不还原')}</li>
+              <li>{t('现在的样子留一份，在操作记录里能换回来')}</li>
               <li>{t('只改本地文件，要提交的话你自己提交')}</li>
             </ul>
             {ask === 'dirty' && (
