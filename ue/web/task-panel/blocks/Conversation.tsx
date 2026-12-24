@@ -38,7 +38,8 @@ export function ConversationBlock({ open, onToggle }: BlockProps) {
     .filter((i) => i.actor.kind === 'agent' && i.actor.taskId === taskId)
     // 新的在上（接口给的顺序不保证）
     .sort((a, b) => b.at.localeCompare(a.at))
-  const undoable = mine.filter((i) => i.undo && !i.undone && i.ok)
+  // 「全部撤回」只管运行时修改：改好、存好的资源不能跟着一起撤掉，它们在行里单独撤
+  const undoable = mine.filter((i) => i.live && i.runtime)
   const gtRuns = mine.filter((i) => i.op === 'gt.run').length
   // 对话里又跑了 GameTest：测试结果列表重取一次，好把结果对上
   useEffect(() => {
@@ -104,7 +105,9 @@ export function ConversationBlock({ open, onToggle }: BlockProps) {
         onOk={() => void undoMine()}
         onCancel={() => setConfirm(false)}
       >
-        {t('把这个对话里还在生效的 {n} 处修改按从新到旧撤回到改之前的值。', { n: undoable.length })}
+        {t('把这个对话里还在生效的 {n} 处运行时修改按从新到旧撤回到改之前的值；改过的资源不在里面，在行里单独撤。', {
+          n: undoable.length,
+        })}
       </Confirm>
     </FoldCard>
   )

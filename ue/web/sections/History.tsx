@@ -4,9 +4,10 @@ import type { HistoryItem } from '../../server/types.ts'
 import { pget, ppost, show, useAction, useLoad } from '../api.ts'
 import { useUe } from '../ctx.tsx'
 import { h, t } from '../host.ts'
+import { undoItem } from '../restore-result.ts'
 import { Badge, Confirm, ErrorText, LinkBtn, PageHead, kindLabel } from '../ui.tsx'
 
-type Item = HistoryItem & { live?: boolean }
+type Item = HistoryItem
 
 /** 操作类型的叫法：记录里存的是桥接的 op 名，给人看的换成中文 */
 const OPS: Record<string, () => string> = {
@@ -19,6 +20,15 @@ const OPS: Record<string, () => string> = {
   'datatable.rows': () => t('增删数据表行'),
   'asset.save': () => t('保存资源'),
   'asset.revert': () => t('放弃资源改动'),
+  'asset.delete': () => t('删除资源'),
+  'asset.rename': () => t('资源改名 / 移动'),
+  'asset.rescue': () => t('另存没保存的资源'),
+  'backup.restore': () => t('还原到写盘前'),
+  'bp.edit': () => t('改蓝图'),
+  'bp.compile': () => t('编译蓝图'),
+  'asset.create': () => t('新建资源'),
+  'asset.duplicate': () => t('复制资源'),
+  python: () => t('执行 Python'),
   'lua.set': () => t('改 Lua 字段'),
   'lua.exec': () => t('执行 Lua'),
   pie: () => 'PIE',
@@ -67,7 +77,7 @@ export function History() {
       (!op || i.op === op) &&
       (!onlyLive || i.live),
   )
-  const liveN = all.filter((i) => i.live).length
+  const liveN = all.filter((i) => i.live && i.runtime).length
   const groups: [string, Item[]][] = []
   for (const it of items) {
     const d = day(it.at)
@@ -83,7 +93,7 @@ export function History() {
   const undoOne = (id: string) =>
     run(id, async () => {
       try {
-        await ppost(project.id, 'undo', { id })
+        await undoItem(project.id, id)
         setUndoErr(({ [id]: _, ...rest }) => rest)
       } catch (e) {
         setUndoErr((m) => ({ ...m, [id]: (e as Error).message }))
@@ -105,7 +115,10 @@ export function History() {
 
   return (
     <div className="ue:flex ue:min-h-0 ue:flex-1 ue:flex-col">
-      <PageHead title={t('操作记录')} desc={t('你和 Agent 做过的修改；运行时修改可以撤回，保留天数在插件参数里改')}>
+      <PageHead
+        title={t('操作记录')}
+        desc={t('你和 Agent 做过的修改；运行时修改、没保存的资源修改、保存和删除都能撤回，保留天数在插件参数里改')}
+      >
         <ui.Button size="sm" variant="ghost" onClick={() => setClearing(true)}>
           {t('清空记录')}
         </ui.Button>
@@ -203,7 +216,7 @@ export function History() {
                       )}
                     </div>
                     <div className="ue:flex ue:shrink-0 ue:flex-col ue:items-end ue:gap-1">
-                      {it.undo && !it.undone && it.ok ? (
+                      {it.undo && !it.undone && (it.ok || it.live) ? (
                         <LinkBtn disabled={!!busy} onClick={() => void undoOne(it.id)}>
                           <Undo2 className="ue:h-3 ue:w-3" /> {t('撤回修改')}
                         </LinkBtn>
@@ -242,7 +255,7 @@ export function History() {
         onCancel={() => setConfirmAll(false)}
       >
         {t(
-          '把还在生效的 {n} 处运行时修改按从新到旧撤回到改之前的值。资源的修改不在这里，用「资源」页的「放弃改动」。',
+          '把还在生效的 {n} 处运行时修改按从新到旧撤回到改之前的值。资源的修改不在这里，在下面一条条撤，或用「资源」页的「放弃改动」。',
           {
             n: liveN || badges?.undoable || 0,
           },

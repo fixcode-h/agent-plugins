@@ -38,6 +38,12 @@ export interface Comp {
   created?: 'native' | 'blueprint' | 'script' | 'instance'
   /** 蓝图资源的组件树里：这个蓝图组件是父蓝图加的（UELink 2.2.0 起） */
   inherited?: boolean
+  /** 继承来的：path 这份模板存在哪个蓝图里（UELink 2.29 起；旧桥接没有） */
+  owner?: string
+  /** 继承来的：当前蓝图已经有自己的一份，path 就是它，照常改 */
+  overridden?: boolean
+  /** 从组件树的根走不到，运行时不会创建（bp.outline 给的，UELink 2.29 起） */
+  orphan?: boolean
 }
 
 /** 按类名挑图标，和 UE 组件面板的意思对上（骨骼网格、静态网格、弹簧臂、灯、相机…），认不出的用拼图 */
@@ -71,9 +77,26 @@ const ORIGIN: Record<string, () => string> = {
   instance: () => t('实例'),
 }
 
+/** 「不会创建」悬停的说明（组件树、蓝图窗口的组件列表共用） */
+export const orphanWhy = () => t('从组件树的根走不到它，运行时不会创建出来，多半是它的父组件没了')
+
+/** 行尾的小字：组件从哪来；继承来的分清是父蓝图那份还是自己覆盖过的，改起来影响的蓝图不一样 */
+function originOf(c: Comp): { text?: string; title?: string; warn?: boolean } {
+  if (c.orphan)
+    return {
+      text: t('不会创建'),
+      title: orphanWhy(),
+      warn: true,
+    }
+  if (!c.inherited) return { text: ORIGIN[c.created ?? '']?.() }
+  if (c.overridden)
+    return { text: t('父蓝图 · 已覆盖'), title: t('从父蓝图继承来的，当前蓝图有自己的一份，改它不影响父蓝图') }
+  return { text: t('父蓝图'), title: c.owner && t('从 {bp} 继承来的，当前蓝图还没有自己的一份', { bp: c.owner }) }
+}
+
 /**
  * 组件树（照 UE 的组件面板）：最上面是 Actor 自己，场景组件按挂接关系缩进、有子组件的带展开箭头，
- * 移动组件这类非场景组件放在分隔线下面；右边小字标组件是在 C++ 里、蓝图里还是关卡里加的
+ * 移动组件这类非场景组件放在分隔线下面；右边小字标组件是在 C++ 里、蓝图里、父蓝图里还是关卡里加的
  */
 export function CompTree({
   actor,
@@ -100,6 +123,7 @@ export function CompTree({
     const ch = seen.has(c.path) ? [] : kids(c.path)
     const open = !closed[c.path]
     const Icon = iconOf(c.class)
+    const origin = originOf(c)
     const next = new Set(seen).add(c.path)
     return (
       <li key={c.path}>
@@ -144,9 +168,15 @@ export function CompTree({
             {c.name}
             {c.root && <span className="ue:text-subtle"> ({t('根')})</span>}
           </span>
-          {c.created && (
-            <span className="ue:ml-auto ue:shrink-0 ue:pl-2 ue:text-caption ue:text-subtle">
-              {c.inherited ? t('父蓝图') : ORIGIN[c.created]?.()}
+          {origin.text && (
+            <span
+              title={origin.title}
+              className={cn(
+                'ue:ml-auto ue:shrink-0 ue:pl-2 ue:text-caption',
+                origin.warn ? 'ue:text-warning' : 'ue:text-subtle',
+              )}
+            >
+              {origin.text}
             </span>
           )}
         </div>

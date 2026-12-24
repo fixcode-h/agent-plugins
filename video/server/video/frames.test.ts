@@ -121,14 +121,15 @@ test('视频截帧：手动帧一直保留，原视频不变', { skip: !hasFfmpe
   assert.deepEqual(re.ranges, [{ id: 'a', name: '第一次复现', start: 1, end: 3 }])
   assert.equal(re.prefs.mode, 'screen')
   assert.equal(re.prefs.range, 'a')
-  // 给 Agent 的截帧工具：截到这个对话自己的附件目录，超出时长的时间点不截
+  // 给 Agent 的截帧工具：截到交给它的目录（对话的附件目录，或面板外那个会话的目录），超出时长的时间点不截
   const { callVideoTool } = await import('./agent-frames.ts')
-  const r = await callVideoTool('task-video', { path: video, times: [1, 7, 99] })
+  const out = path.join(path.dirname(video), 'out')
+  const r = await callVideoTool(out, { path: video, times: [1, 7, 99] })
   assert.ok(!('isError' in r), r.content[0].text)
   const files = r.content[0].text.split('\n').filter((l) => l.startsWith('- '))
   assert.equal(files.length, 2)
-  assert.ok(files.every((l) => l.includes(path.join('task-video'))))
-  assert.ok((await callVideoTool('task-video', { path: 'relative.mp4' })).isError)
+  assert.ok(files.every((l) => l.includes(out + path.sep)))
+  assert.ok((await callVideoTool(out, { path: 'relative.mp4' })).isError)
   s = await f.removeFrames(s.key, video, { which: 'auto' })
   assert.deepEqual(
     s.frames.map((x) => x.id),

@@ -1,9 +1,12 @@
 import { runOp, type OpCtx } from '../ops.ts'
-import { BridgeError, info, liveCards, rpc, type Card } from '../instances.ts'
+import { nowhereToAsk, refusal } from '../ask.ts'
+import { BridgeError, info, rpc, type Card } from '../instances.ts'
 import { withGrant } from '../confirm-grants.ts'
+import { saveAndWait } from '../safety/save.ts'
 import type { Instance } from '../types.ts'
 import { t } from '../util.ts'
 import { markPieLog } from './pie-log.ts'
+import { atCard, editorOf } from './which.ts'
 
 /**
  * ue_editor 的 open_map 和 pie_start（工具定义在 tools.ts）：做完、等到结果再返回（面板 ADR 0067 第 5 节）。
@@ -19,6 +22,8 @@ interface MapStatus {
   pie?: boolean
   dirty?: string[]
   dirtyCount?: number
+  /** 从没存过盘的新关卡（UELink 2.29）：没有文件名，面板没法替人存 */
+  unsavedNew?: string[]
   loading?: boolean
   last?: { package: string; previous: string; ok?: boolean; ms?: number; error?: string }
 }
@@ -42,7 +47,7 @@ const clampMs = (v: unknown, def: number, max: number) => Math.min(Math.max(Numb
 const shortName = (pkg: string) => pkg.split('/').pop()?.split('.')[0] ?? pkg
 
 async function editorCard(ctx: OpCtx): Promise<Card> {
-  const card = (await liveCards(ctx.project.root)).find((c) => c.kind === 'editor')
+  const card = await editorOf(ctx)
   if (!card) throw new BridgeError('UE 编辑器没开：先 ue_editor action=start_editor，再 action=wait_ready 等它可用')
   return card
 }
@@ -62,11 +67,9 @@ async function waitInfo(card: Card, until: (i: Instance) => boolean, timeoutMs: 
   return { inst: last, ok: false }
 }
 
-const editorCtx = (ctx: OpCtx): OpCtx => ({ ...ctx, target: { instance: 'editor' } })
-
 /** 停掉 PIE 并等它真的停下（打开地图前；PIE 里不能换编辑器的图） */
 async function stopPieForMap(ctx: OpCtx, card: Card) {
-  await runOp(editorCtx(ctx), 'pie', { action: 'stop' })
+  await runOp(atCard(ctx, card), 'pie', { action: 'stop' })
   const r = await waitInfo(card, (i) => !pieWorlds(i).length, 30000)
   if (!r.ok) throw new BridgeError('PIE 30 秒内没停下来：去编辑器看一下是不是卡在弹窗或断点上')
 }
@@ -74,10 +77,12 @@ async function stopPieForMap(ctx: OpCtx, card: Card) {
 /** 没保存的关卡改动：默认报错让 Agent 选；save 走 ue_save 同一条路（P4 先签出），discard 先弹卡问用户 */
 async function handleDirty(
   ctx: OpCtx,
+  card: Card,
   st: MapStatus,
   unsaved: Unsaved,
 ): Promise<{ saved?: string[]; discard?: boolean }> {
-  const dirty = st.dirty ?? []
+  const fresh = st.unsavedNew ?? []
+  const dirty = [...(st.dirty ?? []), ...fresh.filter((x) => !st.dirty?.includes(x))]
   if (!dirty.length) return {}
   const list = dirty.slice(0, 10).join('、') + ((st.dirtyCount ?? dirty.length) > 10 ? ` 等 ${st.dirtyCount} 个` : '')
   if (unsaved === 'error')
@@ -87,10 +92,16 @@ async function handleDirty(
   if (unsaved === 'save') {
     if ((st.dirtyCount ?? 0) > dirty.length)
       throw new BridgeError(`没保存的关卡包太多（${st.dirtyCount} 个）：请用户在编辑器里保存后再打开`)
-    await runOp(editorCtx(ctx), 'asset.save', { packages: dirty })
+    if (fresh.length)
+      throw new BridgeError(
+        `没有换地图：当前关卡 ${st.map} 是新建的、还没存过盘，没有文件名可存。请用户在编辑器里「另存为」，或确定不要就加 unsaved=discard（会请用户确认）`,
+      )
+    // 关卡蓝图编不过也不存（和 ue_save 同一条路，以前直接写盘）
+    const r = await saveAndWait(atCard(ctx, card), dirty)
+    if (r.state === 'blocked') throw new BridgeError(`没有换地图，当前关卡也没有保存：${r.message}`)
     return { saved: dirty }
   }
-  if (!ctx.confirm) throw new BridgeError('丢掉没保存的关卡改动要用户确认，但这次调用不在对话里，没法弹确认卡片')
+  if (!ctx.confirm) throw new BridgeError(nowhereToAsk())
   const r = await ctx.confirm(
     withGrant('map-discard', {
       title: t('换地图前丢掉关卡里没保存的改动'),
@@ -98,7 +109,13 @@ async function handleDirty(
     }),
   )
   if (!r.allow)
-    throw new BridgeError(`用户没同意丢掉改动${r.message ? `（${r.message}）` : ''}：不要换地图，先问用户怎么处理`)
+    throw new BridgeError(
+      refusal(
+        ctx,
+        r.message,
+        () => `用户没同意丢掉改动${r.message ? `（${r.message}）` : ''}：不要换地图，先问用户怎么处理`,
+      ),
+    )
   return { discard: true }
 }
 
@@ -111,8 +128,8 @@ async function openWithBridge(
 ): Promise<OpenResult> {
   const end = Date.now() + timeoutMs
   const st = (await rpc(card, 'editor.map', { action: 'status' })) as unknown as MapStatus
-  const extra = await handleDirty(ctx, st, String(a.unsaved || 'error') as Unsaved)
-  const r = await runOp(editorCtx(ctx), 'editor.map', {
+  const extra = await handleDirty(ctx, card, st, String(a.unsaved || 'error') as Unsaved)
+  const r = await runOp(atCard(ctx, card), 'editor.map', {
     action: 'open',
     map: a.map,
     ...(extra.discard && { unsaved: 'discard' }),
@@ -161,7 +178,7 @@ async function openWithConsole(
   const before = editorWorld(await info(card))?.map ?? ''
   if (before === shortName(pkg)) return { map: before, package: pkg, already: true }
   // 换图是这个动作本身要做的事，不再按「危险命令」弹卡；权限照「运行时」走
-  await runOp({ ...editorCtx(ctx), internalConsole: true }, 'console', { command: `open ${pkg}`, world: 'editor' })
+  await runOp({ ...atCard(ctx, card), internalConsole: true }, 'console', { command: `open ${pkg}`, world: 'editor' })
   const r = await waitInfo(card, (i) => editorWorld(i)?.map === shortName(pkg), timeoutMs)
   if (!r.ok)
     throw new BridgeError(
@@ -205,13 +222,20 @@ export async function openMap(ctx: OpCtx, a: Record<string, unknown>) {
  * PIE 开在哪：参数 window > GameTest 运行设置的 pieWindow（项目里一处改，Agent 开 PIE 和跑测试一致）> viewport。
  * 没装 GameTest 或读不到设置时按 viewport
  */
-async function pieWindow(ctx: OpCtx, a: Record<string, unknown>) {
+async function pieWindow(ctx: OpCtx, card: Card, a: Record<string, unknown>) {
   if (a.window === 'new' || a.window === 'viewport') return a.window
-  const r = (await runOp(editorCtx(ctx), 'gt.config', {}).catch(() => undefined)) as
-    | { config?: { pieWindow?: string } }
-    | undefined
+  const r = (await runOp(atCard(ctx, card), 'gt.config', {}).catch(() => undefined)) as
+    { config?: { pieWindow?: string } } | undefined
   return r?.config?.pieWindow === 'new' ? 'new' : 'viewport'
 }
+
+/**
+ * 开 PIE 默认等多久（网页的「开始 PIE」也用）：UELink 2.29 起启动前在同一个请求里把改过的蓝图编一遍，
+ * 改了被很多蓝图引用的基类时要几十秒，按平常的 30 秒会报「没有回应」，而编辑器编完照样进了 PIE
+ */
+export const PIE_START_MS = 120000
+/** 请求回来以后至少再等这么久 PIE 世界：编译用掉了大半时限时，别刚启动就报没起来 */
+const PIE_WORLD_MS = 5000
 
 /** ue_editor action=pie_start：开 PIE 并等 PIE 世界起来再返回，Agent 不用 sleep 再查 */
 export async function startPie(ctx: OpCtx, a: Record<string, unknown>) {
@@ -231,18 +255,28 @@ export async function startPie(ctx: OpCtx, a: Record<string, unknown>) {
       worlds: pieWorlds(now).map((x) => ({ id: x.id, map: x.map, netMode: x.netMode })),
       note: 'PIE 已经在跑，沿用。要干净环境先 pie_stop 再 pie_start；跑 GameTest 不用自己开，预备段会自动确保游戏在跑',
     }
-  const logSince = await markPieLog(ctx, card.pid)
-  const window = await pieWindow(ctx, a)
-  const r = await runOp(editorCtx(ctx), 'pie', {
-    action: 'start',
-    players: a.players ?? 1,
-    netMode: a.netMode ?? 'standalone',
-    ...(map && { map }),
-    // window：UELink 2.24 起认，默认 viewport（选中的视口，用户 2026-11-27 要跑测试不弹独立窗口）；旧版忽略，照旧开独立窗口
-    ...(window === 'new' && { window }),
-  })
+  const logSince = await markPieLog(ctx, card)
+  const window = await pieWindow(ctx, card, a)
+  // 编译蓝图和等 PIE 起来合用一个时限：各等一遍的话，给 180 秒的可能要等 6 分钟
+  const total = clampMs(a.timeoutMs, PIE_START_MS, 300000)
+  const end = Date.now() + total
+  const r = await runOp(
+    atCard(ctx, card),
+    'pie',
+    {
+      action: 'start',
+      players: a.players ?? 1,
+      netMode: a.netMode ?? 'standalone',
+      ...(map && { map }),
+      // 有编不过的蓝图时 UELink 2.29 起不启动、报错列出；force 照样启动
+      ...(a.force === true && { force: true }),
+      // window：UELink 2.24 起认，默认 viewport（选中的视口，用户 2026-11-27 要跑测试不弹独立窗口）；旧版忽略，照旧开独立窗口
+      ...(window === 'new' && { window }),
+    },
+    total,
+  )
   const want = Math.min(Math.max(Number(a.players) || 1, 1), 8)
-  const w = await waitInfo(card, (i) => pieWorlds(i).length >= want, clampMs(a.timeoutMs, 60000, 300000))
+  const w = await waitInfo(card, (i) => pieWorlds(i).length >= want, Math.max(end - Date.now(), PIE_WORLD_MS))
   const worlds = w.inst ? pieWorlds(w.inst) : []
   const log =
     logSince !== undefined ? { logSince, logHint: '只看这次 PIE 之后的日志：ue_log action=tail pie=true' } : {}
@@ -270,13 +304,13 @@ export async function startPie(ctx: OpCtx, a: Record<string, unknown>) {
  */
 export async function stopPie(ctx: OpCtx) {
   const card = await editorCard(ctx)
-  const job = await runOp(editorCtx(ctx), 'gt.job', { steps: 0 }, 5000).catch(() => undefined)
+  const job = await runOp(atCard(ctx, card), 'gt.job', { steps: 0 }, 5000).catch(() => undefined)
   let test: string | undefined
   if (job?.busy === true) {
-    await runOp(editorCtx(ctx), 'gt.stop', {}, 10000).catch(() => undefined)
+    await runOp(atCard(ctx, card), 'gt.stop', {}, 10000).catch(() => undefined)
     test = String(job.name ?? job.scenario ?? job.runId ?? '')
   }
-  const r = await runOp(editorCtx(ctx), 'pie', { action: 'stop' })
+  const r = await runOp(atCard(ctx, card), 'pie', { action: 'stop' })
   const w = await waitInfo(card, (i) => pieWorlds(i).length === 0, 15000)
   return {
     ...r,

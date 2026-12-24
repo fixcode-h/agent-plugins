@@ -1,11 +1,13 @@
 import { ChevronDown, Plus } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import type { BgStop } from '../server/editor-close/bg-stop.ts'
 import type { ProjectState, UeProject } from '../server/types.ts'
 import { ppost } from './api.ts'
 import { busyConn } from './busy/busy.tsx'
 import { useUe } from './ctx.tsx'
 import { GamepadIcon } from './icon.tsx'
 import { h, t } from './host.ts'
+import { useCloseBackground } from './nav/close-background.tsx'
 
 /**
  * 概览页头的项目卡（ProjectCard）和目标小块（nav/TargetChips.tsx）共用的数据：连接状态一句话、后台编辑器的启停。
@@ -132,20 +134,31 @@ export function connLine(s: ProjectState | undefined) {
 export function useBackgroundCtl() {
   const { project, state, reload } = useUe()
   const [busy, setBusy] = useState(false)
+  const closing = useCloseBackground(
+    (discard) => ppost<BgStop>(project.id, 'background', { action: 'stop', discard }),
+    reload,
+    !!state?.background && !state.background.running && !state.background.starting,
+  )
   const bg = state?.background
   if (!bg || !state) return undefined
   // 编辑器开着只是没连上也算：不给「启动后台编辑器」（两个进程开同一个项目会抢文件，起了也会被拦）
   const live = state.instances.some((i) => i.kind !== 'background') || !!state.unlinkedEditor
-  const idle = !bg.running && !bg.starting && !bg.error
+  const idle = !bg.running && !bg.starting && !bg.error && !bg.note
   if (idle && (bg.auto || live || !state.bridge)) return undefined
-  const act = (action: 'start' | 'stop') => {
+  const start = () => {
     setBusy(true)
-    void ppost(project.id, 'background', { action })
+    void ppost(project.id, 'background', { action: 'start' })
       .catch((e: Error) => h().toast.error(e.message))
       .finally(() => {
         setBusy(false)
         reload()
       })
   }
-  return { bg, busy, live, act }
+  return {
+    bg,
+    busy: busy || closing.busy,
+    live,
+    act: (action: 'start' | 'stop') => (action === 'stop' ? closing.close() : start()),
+    dialog: closing.dialog,
+  }
 }

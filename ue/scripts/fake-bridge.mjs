@@ -6,20 +6,87 @@ import { createServer } from 'node:http'
 import path from 'node:path'
 import { makeCsv, makeMemReport } from './perf-fixtures.mjs'
 import { makeDetails } from './fake-details.mjs'
+import { objects229, ops229 } from './fake-229.mjs'
 import { luaDevOps } from './fake-lua-dev.mjs'
-import { editorToolOps } from './fake-editor-tools.mjs'
+import { assetOps, assetOps228 } from './fake-assets.mjs'
+import { editorToolOps, worldsOf } from './fake-editor-tools.mjs'
 import { traceOps } from './fake-trace.mjs'
+
+/** 写名片，返回它的路径；没有值的字段 JSON 里不会出现（真桥接也是没有就不写） */
+function writeCard(root, fields) {
+  const dir = path.join(root, 'Saved', 'UELink', 'instances')
+  mkdirSync(dir, { recursive: true })
+  const file = path.join(dir, `${process.pid}.json`)
+  writeFileSync(
+    file,
+    JSON.stringify({
+      pid: process.pid,
+      engine: '5.4.4',
+      project: root,
+      ...fields,
+      startedAt: new Date().toISOString(),
+    }),
+  )
+  return file
+}
+
+/** 数据表（对话里点 .uasset 的查看窗口、资源分区的表格）；bp 是记事务和脏包的地方 */
+function tableOps(ITEMS, bp) {
+  return {
+    datatable: (a) => {
+      if (a.path !== '/Game/DT_Items.DT_Items') throw new Error(`找不到数据表 ${a.path}`)
+      const f = String(a.filter ?? '').toLowerCase()
+      const rows = Object.entries(ITEMS).filter(([n, v]) => !f || (n + JSON.stringify(v)).toLowerCase().includes(f))
+      return {
+        struct: 'FItemRow',
+        columns: [
+          { name: 'Name', type: 'FText', complex: false },
+          { name: 'Price', type: 'int32', complex: false },
+          { name: 'Icon', type: 'TSoftObjectPtr<UTexture2D>', complex: false },
+          { name: 'Tags', type: 'TArray<FName>', complex: true },
+        ],
+        rows: rows.map(([name, values]) => ({ name, values })),
+        total: rows.length,
+        dirty: false,
+      }
+    },
+    'datatable.row': (a) => {
+      if (!ITEMS[a.row]) throw new Error(`找不到行 ${a.row}`)
+      return { props: Object.entries(ITEMS[a.row]).map(([name, value]) => ({ name, type: typeof value, value })) }
+    },
+    // 只有改一个格子：多行、按条件挑行的不模拟
+    'datatable.set': (a) => {
+      if (!ITEMS[a.row]) throw new Error(`DT_Items 里没有行 ${a.row}`)
+      const prev = ITEMS[a.row][a.column]
+      ITEMS[a.row][a.column] = a.value
+      const tx = `tx${bp.tx.length + 1}`
+      bp.tx.push({ id: tx, undo: () => (ITEMS[a.row][a.column] = prev) })
+      bp.dirty.add(a.path.split('.')[0])
+      return { prev, value: a.value, tx }
+    },
+  }
+}
 
 /**
  * extraOps：再挂几个操作（截图脚本给 AssetForge 之类的扩展用）；extensions：名片和 /info 里报的扩展（UEKit 的 AssetForge、GameTest）；
  * bridge：名片上的桥接版本（默认 1.0.0，冒烟测试按它测旧桥接的提示；看 trace 视图要 1.5.0 以上，Lua 那层按 2.9.0 的接口）；
  * features：名片上的能力名（bp.layout 这类不是操作的能力只在名片上）；
  * heartbeat：起心跳端口（名片 alivePort，fake-heartbeat.mjs）；
+ * v228：按 UELink 2.28 的真实回包回答（用户现在装的就是它），名片版本默认也写 2.28.0；不写就是 2.29 的回包（fake-229.mjs）；
  * worlds：/info 报的世界（默认编辑器 + 一个 PIE；只给编辑器世界就是「编辑器开着、游戏没运行」）
  */
 export async function startFakeBridge(
   root,
-  { kind = 'editor', extraOps = {}, extensions, bridge = '1.0.0', features, worlds, heartbeat = false } = {},
+  {
+    kind = 'editor',
+    extraOps = {},
+    extensions,
+    v228 = false,
+    bridge = v228 ? '2.28.0' : '1.0.0',
+    features,
+    worlds,
+    heartbeat = false,
+  } = {},
 ) {
   const token = 'fake-token'
   const state = {
@@ -51,7 +118,7 @@ export async function startFakeBridge(
   const HERO = '/Game/Maps/UEDPIE_0_Town.Town:PersistentLevel.BP_Hero_C_1'
   const GI = '/Engine/Transient.GameEngine_0:BP_LuaGameInstance_C_0'
   const BP = '/Game/BP_Hero'
-  const details = makeDetails(HERO)
+  const details = makeDetails(HERO, v228 ? {} : objects229(BP))
   const packageOf = (p) => String(p ?? '').split('.')[0]
   // 假桥接的 Lua：对象实例表 / 全局表按 keys 往下取（和真桥接一样数字键写成数字）
   const luaRoot = (a) => {
@@ -591,28 +658,7 @@ export async function startFakeBridge(
       ],
       total: 3,
     }),
-    // 数据表（对话里点 .uasset 的查看窗口、资源分区的表格）
-    datatable: (a) => {
-      if (a.path !== '/Game/DT_Items.DT_Items') throw new Error(`找不到数据表 ${a.path}`)
-      const f = String(a.filter ?? '').toLowerCase()
-      const rows = Object.entries(ITEMS).filter(([n, v]) => !f || (n + JSON.stringify(v)).toLowerCase().includes(f))
-      return {
-        struct: 'FItemRow',
-        columns: [
-          { name: 'Name', type: 'FText', complex: false },
-          { name: 'Price', type: 'int32', complex: false },
-          { name: 'Icon', type: 'TSoftObjectPtr<UTexture2D>', complex: false },
-          { name: 'Tags', type: 'TArray<FName>', complex: true },
-        ],
-        rows: rows.map(([name, values]) => ({ name, values })),
-        total: rows.length,
-        dirty: false,
-      }
-    },
-    'datatable.row': (a) => {
-      if (!ITEMS[a.row]) throw new Error(`找不到行 ${a.row}`)
-      return { props: Object.entries(ITEMS[a.row]).map(([name, value]) => ({ name, type: typeof value, value })) }
-    },
+    ...tableOps(ITEMS, state.bp),
     // ----- 资源通用层和蓝图（只模拟参数、事务 id 和脏包；真正的图表和编译只有引擎里有） -----
     'asset.describe': (a) => ({
       path: a.path,
@@ -623,7 +669,7 @@ export async function startFakeBridge(
       file: path.join(root, 'Content', 'BP_Hero.uasset'),
       onDisk: true,
       size: 1234,
-      dirty: state.bp.dirty.has(BP),
+      dirty: state.bp.dirty.has(packageOf(a.path)),
       tags: { ParentClass: '/Script/Engine.Character' },
       subobjects: [],
       subobjectCount: 0,
@@ -637,46 +683,7 @@ export async function startFakeBridge(
       referencers: [{ package: '/Game/Maps/Town', level: 1 }],
       referencerTotal: 1,
     }),
-    'asset.create': (a) => {
-      if (!a.dryRun) {
-        state.bp.created.push(a.path)
-        state.bp.dirty.add(a.path)
-      }
-      return { path: `${a.path}.${a.path.split('/').pop()}`, class: a.class, dryRun: !!a.dryRun }
-    },
-    'asset.duplicate': (a) => ({ path: `${a.to}.${a.to.split('/').pop()}`, dryRun: !!a.dryRun }),
-    'asset.delete': (a) => {
-      const referencers = a.path === BP ? ['/Game/Maps/Town'] : []
-      if (a.dryRun) return { package: a.path, referencers, referencerTotal: referencers.length, dryRun: true }
-      if (referencers.length && !a.force) throw new Error(`${a.path} 还被 1 个资源引用，没有删：/Game/Maps/Town`)
-      state.bp.deleted.push(a.path)
-      return { package: a.path, file: '', onDisk: false, referencers, referencerTotal: referencers.length }
-    },
-    'asset.dirty': () => ({
-      items: [...state.bp.dirty].map((p) => ({ package: p, file: `${p}.uasset`, readOnly: false, isNew: false })),
-    }),
-    'asset.save': (a) => {
-      // 真桥接回写回的磁盘文件；这里按 /Game → Content 拼出来
-      const pkgs = a.packages?.length ? a.packages : [...state.bp.dirty]
-      const saved = pkgs.map(
-        (p) =>
-          path.join(
-            root,
-            'Content',
-            ...String(p)
-              .replace(/^\/Game\//, '')
-              .split('.')[0]
-              .split('/'),
-          ) + '.uasset',
-      )
-      state.bp.dirty.clear()
-      return { saved }
-    },
-    'asset.undo': (a) => {
-      if (state.bp.tx.at(-1)?.id !== a.tx) throw new Error('这一步不在撤销栈顶')
-      state.bp.tx.pop().undo()
-      return { undone: true }
-    },
+    ...assetOps(state, root, BP),
     'bp.outline': (a) => {
       if (packageOf(a.path) !== BP) throw new Error(`${a.path} 不是蓝图`)
       return {
@@ -786,8 +793,11 @@ export async function startFakeBridge(
     ops,
     luaDevOps({ state, hero: HERO, gi: GI, bp: BP, luaRoot, luaWalk, luaDesc }),
     traceOps(root),
+    v228 ? assetOps228(state, root, BP) : ops229({ ...ops }, { state, root, bp: BP, details }),
     extraOps,
   )
+  // 值写成 undefined 的是这一版没有的操作：/info 里也不能列出来
+  for (const name of Object.keys(ops)) if (!ops[name]) delete ops[name]
   const server = createServer((req, res) => {
     const send = (code, body) => {
       res.writeHead(code, { 'Content-Type': 'application/json' })
@@ -803,20 +813,8 @@ export async function startFakeBridge(
         lua: { available: true, version: 'Lua 5.4.6' },
         ops: Object.keys(ops),
         ...(extensions ? { extensions } : {}),
-        worlds: worlds ?? [
-          { id: 'editor', type: 'Editor', netMode: 'Standalone', map: state.map.package.split('/').pop() },
-          ...(state.map.pie
-            ? [
-                {
-                  id: 'pie0',
-                  type: 'PIE',
-                  netMode: 'ListenServer',
-                  pieInstance: 0,
-                  map: (state.map.pieMap || state.map.package).split('/').pop(),
-                },
-              ]
-            : []),
-        ],
+        ...(!v228 && { batchOps: ['set', 'asset.undo'] }),
+        worlds: worlds ?? worldsOf(state.map),
       })
     let body = ''
     req.on('data', (d) => (body += d))
@@ -827,32 +825,14 @@ export async function startFakeBridge(
           return send(200, { ok: false, error: `这个进程不支持 ${op}（编辑器专用的操作要在编辑器或后台编辑器里执行）` })
         send(200, { ok: true, ...ops[op](args ?? {}) })
       } catch (e) {
-        send(200, { ok: false, error: e.message })
+        send(200, { ok: false, error: e.message, ...e.fields })
       }
     })
   })
   await new Promise((r) => server.listen(0, '127.0.0.1', r))
   const port = server.address().port
-  const dir = path.join(root, 'Saved', 'UELink', 'instances')
-  mkdirSync(dir, { recursive: true })
-  const card = path.join(dir, `${process.pid}.json`)
   const alivePort = heartbeat ? await startFakeHeartbeat() : undefined
-  writeFileSync(
-    card,
-    JSON.stringify({
-      pid: process.pid,
-      port,
-      token,
-      kind,
-      engine: '5.4.4',
-      bridge,
-      project: root,
-      ...(extensions ? { extensions } : {}),
-      ...(features ? { features } : {}),
-      ...(alivePort ? { alivePort } : {}),
-      startedAt: new Date().toISOString(),
-    }),
-  )
+  const card = writeCard(root, { port, token, kind, bridge, extensions, features, alivePort })
   return {
     state,
     hero: HERO,

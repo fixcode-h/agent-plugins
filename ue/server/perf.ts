@@ -20,6 +20,7 @@ import {
   withoutLuaChannels,
 } from './perf/lua-trace.ts'
 import { runOp, type OpCtx } from './ops.ts'
+import { ask } from './ask.ts'
 import { withGrant } from './confirm-grants.ts'
 import { hasUnLua } from './lua/unlua-detect.ts'
 import type { Actor, UeProject } from './types.ts'
@@ -185,22 +186,21 @@ async function luaChannels(
 /**
  * 抓取的权限在这里按「一次抓取」问一遍（卡片上写清种类和时长），之后发给 UE 的控制台命令不再逐条确认：
  * 把这一次调用的运行时权限当成可写交给 runOp，操作记录里发起人不变。只读权限直接拒绝。
+ * internalConsole：这些命令是这里自己拼的，不是 Agent 要执行的。面板外的 Agent 不为它再问一遍「执行控制台命令」，
+ * 到时间自动停那次更是没人可问，问了就停不下来。record 里 Agent 写的命令不走这里，照样要问
  */
 async function allow(ctx: OpCtx, title: string, detail: string): Promise<OpCtx> {
   if (ctx.actor.kind !== 'agent') return ctx
   const { runtime } = ctx.project.perms
   if (runtime === 'read')
     throw new BridgeError(t('UE 页「权限与设置」里 Agent 对运行时是只读，不能执行：{what}', { what: title }))
-  if (runtime === 'ask') {
-    if (!ctx.confirm) throw new BridgeError(t('这一步要你确认，但这次调用不在对话里，没法弹出确认卡片'))
-    const r = await ctx.confirm(withGrant('perf-capture', { title, detail }))
-    if (!r.allow) throw new BridgeError(t('你拒绝了：{msg}', { msg: r.message || title }))
-  }
+  if (runtime === 'ask') await ask(ctx, withGrant('perf-capture', { title, detail }))
   return granted(ctx)
 }
 
 const granted = (ctx: OpCtx): OpCtx => ({
   ...ctx,
+  internalConsole: true,
   project: { ...ctx.project, perms: { ...ctx.project.perms, runtime: 'write' } },
 })
 
@@ -390,7 +390,8 @@ export async function stopCapture(ctx: OpCtx, id?: string, auto = false) {
 
 /** 书签：往 CSV 里写一个事件（引擎的 CsvEvent 命令），面板这边同时记一份时间，引擎没写进去时也能按时间切段 */
 export async function markCapture(ctx: OpCtx, name: string, shot = false) {
-  const label = name.trim().replace(/[\s,;"]+/g, '_')
+  // 竖线也要换掉：控制台会把它后面的当成另一条命令执行
+  const label = name.trim().replace(/[\s,;"|]+/g, '_')
   if (!label) throw new BridgeError(t('书签要有名字'))
   const active = await readActive(ctx.project.id)
   const item = active[0]

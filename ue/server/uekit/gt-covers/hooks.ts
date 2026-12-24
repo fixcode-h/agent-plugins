@@ -91,12 +91,8 @@ export function calledFns(code: string): string[] {
 
 const isLuaTool = (name = '') => /(^|_)ue_lua$/.test(name)
 
-export function coversBeforeLua(input: HookInput): HookOutput | undefined {
-  const tool = input.tool
-  if (!tool || !isLuaTool(tool.name)) return undefined
-  const p = pendingOf(input.task.id)
-  if (!p || p.luaReminded || settled(input.task.id)) return undefined
-  const a = tool.input ?? {}
+/** 这次 ue_lua 有没有调非只读的函数（开界面、发协议、改数据）：只取值、打印的不算在手搓验证 */
+export function touchesGame(a: Record<string, unknown>): boolean {
   const action = typeof a.action === 'string' && a.action ? a.action : 'exec'
   const fns =
     action === 'exec' && typeof a.code === 'string'
@@ -104,7 +100,15 @@ export function coversBeforeLua(input: HookInput): HookOutput | undefined {
       : action === 'call' && typeof a.lua === 'string'
         ? [a.lua.split(/[.:]/).pop() ?? '']
         : []
-  if (!fns.some((f) => f && !READ_FN.test(f))) return undefined
+  return fns.some((f) => !!f && !READ_FN.test(f))
+}
+
+export function coversBeforeLua(input: HookInput): HookOutput | undefined {
+  const tool = input.tool
+  if (!tool || !isLuaTool(tool.name)) return undefined
+  const p = pendingOf(input.task.id)
+  if (!p || p.luaReminded || settled(input.task.id)) return undefined
+  if (!touchesGame(tool.input ?? {})) return undefined
   p.luaReminded = true
   const list = [...p.scenarios.values()].slice(0, 3).map(runLine).join('；')
   if (isParentTask(input.task))

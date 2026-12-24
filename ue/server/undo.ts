@@ -2,32 +2,40 @@ import { undo } from './actions.ts'
 import { readHistory } from './history.ts'
 import { info, liveCards } from './instances.ts'
 import type { OpCtx } from './ops.ts'
+import { isRuntimeChange, RESTORE_OP } from './safety/touched.ts'
 import type { HistoryItem, UeProject } from './types.ts'
 
 /**
  * 「还在生效」的运行时修改：能撤回、没撤回过，当时的进程还在、当时的世界（PIE 世界）也还在。
  * PIE 停了世界就没了，改的值跟着消失，不算还在生效（撤回也会失败），所以不列进一键撤回。
+ * 资源改动不算：一键撤回以前连改好、存好的蓝图也一起撤了（体检 P13），它们只能在记录里一条条撤
  */
 export async function liveKeys(p: UeProject) {
-  const cards = (await liveCards(p.root)).filter((c) => c.kind !== 'background')
-  const insts = await Promise.all(cards.map(info))
-  const worlds = new Map(insts.map((i) => [i.pid, new Set(i.worlds.map((w) => w.id))]))
-  return (it: HistoryItem) =>
-    !!it.ok &&
-    !!it.undo &&
-    !it.undone &&
-    it.pid !== undefined &&
-    worlds.has(it.pid) &&
-    (!it.world || !!worlds.get(it.pid)?.has(it.world))
+  const canUndo = await undoable(p)
+  return (it: HistoryItem) => canUndo(it) && isRuntimeChange(it)
 }
 
-/** 网页的操作记录：每条带上 live（还在生效、能撤回） */
+/** 记录里这一条现在点「撤回」能不能成 */
+async function undoable(p: UeProject) {
+  const cards = await liveCards(p.root)
+  const insts = await Promise.all(cards.map(info))
+  const worlds = new Map(insts.map((i) => [i.pid, new Set(i.worlds.map((w) => w.id))]))
+  return (it: HistoryItem) => {
+    // 保存了一半失败的那条（ok=false）也带着备份，能还原
+    if (!it.undo || it.undone) return false
+    if (it.undo.op === RESTORE_OP) return true
+    if (!it.ok || it.pid === undefined || !worlds.has(it.pid)) return false
+    return !it.world || !!worlds.get(it.pid)?.has(it.world)
+  }
+}
+
+/** 网页的操作记录：每条带上 live（现在能撤回）、runtime（改的是正在运行的 UE，「全部撤回」只管这些） */
 export async function historyWithLive(p: UeProject) {
-  const isLive = await liveKeys(p)
+  const isLive = await undoable(p)
   return (await readHistory(p.id))
     .slice(-1000)
     .reverse()
-    .map((it) => ({ ...it, live: isLive(it) }))
+    .map((it) => ({ ...it, live: isLive(it), ...(isRuntimeChange(it) && { runtime: true }) }))
 }
 
 /**

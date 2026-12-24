@@ -6,7 +6,7 @@
 
 - **输入框附件**（`web/index.tsx`，面板插件接口 6 的 `attachmentIntakes`）：视频作为卡片留在输入框、只引用原路径，点卡片打开截帧弹窗（`web/src/components/video/VideoFramesDialog.tsx`），选好的帧记在卡片上，发送时换成帧图片。
 - **服务端**（`server/index.ts`）：截帧、FFmpeg 下载、增强的接口挂在 `/api/plugins/video/api/video/`；数据在面板数据目录的 `video/`（FFmpeg 和设置）、`video-frames/`（截帧记录），和面板自带时同一个位置。
-- **Agent 工具**：MCP 服务 `video`，工具 `video_frames`，只在用户在聊的对话里提供，帧写进这个对话自己的 attachments/ 目录。
+- **Agent 工具**：MCP 服务 `video`，工具 `video_frames`，只在用户在聊的对话里提供，帧写进这个对话自己的 attachments/ 目录。面板外的 Claude Code / Codex 在面板「挂载到 Agent」里勾了「视频截帧」也能调（面板 ADR 0114，要开着面板），帧写进面板给那个会话的目录。
 - 画面增强只用 FFmpeg（放大锐化、去噪点）；以前接的面板本机 ComfyUI 2026-12-10 随面板一起删掉。
 
 ## 代码布局

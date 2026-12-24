@@ -124,12 +124,12 @@ export function gptImageApi(d: RoutesDeps) {
       return c.json({ error: d.t('浏览器扩展没连上，到浏览器的扩展管理页手动点「重新加载」') }, 409)
     return c.json({ ok: true })
   })
-  // 插件带的技能：插件页列出来，每个可以用面板的「安装到 Agent」弹窗装到某个 Agent（面板 ADR 0100）。
+  // 插件带的技能：插件页列出来；面板外要用，去「挂载到 Agent」连生图工具一起勾（面板 ADR 0113）。
   // 包里带几个技能就列几个（gpt-image、material-from-reference……），加技能不用改这里和页面
   app.get('/skills', (c) => c.json({ skills: bundledSkills(d.skillsRoot()).map(({ dir: _d, ...x }) => x) }))
   // 以前插件页自己装进 Claude Code；旧页面还在调时说清楚改去哪
   app.post('/skill/install', (c) =>
-    c.json({ error: d.t('插件页改成用「安装到 Agent…」选一个 Agent 装，刷新插件页再试') }, 410),
+    c.json({ error: d.t('插件页改成在「设置 → Agent → 挂载到 Agent」里连生图工具一起勾，刷新插件页再试') }, 410),
   )
   // 接入其他 Agent 改到面板统一管（设置 →「MCP」→ GPT 生图，面板 ADR 0098）；旧页面还在调时说清楚改去哪
   const moved = (c: Context) =>

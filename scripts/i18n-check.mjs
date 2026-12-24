@@ -42,6 +42,11 @@ function manifestStrings(m) {
     for (const o of s.options ?? []) out.add(o.label)
   }
   for (const v of Object.values(m.toolNames ?? {})) out.add(v)
+  // 挂载声明（面板「面板外的 Agent」页的一行说明和工具组名）：界面上显示，和参数说明一样要有英文
+  for (const v of Object.values(m.mount?.skills ?? {})) if (v.desc) out.add(v.desc)
+  // 「外面能做什么」那张表的行名和说明（mount.perms，面板 ADR 0114）也是同一页上的
+  for (const g of [...(m.mount?.tools ?? []), ...(m.mount?.perms ?? [])])
+    for (const k of ['label', 'desc']) if (g[k]) out.add(g[k])
   return out
 }
 

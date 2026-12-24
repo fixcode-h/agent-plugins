@@ -114,19 +114,25 @@ export function TargetChips({ bar = false }: { bar?: boolean } = {}) {
         )}
         {bg && (
           <Chip
-            tone={bg.bg.running ? 'ok' : bg.bg.starting ? 'run' : bg.bg.error ? 'danger' : 'muted'}
+            tone={
+              bg.bg.error ? 'danger' : bg.bg.running ? 'ok' : bg.bg.starting ? 'run' : bg.bg.note ? 'warn' : 'muted'
+            }
             busy={bg.bg.starting || bg.busy}
             onClick={
               bg.bg.running || bg.bg.starting ? () => bg.act('stop') : !bg.live ? () => bg.act('start') : undefined
             }
             title={
-              bg.bg.running || bg.bg.starting
-                ? t('后台编辑器运行中{pid}。点一下关掉：正在做的导入导出会中断', {
-                    pid: bg.bg.pid ? ` · PID ${bg.bg.pid}` : '',
-                  })
-                : bg.bg.error
-                  ? t('后台编辑器出错：{e}。点一下重新启动', { e: bg.bg.error })
-                  : t('后台编辑器没开。点一下启动：编辑器没开时读资源、导入导出用；首次 30–60 秒，占 2–6 GB 内存')
+              bg.bg.running && bg.bg.error
+                ? bg.bg.error
+                : bg.bg.running || bg.bg.starting
+                  ? t('后台编辑器运行中{pid}。点一下关掉：正在做的导入导出会中断', {
+                      pid: bg.bg.pid ? ` · PID ${bg.bg.pid}` : '',
+                    })
+                  : bg.bg.error
+                    ? t('后台编辑器出错：{e}。点一下重新启动', { e: bg.bg.error })
+                    : bg.bg.note
+                      ? bg.bg.note
+                      : t('后台编辑器没开。点一下启动：编辑器没开时读资源、导入导出用；首次 30–60 秒，占 2–6 GB 内存')
             }
           >
             {t('后台')}
@@ -134,6 +140,7 @@ export function TargetChips({ bar = false }: { bar?: boolean } = {}) {
         )}
       </div>
       {close.dialog}
+      {bg?.dialog}
     </section>
   )
 }

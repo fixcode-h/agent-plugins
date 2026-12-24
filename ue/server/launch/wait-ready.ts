@@ -13,7 +13,7 @@ import { launchProgress } from './track.ts'
  * 读的是本机文件（名片），每秒看一次，不连 UE。最多等 timeoutMs，到点返回现在卡在哪，Agent 可以再等
  */
 export const WAIT_READY_MAX_MS = 600_000
-const WAIT_READY_DEFAULT_MS = 180_000
+export const WAIT_READY_DEFAULT_MS = 180_000
 
 export interface ReadyResult {
   ready: boolean
@@ -28,14 +28,20 @@ export interface ReadyResult {
   hint?: string
 }
 
-export async function waitEditorReady(p: UeProject, timeoutMs = WAIT_READY_DEFAULT_MS, signal?: AbortSignal) {
+export async function waitEditorReady(
+  p: UeProject,
+  timeoutMs = WAIT_READY_DEFAULT_MS,
+  signal?: AbortSignal,
+  /** 开着两个编辑器时等哪一个 */
+  pid?: number,
+) {
   const ms = Math.min(Math.max(Number(timeoutMs) || WAIT_READY_DEFAULT_MS, 1000), WAIT_READY_MAX_MS)
   const begin = Date.now()
   const waited = () => Math.round((Date.now() - begin) / 1000)
   // 查「有没有在启动」要问 VS、列进程，不便宜：5 秒查一次
   let nextStartCheck = begin + 20_000
   for (;;) {
-    const card = (await liveCards(p.root)).find((x) => x.kind === 'editor')
+    const card = (await liveCards(p.root)).find((x) => x.kind === 'editor' && (!pid || x.pid === pid))
     if (card && cardReady(card))
       return { ready: true, pid: card.pid, readyAt: card.readyAt, waited: waited() } as ReadyResult
     const lp = launchProgress(p.id)

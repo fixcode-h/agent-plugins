@@ -59,9 +59,9 @@ export const UE_GUIDES: Record<string, Guide> = {
     title: '改属性',
     summary: '改对象或资源的属性，数组 / 集合 / 映射加删元素、新建内嵌子对象，UnLua 的简单字段，可以 ue_undo 撤回',
     useWhen:
-      '验证改一个数值能不能修好问题、调整资源默认值、给数组或映射加删一项、给实例化属性新建子对象（如输入触发器）时；资源的修改之后要 ue_save 才写盘；同一处修改作用到多个资源用 paths / select 一次改',
+      '验证改一个数值能不能修好问题、调整资源默认值、给数组或映射加删一项、给实例化属性新建子对象（如输入触发器）时；拿不准值写得对不对先 dryRun=true 看改前改后；资源的修改之后要 ue_save 才写盘；同一处修改作用到多个资源用 paths / select 一次改',
     avoidWhen:
-      'Lua 里的表和函数用 ue_lua；改蓝图逻辑用 ue_blueprint；结果提醒资源由 AssetForge 配置管着时，要保留的改动改配置再 ue_forge import',
+      'Lua 里的表和函数用 ue_lua；改蓝图逻辑、只在这个蓝图里改父蓝图继承来的组件用 ue_blueprint；结果提醒资源由 AssetForge 配置管着时，要保留的改动改配置再 ue_forge import',
     group: RUN,
   },
   ue_lua: {
@@ -91,7 +91,7 @@ export const UE_GUIDES: Record<string, Guide> = {
     title: '资源读写',
     summary: '资源的通用读写、改名移动、引用关系和 DataTable 的行',
     useWhen:
-      '查资源信息和引用、改 DataTable、新建 / 改名 / 移动资源时；修改只在编辑器里，ue_save 才写盘；多个资源一起 describe / refs / 改名 / 删除用 paths、items 或 select 一次调',
+      '查资源信息和引用、改 DataTable、新建 / 改名 / 移动资源时；改内容只在编辑器里，ue_save 才写盘，改名和删除当场写盘；多个资源一起 describe / refs / 改名 / 删除用 paths、items 或 select 一次调',
     avoidWhen:
       '蓝图的图和变量用 ue_blueprint；单个属性用 ue_get / ue_set；结果提醒资源由 AssetForge 配置管着时，改 DataTable 等要保留的修改改配置再 ue_forge import，改名删除要同步改配置',
     group: ASSET,
@@ -100,15 +100,16 @@ export const UE_GUIDES: Record<string, Guide> = {
     title: '蓝图',
     summary: '由粗到细读蓝图（大纲、伪代码、节点），按操作列表改图和变量',
     useWhen:
-      '要看懂或修改蓝图逻辑时：先 outline，再 graph 读伪代码，改完 ue_compile；多个蓝图读大纲或做同一组修改时用 paths / select 一次调，不要逐个调',
+      '要看懂或修改蓝图逻辑时：先 outline，再 graph 读伪代码（看清要接的那条执行线现在连着谁），改动大的先 dryRun，改完直接 ue_save（会先编译）；多个蓝图读大纲或做同一组修改时用 paths / select 一次调，不要逐个调',
     avoidWhen:
       '跨蓝图搜调用点用 ue_find kind=node；只改类默认值用 ue_set；结果提醒蓝图由 AssetForge 配置管着时，改完用 ue_forge export 写回配置，否则下次导入会被覆盖',
     group: ASSET,
   },
   ue_save: {
     title: '保存资源',
-    summary: '先编译要保存的蓝图，全部通过才写回磁盘（P4 项目自动签出）',
-    useWhen: '资源和蓝图改完、要让修改留下来时；蓝图不用先 ue_compile，ue_save 会先编译，编不过整批不存并返回错误',
+    summary: '先编译要保存的蓝图，全部通过才写回磁盘（P4 项目自动签出，写之前留一份原来的文件）',
+    useWhen:
+      '资源和蓝图改完、要让修改留下来时；不写 packages 只存这个对话改过的，要存子对话改好没存的就写明 packages（会请用户确认）；蓝图不用先 ue_compile，ue_save 会先编译，编不过整批不存并返回错误；存错了 ue_undo 能还原',
     avoidWhen: '只是试验数值时别存，用 ue_undo 撤回即可',
     confirms: true,
     group: ASSET,
@@ -160,8 +161,8 @@ export const UE_GUIDES: Record<string, Guide> = {
   },
   ue_undo: {
     title: '撤回修改',
-    summary: '列出本对话做过的修改，按顺序撤回运行时修改和没保存的资源修改',
-    useWhen: '试验性的修改要还原、改错了要回退时；不写 id 先看记录',
+    summary: '列出本对话做过的修改，撤回运行时修改、没保存的资源修改，还原保存或删除之前的文件',
+    useWhen: '试验性的修改要还原、改错了要回退时，存错、删错了也用它；不写 id 先看记录',
     group: EDITOR,
   },
   ue_perf: {
@@ -195,7 +196,7 @@ export const UE_GUIDES: Record<string, Guide> = {
     title: '游戏测试',
     summary: '写、校验、跑 GameTest 测试脚本，看报告',
     useWhen:
-      '用户明确要求在游戏里验证时用，没要求不跑、也不调 run 去问：先 look what=covers changed=[改过的文件] 找覆盖改动的回归脚本，有就照原样 run → job → report，report.succeeded 为 true 才算通过（技能 ue-gametest-verify），不用 ue_lua 调接口手搓验证；用户要复现操作、补测试时新写（UE 项目不跑引擎的 Automation RunTests，在游戏里验证用它；用户要求了就直接 run，普通对话里第一次 run / step 会弹授权卡请用户确认，不用再用文字问一遍，拒绝了就只编译）：先 look what=props / widgets / vars / api 查对象的属性和推荐标识、部件名、变量和接口，按技能 ue-gametest-authoring 写 v5 脚本（schemaVersion 5，对象引用 {class, in?, ident} + 部件 {obj, part}，属性路径 @/子控件.属性、@.属性、@#Lua字段、@:状态；每一步写中文 title（很短的节点名称）和 note（详细说明）；被测链路要用的配置先补齐；obj.call / api 只准备状态，被测链路按正常游戏流程走界面（按交互键、点对话选项），对象判断或表达式检查），validate 过了再 run，job（在工具里等进度）/ report 看结果，失败读 payload.evidence；通过的放进 regression/ 打标签、顶层写 covers（覆盖的代码路径通配），以后 run tag=… 回归。用户刚在 GM 页调过、想把那几下写进测试时 look what=gmRecent 拿现成的 gm.run 步骤；不知道用哪个属性区分同类对象时 look what=props 看 score 和 suggest，游戏开着时 inspect 指着看；validate 报 schema_old / settings_old / path_old 时按新写法重写（旧格式不迁移）',
+      '用户明确要求在游戏里验证时用，没要求不跑、也不调 run 去问：先 look what=covers changed=[改过的文件] 找覆盖改动的回归脚本，有就照原样 run → job → report，report.succeeded 为 true 才算通过，不用 ue_lua 调接口手搓验证；用户要复现操作、补测试时新写（UE 项目不跑引擎的 Automation RunTests，在游戏里验证用它；用户要求了就直接 run，普通对话里第一次 run / step 会弹授权卡请用户确认，不用再用文字问一遍，拒绝了就只编译）：先 look what=props / widgets / vars / api 查对象的属性和推荐标识、部件名、变量和接口，按技能 ue-gametest-authoring 写 v5 脚本（schemaVersion 5，对象引用 {class, in?, ident} + 部件 {obj, part}，属性路径 @/子控件.属性、@.属性、@#Lua字段、@:状态；每一步写中文 title（很短的节点名称）和 note（详细说明）；被测链路要用的配置先补齐；obj.call / api 只准备状态，被测链路按正常游戏流程走界面（按交互键、点对话选项），对象判断或表达式检查），validate 过了再 run，job（在工具里等进度）/ report 看结果，失败读 payload.evidence；通过的放进 regression/ 打标签、顶层写 covers（覆盖的代码路径通配），以后 run tag=… 回归。用户刚在 GM 页调过、想把那几下写进测试时 look what=gmRecent 拿现成的 gm.run 步骤；不知道用哪个属性区分同类对象时 look what=props 看 score 和 suggest，游戏开着时 inspect 指着看；validate 报 schema_old / settings_old / path_old 时按新写法重写（旧格式不迁移）',
     avoidWhen:
       '不要让用户去录制，能从代码写就自己写；只读运行时数值用 ue_get，找 Actor 用 ue_find，只截图用 ue_screenshot，只开停 PIE 用 ue_editor，只敲一条命令用 ue_console——要写进报告、能回放时才用对应的脚本步骤；click 自带等待，不要在前面插 wait seconds；Lua 不用 ue_lua 求值绕过脚本，写进脚本的 Lua 节点或函数库（luafn），不往项目里加测试 Lua 文件或接口；不在对象调用和 Lua 里调被测链路的函数、替玩家操作或运行时改配置；不要再写 v3 的选择器字符串（WBP_X:Root/Btn）和 invoke / widget.close，用引用和 obj.*；不要只改旧脚本的版本号冒充新格式，按新写法重写',
     // 普通对话里第一次 run / step 弹授权卡（self-test-gate.ts）
@@ -206,7 +207,7 @@ export const UE_GUIDES: Record<string, Guide> = {
     title: 'VS 调试会话',
     summary: '用 VS 自带的调试器启动、附加、停止、编译 UE，暂停、继续、单步，等它停下',
     useWhen:
-      '要查 C++ 逻辑在哪一步出错、某个函数有没有被调到、参数和成员当时是什么值，或者 UE 崩溃 / check / ensure 要看现场时：没在调试就 start（要看全局部变量用 configuration=DebugGame Editor）或 attach 到已开的编辑器，下好断点后用 ue_gametest run、ue_console、PIE 触发，再 wait 等停下；改了 C++ 要复测时 stop → build（wait 看 buildErrors）→ start',
+      '要查 C++ 逻辑在哪一步出错、某个函数有没有被调到、参数和成员当时是什么值，或者 UE 崩溃 / check / ensure 要看现场时：没在调试就 start（要看全局部变量用 configuration=DebugGame Editor）或 attach 到已开的编辑器，下好断点后用 ue_console、ue_gm、PIE 触发（用户明确要求跑测试时才用 ue_gametest run），再 wait 等停下；改了 C++ 要复测时 stop → build（wait 看 buildErrors）→ start',
     avoidWhen:
       '只看运行时属性值用 ue_get、看报错用 ue_log，不必挂调试器；只改了已加载模块的函数体用 ue_editor livecoding，不用 stop / build；UE 停在断点时进程冻住、所有 ue_* 工具都不通，先 continue 再用它们；Lua 逻辑用 ue_lua 的 snap',
     confirms: true,

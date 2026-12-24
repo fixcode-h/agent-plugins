@@ -1,5 +1,6 @@
 import { SlidersHorizontal, X } from 'lucide-react'
 import { op, useLoad } from '../../../api.ts'
+import { needsOverride } from '../../../bp-comps.ts'
 import type { Comp } from '../../../CompTree.tsx'
 import { useUe } from '../../../ctx.tsx'
 import { PropMarksCtx } from '../../../details/marks.ts'
@@ -23,15 +24,17 @@ export function BpDetails({
   node,
   onNode,
   onOpen,
+  onOwned,
   hint,
   marks,
 }: Pick<LayoutProps, 'path' | 'onOpen' | 'hint' | 'marks'> & {
   comp?: Comp
   node: string
   onNode: (id: string) => void
+  /** 改了继承来的组件，当前蓝图多了自己的一份：重读组件树 */
+  onOwned: () => Promise<unknown>
 }) {
   if (node) return <NodePins path={path} id={node} onNode={onNode} />
-  const target = comp?.path ?? path
   return (
     <Card
       className="ue:min-h-0 ue:flex-1"
@@ -45,7 +48,20 @@ export function BpDetails({
       bodyClass="ue:flex ue:min-h-0 ue:flex-col"
     >
       <PropMarksCtx.Provider value={comp ? null : (marks ?? null)}>
-        <Props key={target} path={target} bar noFns onOpen={onOpen} readOnlyHint={hint} />
+        <Props
+          // 按组件名、不按模板路径：继承来的组件改完会换成自己那份，路径变了还是同一个，搜索和展开的分类要留着
+          key={comp ? `${path}#${comp.name}` : path}
+          path={comp?.path ?? path}
+          bar
+          noFns
+          onOpen={onOpen}
+          readOnlyHint={hint}
+          inherited={
+            comp?.inherited && comp.owner
+              ? { bp: path, name: comp.name, owner: comp.owner, own: !needsOverride(comp), reread: onOwned }
+              : undefined
+          }
+        />
       </PropMarksCtx.Provider>
     </Card>
   )

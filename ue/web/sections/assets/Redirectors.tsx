@@ -62,6 +62,10 @@ export function RedirectorDialog({ onFixed }: { onFixed?: (path: string) => void
   }, [path, project.id])
   if (!path) return null
   const refCount = new Set((list?.items ?? []).flatMap((i) => i.referencers.map((r) => r.package))).size
+  // 引用方里有改了没保存的：修的时候会一起存盘，要先让人知道是哪几个
+  const unsaved = [
+    ...new Set((list?.items ?? []).flatMap((i) => i.referencers.filter((r) => r.dirty).map((r) => r.package))),
+  ]
   const fixable = (list?.items ?? []).filter((i) => !i.broken).length
   const fix = () =>
     run('fix', async () => {
@@ -106,6 +110,14 @@ export function RedirectorDialog({ onFixed }: { onFixed?: (path: string) => void
             )}
             {project.vcs === 'p4' && ` ${t('P4 项目会先签出只读的文件，改动留在默认变更列表里，不提交。')}`}
             {list.more && ` ${t('一共 {n} 个，超过一次能修的数量：选更小的文件夹分批修。', { n: list.total })}`}
+          </Note>
+        )}
+        {unsaved.length > 0 && !done && (
+          <Note tone="warn">
+            {t('这 {n} 个引用方在编辑器里改了还没保存，修的时候会连那些修改一起存盘：{list}', {
+              n: unsaved.length,
+              list: unsaved.slice(0, 10).join('、'),
+            })}
           </Note>
         )}
         {done && (

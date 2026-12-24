@@ -140,6 +140,15 @@ export const isAssetPath = (p: string) =>
   !/\.Default__|_C$/.test(p) &&
   !isRuntimePath(p)
 
+/**
+ * 没跟着变的一处点开去哪：关卡里的实例就是它自己；子蓝图的类默认对象、组件模板打开那个蓝图（在它的页面上改）
+ */
+export const behindTarget = (at: string) => {
+  if (isRuntimePath(at)) return at
+  const pkg = at.split(/[.:]/)[0]
+  return `${pkg}.${pkg.split('/').pop()}`
+}
+
 /** 对象引用显示的名字：路径最后一段，去掉蓝图类的 _C 后缀 */
 export function refName(p: string) {
   const last = p.split(/[.:/]/).pop() || p

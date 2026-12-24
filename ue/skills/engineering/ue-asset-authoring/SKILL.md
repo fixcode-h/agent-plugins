@@ -12,7 +12,7 @@ metadata:
 
 面板「UE」页接入的项目里，对话有 `ue_*` 工具。资源和蓝图的读写不需要 PIE：编辑器开着就发给编辑器，没开时走后台编辑器（不开窗口，首次 30–60 秒）。后台编辑器默认不自动起：报「后台编辑器默认不自动启动」时，确实要读写资源就 `ue_editor action=background_start` 起一个，或请用户打开编辑器；编译和启动编辑器时面板会自动关掉它。
 
-所有修改只改内存并标脏，`ue_save` 才写回磁盘（按权限请用户确认，P4 项目先签出）。
+改内容（属性、蓝图、数据表、新建、复制）只改内存并标脏，`ue_save` 才写回磁盘（P4 项目先签出，写之前留一份原来的文件）。**改名和删除不一样：当场就写盘**，连引用它的资源也一起存。
 
 ## 地址
 
@@ -27,8 +27,8 @@ metadata:
 - **优先用 `select` 按条件选，不要把资源名逐个列进 `paths`**：`paths` / `items` 逐个列出超过上限（默认 20 个，用户可在 UE 插件设置里改）时这次调用直接被拦下、不执行；`select` 不限个数。每项参数各不相同（比如按表给 300 个蓝图各设不同的值）又超过上限时，把 items 写成 JSON 文件（`[{"path": "/Game/...", "value": ...}]`，放进 `Saved/AgentPanel/` 或项目里的临时目录），用 `itemsFile=<路径>` 传。关卡里的 Actor 用 `select={kind:"actor", class, tag}`。
 - `select` 的条件可以组合，在资源注册表里筛、不加载资源：`path` 目录（可给目录数组；`recursive=false` 不含子目录）、`class` 资源类型（Blueprint、WidgetBlueprint、DataTable…）、`parent` 蓝图父类（含间接继承，C++ 类认整条继承链）、`name` / `exclude` 名字通配符（`"*_Boss"`、`["BP_Old*", "*_Test"]`；带 `/` 时比对路径，如 `"/Game/Enemies/Legacy/*"`）、`prefix` 名字前缀、`tags` 注册表标签。例：某目录下所有继承 BP_EnemyBase、名字不以 _Old 结尾的蓝图改 MaxHP：`ue_set select={path:"/Game/Characters", class:"Blueprint", parent:"BP_EnemyBase", exclude:"*_Old"} prop=MaxHP value=200`。拿不准选中了哪些时先 `dryRun=true` 看清单；只想列出选中了哪些、不做操作用 `ue_find kind=asset select={...}`（`select` 是参数不是 action，没有 `ue_asset action=select`）。
 - 例：一批蓝图的根组件改成静态：`ue_set paths=["/Game/A.A_C:DefaultSceneRoot_GEN_VARIABLE", "/Game/B.B_C:DefaultSceneRoot_GEN_VARIABLE"] prop=Mobility value="Static"`；路径规律一样时用 `select` + `items` 里的 `{name}` 占位符。
-- 一个蓝图里多个组件改同一个属性：`ue_blueprint action=edit` 的 `setProperty` 给 `name` 名字数组、通配符或 `componentClass`，多个属性用 `props`。
-- 写操作先整批演练，全部通过才真改，失败自动撤回整批；`where` 只改当前值对得上的；`retry=<上一批作业号>` 只重做没成的；改完直接 `ue_save`：它先编译要保存的蓝图，全部通过才保存。
+- 一个蓝图里多个组件改同一个属性：`ue_blueprint action=edit` 的 `set_component` 给 `name` 名字数组、通配符或 `componentClass`，多个属性用 `props`；类默认值用 `set_default`。
+- 写操作先整批演练，全部通过才真改，失败自动撤回整批（撤不了的，如改名、删除、新建，会停在出错的地方并列出已经做了哪些）；`where` 只改当前值对得上的；`retry=<上一批作业号>` 只重做没成的；改完直接 `ue_save`：它先编译要保存的蓝图，全部通过才保存。
 - 报「UELink 不支持批量」时才逐个调，并提醒用户在 UE 页升级 UELink 后本地编译；`name` / `exclude`、多个目录、C++ 父类整条继承链、`select` 超过 2000 个要 UELink 2.15。
 
 ## 读：由粗到细
@@ -48,10 +48,10 @@ metadata:
 
 工作循环：
 
-1. `outline` + `graph` 读要改的部分。
+1. `outline` + `graph` 读要改的部分。看清三件事：要接的执行线现在连着谁、同名事件是不是已经有了、组件是自己的还是从父蓝图继承来的。
 2. 要放的节点不是 `call / get / set / branch / sequence / cast / self / event / custom_event / macro` 这几种时，先 `action=node_search query=<关键字>` 拿 `spawner`。
 3. `edit` 带 `dryRun=true` 演练：真实执行并编译，返回每步结果和编译错误，然后取消。
-4. 演练没问题再正式 `edit`。返回里 `compile.nodes` 是挂在节点上的错误（带图名和节点 id），`compile.messages` 是编译器原话，`compile.affected` 是受影响的子类和调用方。有错按节点 id 接着修，不要重来一遍。
+4. 演练没问题再正式 `edit`。看结果里有没有 `broke`（顶掉或断开了哪些原来的连线）：不是你要断的就接回去。返回里 `compile.nodes` 是挂在节点上的错误（带图名和节点 id），`compile.messages` 是编译器原话，`compile.affected` 是受影响的子类和调用方。有错按节点 id 接着修，不要重来一遍。
 5. 改完要确认时 `ue_compile path=<蓝图>`（结果算进对话的完成依据，没通过时对话不能结束）。
 6. 给用户说明改了什么，再 `ue_save packages=[...]`：它先把这些蓝图编一遍，全部通过才签出、写盘；有编不过的整批不保存并返回错误和节点，按节点 id 修好再存。不要先存再编：保存就会签出进 P4 变更列表。
 
@@ -78,6 +78,16 @@ metadata:
 
 要点：
 
+**不弄断原来的逻辑**（改坏蓝图多半坏在这里）：
+
+- 执行线一个输出只能接一处。往已经连着的线上加东西，是「插进去」不是「接过去」：A 原来接 B，要加 C，就接 A→C、C→B。`connect` 会顶掉原来的执行线时默认失败，并告诉你原来接着谁；确实不要原来那条才写 `replace: true`。
+- 事件一个蓝图里同名只有一个。`add_node` 事件时已经有了会返回原来那个节点（`existing: true`，`then` 是它现在接着谁）：从那条线的末尾或中间接，不要从事件重新接一条。
+- 删变量、组件、函数、节点之前先 `ue_find kind=node query=<名字>` 看谁在用。有节点在用时默认失败并列出图名和节点 id：先改掉那些用处再删，不要一上来就 `force: true`。
+- 加组件写 `parent` 说明挂在谁下面，不写就挂在场景根下面；要换掉场景根才写 `asRoot: true`。
+- `reparent` 换到不相干的类会丢继承来的变量和组件：先看失败信息里列的清单，和用户确认过再 `force: true`。
+
+其余：
+
 - `as` 是这一批里的临时名，同一批后面的操作用它引用新节点；下一批要用返回的节点 id。
 - 引脚名以节点为准：`add_node` 的结果里列出了这个节点所有引脚，`exec` / `then` / `self` / `return` 是通用别名。
 - 连线和手动拖线走同一个检查。连不上时返回的是编辑器给的原因，按原因改，不要换个写法硬试。类型不完全一样时编辑器会自动插转换节点，结果里的 `note` 会说明。
@@ -95,8 +105,11 @@ metadata:
 ## 撤回和保存
 
 - 没保存前：`ue_undo` 列出本对话的修改，从最近的一步开始按顺序撤；中间用户在编辑器里做了别的修改时会拒绝，这时告诉用户，不要绕过去。
-- 整个不要了：`ue_asset action=revert`。新建、复制、改名、删除不能自动撤回。
-- `ue_asset action=dirty` 看有哪些没保存；保存前把改动讲清楚。
+- 整个不要了：`ue_asset action=revert packages=[...]`，写明是哪些。里面有不是这个对话改的会先请用户确认，不要为了省事去放弃别人的改动。
+- 已经保存、已经删除的：每次写盘前面板都留了一份原来的文件（默认留 7 天），`ue_undo` 撤回那一条「保存」或「删除资源」就是还原。那之后文件又变过的不会还原，按提示先撤后面那次。改名没留重定向器时 `ue_undo` 会改回原名，留了的反向再改一次。
+- `ue_save` 不写 `packages` 只存这个对话改过的；别人没保存的会列在 `others` 里，不要顺手替用户存。你改过、但里面还有用户手动改的列在 `mixed` 里，也没有存：确实要一起存就在 `packages` 里写明，会请用户确认。
+- 编译没过时不会保存。返回里分清是这次改坏的还是本来就坏的：受影响的其他蓝图本来就编不过，和用户说一声再 `ignoreAffected: true`。
+- `ue_asset action=dirty` 看有哪些没保存（`mine` 是这个对话改的）；保存前把改动讲清楚。
 
 ## MCP 还是 Python
 

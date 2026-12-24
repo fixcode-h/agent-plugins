@@ -2,7 +2,8 @@
  * 给 Agent 的受控截帧工具 video_frames（用户 2026-11-07 拍板）：Agent 收不了视频，以前只能等用户在弹窗里截好帧发过来；
  * 现在它想看视频的某一段、某一秒时，可以自己调这个工具，面板用 FFmpeg 截出 PNG 放进这个对话的目录，返回路径让它去读。
  *
- * 受控的意思：只读视频不改视频；帧只写进这个对话自己的 attachments/ 目录（和用户发的图片同一个地方，Agent 本来就能读）；
+ * 受控的意思：只读视频不改视频；帧只写进 outDir（面板对话里是这个对话自己的 attachments/，和用户发的图片同一个地方，
+ * Agent 本来就能读；面板外的 Agent 是给它那个会话的目录，面板 ADR 0114）；
  * 一次最多 MAX 张；不碰用户在截帧弹窗里的截帧记录。
  */
 import { createHash } from 'node:crypto'
@@ -18,7 +19,6 @@ import {
   timeText,
   type AutoMode,
 } from '../../shared/video.ts'
-import { taskAttachDir } from '../task-files.ts'
 import { ffmpegBin, runFfmpeg } from './ffmpeg.ts'
 import { candidates, probe, sharpestNear, videoStat } from './frames.ts'
 
@@ -30,7 +30,7 @@ const text = (s: string, isError = false) => ({
   ...(isError ? { isError } : {}),
 })
 
-export async function callVideoTool(taskId: string, a: any, signal?: AbortSignal) {
+export async function callVideoTool(outDir: string, a: any, signal?: AbortSignal) {
   const file = typeof a?.path === 'string' ? a.path.trim() : ''
   if (!file || !isAbsolutePath(file)) return text('要给视频文件的绝对路径（path）', true)
   let full: string
@@ -53,7 +53,7 @@ export async function callVideoTool(taskId: string, a: any, signal?: AbortSignal
   if (!times.length) return text('没有可截的时间点：times 都超出了视频时长（' + timeText(info.duration) + '）', true)
   // 每个视频一个子目录（名字带路径哈希，同名视频不会混）
   const tag = createHash('sha1').update(full).digest('hex').slice(0, 8)
-  const dir = path.join(taskAttachDir(taskId), `video-${tag}`)
+  const dir = path.join(outDir, `video-${tag}`)
   await mkdir(dir, { recursive: true })
   const bin = await ffmpegBin()
   const out: { time: number; path: string }[] = []

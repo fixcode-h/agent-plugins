@@ -1,5 +1,6 @@
 import { isBatchArgs } from '../long-ops.ts'
 import { liveCards } from '../instances.ts'
+import { backgroundFor } from '../safety/targets.ts'
 import type { UeProject, Target } from '../types.ts'
 import { canOffline, runOffline } from './offline/index.ts'
 import { OfflineReadError } from './read.ts'
@@ -18,7 +19,10 @@ export async function offlineFirst(
 ): Promise<{ res?: Record<string, unknown>; why?: string }> {
   if (!readOnly || isBatchArgs(args) || !canOffline(op, args)) return {}
   if (target?.instance === 'background' || typeof target?.instance === 'number') return {}
-  if ((await liveCards(project.root)).some((x) => x.kind === 'editor')) return {}
+  // 后台编辑器开着时也问它：里面可能有改了没保存的，读磁盘拿到的是旧内容（体检 P07）。
+  // 指定了游戏、服务器进程的不会发给后台编辑器，照旧读磁盘
+  const cards = await liveCards(project.root)
+  if (cards.some((x) => x.kind === 'editor') || backgroundFor(cards, target)) return {}
   try {
     return { res: await runOffline(op, { project, args }) }
   } catch (e) {

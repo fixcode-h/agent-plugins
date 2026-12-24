@@ -7,13 +7,17 @@ import { backgroundState } from './editor.ts'
 import { unlinkedEditorPid } from './launch/bg-guard.ts'
 import { launchProgress } from './launch/track.ts'
 import { markUndone, readHistory, record } from './history.ts'
-import { BridgeError, bridgeVersionIn, info, liveCards } from './instances.ts'
+import { BridgeError, bridgeVersionIn, info, liveCards, pickOne } from './instances.ts'
 import { availableVersion } from './uelink.ts'
 import { projectJobs } from './jobs.ts'
 import { clearOfflineLog, levelMatches, logFile, type LogLine, logSize, searchFile } from './logs.ts'
 import { logTailOf } from './log-tail/registry.ts'
 import { markOf, readMarks, saveMark } from './log-clear/mark.ts'
+import { resumeJob } from './long-ops.ts'
 import { runOp, type OpCtx } from './ops.ts'
+import { undoWrite } from './safety/restore.ts'
+import { isRuntimeChange, RESTORE_OP } from './safety/touched.ts'
+import { alreadyUndone, isAlreadyUndone, undoResult } from './safety/undo-result.ts'
 import { runLuaGm } from './lua-gm/run.ts'
 import { hasUnLua } from './lua/unlua-detect.ts'
 import { readGm } from './store.ts'
@@ -80,14 +84,59 @@ export async function undo(ctx: OpCtx, id: string) {
   const items = await readHistory(ctx.project.id)
   const it = items.find((i) => i.id === id)
   if (!it) throw new BridgeError(t('操作记录里没有这一条（可能超过保留天数被清掉了）'))
+  // 面板外的会话只能撤自己做的：别人的（用户、面板里的对话、另一个会话）在那边看着，悄悄撤了他不知道
+  if (ctx.origin && !(it.actor.kind === 'agent' && ctx.actor.kind === 'agent' && it.actor.taskId === ctx.actor.taskId))
+    throw new BridgeError(
+      `没有撤回：这一条不是这次会话做的，是${it.actor.kind === 'user' ? '用户自己' : `「${it.actor.agent || it.actor.taskId}」`}做的。要撤就请用户到 UE 页的操作记录里撤`,
+    )
   if (it.undone) throw new BridgeError(t('这一条已经撤回过了'))
   if (!it.undo) throw new BridgeError(it.noUndo || t('这一条不能撤回'))
-  // 撤回发回原来那个进程：PIE 停了、进程退了就撤不回，原样报错
+  const by = ctx.actor.kind === 'user' ? 'user' : ctx.actor.taskId
+  // 保存、删除的撤回是把写盘前的文件放回去：编辑器关了、换了一次都能做
+  if (it.undo.op === RESTORE_OP) {
+    const res = await undoWrite(ctx, String(it.undo.args.dir ?? ''))
+    await markUndone(ctx.project.id, id, by)
+    return res
+  }
+  // 别的撤回发回原来那个进程：PIE 停了、进程退了就撤不回，原样报错
   const cards = await liveCards(ctx.project.root)
-  if (!cards.some((x) => x.pid === it.pid))
-    throw new BridgeError(t('当时的 UE 进程（{pid}）已经退出，运行时修改已经不在了，不用撤回', { pid: it.pid ?? '?' }))
-  const res = await runOp({ ...ctx, target: { instance: it.pid, world: it.world } }, it.undo.op, it.undo.args)
-  await markUndone(ctx.project.id, id, ctx.actor.kind === 'user' ? 'user' : ctx.actor.taskId)
+  if (!cards.some((x) => x.pid === it.pid)) {
+    const pid = it.pid ?? '?'
+    throw new BridgeError(
+      isRuntimeChange({ undo: it.undo })
+        ? t('当时的 UE 进程（{pid}）已经退出，运行时修改已经不在了，不用撤回', { pid })
+        : t(
+            '当时的 UE 进程（{pid}）已经退出，编辑器里的撤销记录没了：这一步之后没保存过的话，改动已经跟着丢了，不用撤回；保存过的话，撤回那一条「保存」就是还原到保存前',
+            { pid },
+          ),
+    )
+  }
+  const { op, args } = it.undo
+  // 撤的是「撤回」：等于把原来那处又改上了，算一处新的改动
+  const at = { ...ctx, undoOf: it.undoOf ? undefined : id, target: { instance: it.pid, world: it.world } }
+  const res = await runOp(at, op, args, 300000).then(
+    async (first) => undoResult(args, await settled(ctx, first)),
+    (e: Error) => {
+      // 用户自己按过 Ctrl+Z：想要的结果已经有了，不标上的话这一条永远显示能撤回，再点还是报错
+      if (op === 'asset.undo' && isAlreadyUndone(e.message)) return alreadyUndone()
+      throw e
+    },
+  )
+  await markUndone(ctx.project.id, id, by)
+  return res
+}
+
+/** 批量撤回是个作业：等它真做完（以前发出去就标成已撤回，体检 M07），每一项撤成没有由 undoResult 看 */
+async function settled(ctx: OpCtx, first: Record<string, unknown>) {
+  let res = first
+  const end = Date.now() + 600000
+  while (res.job && !res.batch) {
+    if (Date.now() > end)
+      throw new BridgeError(
+        [t('撤回还没做完（作业 {job}），等它做完再看', { job: String(res.job) }), res.stuck].filter(Boolean).join('\n'),
+      )
+    res = await resumeJob(ctx.project.id, String(res.job))
+  }
   return res
 }
 
@@ -223,7 +272,9 @@ export async function clearLogs(ctx: OpCtx, pids: number[] | undefined, backup: 
     })
     return { cleared: [{ file: logFile(ctx.project), offline: true }] }
   }
-  const pick = pids?.length ? cards.filter((x) => pids.includes(x.pid)) : cards.slice(0, 1)
+  // Agent 没说清哪个进程的：和别的操作一样选，开着两个编辑器时列出来（清空收不回）
+  const one = ctx.actor.kind === 'agent' && !pids?.length && (await pickOne(cards, ctx.target, { strict: true }))
+  const pick = one ? [one] : pids?.length ? cards.filter((x) => pids.includes(x.pid)) : cards.slice(0, 1)
   const cleared: unknown[] = []
   for (const card of pick) {
     const at = { ...ctx, target: { instance: card.pid } }

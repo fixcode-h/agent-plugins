@@ -3,6 +3,8 @@
  * 「我的蓝图」怎么分组、引脚和变量类型的配色。不带 React，单测（blueprint.test.ts）直接 import。
  */
 
+import type { ScsNode } from '../../../bp-comps.ts'
+
 export interface BpParam {
   name: string
   type: string
@@ -42,7 +44,7 @@ export interface BpDispatcher extends BpParam {
   inherited?: boolean
 }
 
-/** bp.outline 的回包里这个布局用到的部分（组件走 components 操作，编译结果给图表页） */
+/** bp.outline 的回包里这个布局用到的部分（组件树走 components 操作，编译结果给图表页） */
 export interface BpOutline {
   /** 编辑器没开、服务端直接读文件给的（server/uasset） */
   offline?: boolean
@@ -58,6 +60,8 @@ export interface BpOutline {
   dispatchers: BpDispatcher[]
   graphs: BpGraphBrief[]
   timelines: string[]
+  /** 这个蓝图自己加的组件：只用来补上 components 不给的「不会创建」的那些 */
+  components?: ScsNode[]
   compile?: { status: string; errors?: number; warnings?: number }
 }
 

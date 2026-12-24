@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
+import type { BgStop } from '../../server/editor-close/bg-stop.ts'
 import type { UeProject } from '../../server/types.ts'
 import { pget, ppost, useAction, useLoad } from '../api.ts'
 import { STACK } from '@panel/web/src/components/ui/split-pane'
 import { useUe } from '../ctx.tsx'
 import { h, t } from '../host.ts'
+import { useCloseBackground } from '../nav/close-background.tsx'
 import { Card, Confirm, PageHead } from '../ui.tsx'
 import { LuaBuildSettings } from './lua/BuildSettings.tsx'
 import { LuaSettings } from './lua/LuaSettings.tsx'
@@ -21,6 +23,11 @@ export function Bridge() {
   const { busy, run } = useAction()
   const [form, setForm] = useState(project)
   const [removing, setRemoving] = useState(false)
+  // 移除时先关后台编辑器：里面有没保存的、或它没有回应时和目标行的「后台」小块弹同一个框，选好了接着移除
+  const closing = useCloseBackground(
+    (discard) => ppost<BgStop>(project.id, 'remove', { uninstall: false, discard }),
+    () => route.go('main', ''),
+  )
   // 收藏文件的实际位置（文档根可能在项目外层的 ProjectDoc/docs），写在设置项下面
   const favFile = useLoad(() => pget<{ file: string }>(project.id, 'favorites'), [project.id])
   // gm.json 的实际位置（文档根由面板算，可能在项目外）
@@ -171,6 +178,7 @@ export function Bridge() {
                 size="sm"
                 variant="ghost"
                 className="ue:ml-auto ue:text-danger"
+                disabled={closing.busy}
                 onClick={() => setRemoving(true)}
               >
                 {t('从 UE 页移除这个项目')}
@@ -191,16 +199,14 @@ export function Bridge() {
         okText={t('移除')}
         danger
         onCancel={() => setRemoving(false)}
-        onOk={() =>
-          void run('remove', async () => {
-            setRemoving(false)
-            await ppost(project.id, 'remove', { uninstall: false })
-            route.go('main', '')
-          })
-        }
+        onOk={() => {
+          setRemoving(false)
+          closing.close()
+        }}
       >
         {t('只是不再在 UE 页里管理它，项目里装的桥接插件不会删除（要删先点「卸载」）。')}
       </Confirm>
+      {closing.dialog}
     </div>
   )
 }

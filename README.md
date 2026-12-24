@@ -22,6 +22,8 @@
 
 平时只有干活的对话用得上、说明又长的 MCP 工具，在 `McpTool` 上写 `deferFor: ['coordinate']`：协调器（只分派子对话的父对话）里不直接列出，收进面板的 more_tools，要用时照样能调；用法说明按 `run.parentMode` 换一份，别叫协调器直接调收起来的工具。参照 `ue/server/coordinator.ts`。旧面板不认这两个字段，全部直接列出。
 
+要让面板外的 Claude Code、Codex 也能用一个工具（面板 ADR 0114），三处一起写：工具（或面板动作）上的 `external`（归哪一行权限、离不离得开项目、对外的说明；`catalog()` 里的定义也要带），清单 `mount.tools` 里归进一组，清单 `mount.perms` 里有它那一行。执行中要确认的，`PluginConfirm.perm` 写同一行；必须每次单独问的不写。外面没有对话：先看 `run.origin`，不要拿 `taskId` 去读对话。旧面板忽略这些字段，不用为它升 `api`。参照 `ue/server/external/`、`tables/server/external.ts`。
+
 接口的类型在 `sdk/`（面板 `server/plugins/sdk.ts`、`web/src/plugins/sdk.ts` 的副本；`sdk/reconnect.ts` 是本仓库自己的：推送断过又连上时补取一次）。网页部分和面板共用 React：
 构建时把 `react` 系的 import 换成面板放在 `globalThis.__agentPanel` 上的那一份；样式只出用到的 Tailwind 工具类，颜色用面板的主题变量（`sdk/theme.css`）。
 类名要带插件自己的前缀（UE 插件是 `ue:`，写成 `ue:flex`、`ue:md:flex-row`）：插件样式表在面板之后加载，不带前缀的同名类会盖掉面板的响应式类，把面板的布局弄乱。构建时会检查：`index.css` 要写 `prefix(<前缀>)`，产物里的类只能是 `<前缀>:…` 或插件自己写的 `<前缀>-…`，不然构建失败。

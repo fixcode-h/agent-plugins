@@ -3,6 +3,7 @@ import { runOp, type OpCtx } from '../ops.ts'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { isBatch, itemsFromJson, keep, list, tooMany } from './select-filter.ts'
+import { selectProblem } from '../safety/select-check.ts'
 import { c } from '../util.ts'
 
 /** 关卡 Actor 的 select 一次最多（UELink 的 actors 操作上限） */
@@ -21,12 +22,17 @@ export type Targets = { paths: string[] } | { items: Record<string, unknown>[] }
  * 解析成 UELink 认的 paths / items：select 先按条件在资源注册表里搜（目录、类、父类、名字通配符、标签），不限个数；
  * paths / items 逐个列出的超过设置的上限时直接拦下（不执行），让 Agent 改用 select
  */
-export async function resolveTargets(a: Record<string, unknown>, ctx: OpCtx): Promise<Targets> {
+export async function resolveTargets(
+  a: Record<string, unknown>,
+  ctx: OpCtx,
+  /** 写操作：select 至少要有一个真正缩小范围的条件 */
+  write = false,
+): Promise<Targets> {
   // 每项参数各不相同、又超过逐个列出上限时：Agent 把 items 写成 JSON 文件只传路径，工具输入仍然很短（不限个数）
   if (typeof a.itemsFile === 'string') return { items: await readItemsFile(a.itemsFile, ctx.project.root) }
   if (Array.isArray(a.items)) return check({ items: a.items as Record<string, unknown>[] }, a.items.length, 'items')
   if (Array.isArray(a.paths)) return check({ paths: a.paths.map(String) }, a.paths.length, 'paths')
-  const paths = await selectPaths(a.select as Record<string, unknown>, ctx)
+  const paths = await selectPaths(a.select as Record<string, unknown>, ctx, write)
   if (!paths.length)
     throw new BridgeError(
       (a.select as Record<string, unknown>).kind === 'actor'
@@ -40,7 +46,9 @@ export async function resolveTargets(a: Record<string, unknown>, ctx: OpCtx): Pr
  * 按 select 选出的路径（资源或 kind="actor" 的关卡 Actor），没选中时是空数组：
  * 批量（resolveTargets）和只列出不操作的 ue_find kind=asset select 共用一套
  */
-export async function selectPaths(s: Record<string, unknown>, ctx: OpCtx): Promise<string[]> {
+export async function selectPaths(s: Record<string, unknown>, ctx: OpCtx, write = false): Promise<string[]> {
+  const why = selectProblem(s, write)
+  if (why) throw new BridgeError(why)
   // 关卡里的 Actor：按类、标签、名字前缀在世界里找（UELink 2.14 的 actors 筛选）
   if (s.kind === 'actor') {
     const res = await runOp(ctx, 'actors', {

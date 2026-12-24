@@ -2,9 +2,10 @@ import { clearLogs, logTail, logTargets, projectState, runMacro, undo } from './
 import { watchState } from './state-feed/feed.ts'
 import { watchLogs } from './log-tail/feed.ts'
 import { detect } from './detect.ts'
-import { closeBackground, ensureBackground, launchEditor, stopBackground } from './editor.ts'
+import { ensureBackground, launchEditor } from './editor.ts'
 import { launchOutcome } from './launch/track.ts'
 import { badges } from './badges.ts'
+import { stopByUser } from './editor-close/bg-stop.ts'
 import { closeInstance } from './editor-close/close.ts'
 import { clearHistory } from './history.ts'
 import { editFavs, readFavs } from './favorites.ts'
@@ -14,11 +15,14 @@ import { cancelJob, getJob } from './jobs.ts'
 import { buildProcs } from './build/procs.ts'
 import { killBuildProcs, watchBuildProcs } from './build/routes.ts'
 import { crashes } from './logs.ts'
-import { dangerousMatch, runOp, type OpCtx } from './ops.ts'
+import { runOp, type OpCtx } from './ops.ts'
+import { matchDanger } from './safety/danger.ts'
+import { saveAndWait } from './safety/save.ts'
 import { perfRoute } from './perf-api.ts'
 import { luaGmRoute } from './lua-gm/api.ts'
 import { luaBuildRoute } from './lua-build/api.ts'
 import { toolsRoute } from './editor-tools/api-tools.ts'
+import { PIE_START_MS } from './editor-tools/map.ts'
 import { extRoute } from './uekit/api-ext.ts'
 import { luaRoute } from './lua/api.ts'
 import { precheck } from './precheck.ts'
@@ -69,6 +73,9 @@ type Body = Record<string, unknown>
 async function body(req: Request): Promise<Body> {
   return ((await req.json().catch(() => ({}))) ?? {}) as Body
 }
+
+/** 网页没写超时时等多久：开 PIE 时 UELink 2.29 起会在请求里先把改过的蓝图编一遍，半分钟常常不够，编辑器在忙却报没有回应 */
+const opTimeout = (b: Body) => (b.op === 'pie' && (b.args as Body)?.action === 'start' ? PIE_START_MS : 30000)
 
 function userCtx(project: UeProject, b: Body): OpCtx {
   const target = b.target as Target | undefined
@@ -172,11 +179,14 @@ async function route(req: Request): Promise<Response> {
         }
         return json(await patchProject(project.id, patch))
       }
-      case 'POST remove':
+      case 'POST remove': {
+        // 先关后台编辑器再卸载：它占着插件的 DLL；关不成（有没保存的、问不到）时什么都还没动，网页弹框让你选
+        const stop = await stopByUser(project, b.discard === true)
+        if (!stop.ok) return json(stop)
         if (b.uninstall) await uninstall(project)
-        stopBackground(project.id)
         await removeProject(project.id)
         return json({ ok: true })
+      }
       case 'POST install': {
         const mode = b.mode === 'vcs' ? 'vcs' : 'local'
         const job = await install(project, mode, typeof b.prerelease === 'string' ? b.prerelease : '')
@@ -231,14 +241,22 @@ async function route(req: Request): Promise<Response> {
       case 'POST asset-diff/explain':
         return json(await explainDiff(project, b))
       case 'POST op':
-        return json(await runOp(ctx, String(b.op), (b.args as Body) ?? {}, Number(b.timeout) || 30000))
+        return json(await runOp(ctx, String(b.op), (b.args as Body) ?? {}, Number(b.timeout) || opTimeout(b)))
       case 'POST console': {
         const command = String(b.command ?? '').trim()
-        const rule = dangerousMatch(command)
+        const rule = matchDanger(command, String(c().config().dangerous ?? ''))
         if (rule && !ctx.confirmed) return json({ needConfirm: true, rule })
         await pushConsoleHistory(project.id, command)
         return json(await runOp(ctx, 'console', { command }))
       }
+      // 资源页「签出并保存」：和 ue_save 同一条路，先编译、全过才写盘（safety/save.ts）
+      case 'POST assets/save':
+        return json(
+          await saveAndWait(ctx, (b.packages as string[]) ?? [], {
+            compile: b.compile !== false,
+            ignoreAffected: b.ignoreAffected === true,
+          }),
+        )
       case 'POST undo':
         return json(await undo(ctx, String(b.id)))
       case 'GET history':
@@ -319,9 +337,8 @@ async function route(req: Request): Promise<Response> {
         return json({ items: await crashes(project) })
       case 'POST background':
         if (b.action === 'stop') {
-          // 按名片 PID 也关：面板上次运行时起的后台编辑器不是这次的子进程
-          await closeBackground(project, 'user')
-          return json({ ok: true })
+          // 里面有没保存的、问不到的：带回去让网页弹框（保存再关、丢掉、强制关闭），带 discard 再来
+          return json(await stopByUser(project, b.discard === true))
         }
         {
           // 网页点「启动后台编辑器」：要 30–60 秒，不等它就绪，进度看目标卡；马上能看出的错（编辑器开着、正在编译）等一下直接报
@@ -377,7 +394,8 @@ async function route(req: Request): Promise<Response> {
       }
     }
   } catch (e) {
-    // 出错原样给网页显示（面板硬规则）
-    return json({ error: (e as Error).message }, 400)
+    // 出错原样给网页显示（面板硬规则）；开 PIE 被编不过的蓝图拦下时带上名单，网页据此弹「仍然开」的确认
+    const broken = (e as { body?: Record<string, unknown> }).body?.brokenBlueprints
+    return json({ error: (e as Error).message, ...(Array.isArray(broken) && { brokenBlueprints: broken }) }, 400)
   }
 }

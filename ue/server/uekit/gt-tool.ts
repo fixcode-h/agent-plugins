@@ -1,5 +1,5 @@
 import type { McpResult } from '../../../sdk/server.ts'
-import { runOp } from '../ops.ts'
+import { defaultWait, runOp } from '../ops.ts'
 import { out, str, tool } from '../toolkit.ts'
 import { gtApi, gtValidate, gtVars, gtWidgets, STRUCT_MAX } from './gt-author/tool-actions.ts'
 import { gtLibrary } from './gt-author/library.ts'
@@ -293,7 +293,7 @@ export const GT_TOOL = tool(
         // 等的时候把进度实时报到对话里这次调用那一行（用户 2026-11-30：等 45 秒卡片上只有「没有输出」）；同一行不重复报，秒数每 5 秒更新一次
         let said = ''
         const job = await waitJob(() => op('gt.job', { steps: num(a.last, 20) }), {
-          waitMs: num(a.waitMs, JOB_WAIT_DEFAULT_MS),
+          waitMs: num(a.waitMs, defaultWait(ctx, JOB_WAIT_DEFAULT_MS)),
           onTick: (j, ms, stuck) => {
             if (!ctx.progress) return
             const line = jobProgress(j, Math.floor(ms / 5000) * 5000, stuck)

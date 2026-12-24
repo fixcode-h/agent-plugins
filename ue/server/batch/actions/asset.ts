@@ -25,9 +25,11 @@ registerBatch('ue_asset.set', {
     ...(a.column !== undefined ? { column: a.column } : {}),
     ...(a.value !== undefined ? { value: a.value } : {}),
     ...(a.where ? { where: a.where } : {}),
+    ...(a.dryRun ? { dryRun: true } : {}),
   }),
   timeoutMs: 600000,
   write: true,
+  dryRun: true,
 })
 
 registerBatch('ue_asset.reimport', {
@@ -35,6 +37,7 @@ registerBatch('ue_asset.reimport', {
   args: (a) => ({ dryRun: !!a.dryRun }),
   timeoutMs: 1800000,
   write: true,
+  dryRun: true,
 })
 
 for (const action of ['duplicate', 'rename', 'delete'])
@@ -43,4 +46,5 @@ for (const action of ['duplicate', 'rename', 'delete'])
     args: (a) => ({ dryRun: !!a.dryRun, ...(action === 'delete' ? { force: !!a.force } : {}) }),
     timeoutMs: 1800000,
     write: true,
+    dryRun: true,
   })

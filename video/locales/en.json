@@ -21,6 +21,7 @@
   "从当前位置新建一段范围（也可以在进度条上按 I / O 设起点终点）": "New range from the current position (you can also press I / O on the progress bar)",
   "从视频截取帧": "Capture frames from video",
   "从视频截帧": "Capture video frames",
+  "从视频里截图来看": "Grab frames from a video",
   "使用这个路径": "Use this path",
   "例如 C:\\ffmpeg\\bin\\ffmpeg.exe": "e.g. C:\\ffmpeg\\bin\\ffmpeg.exe",
   "停止": "Stop",
@@ -161,5 +162,7 @@
   "颜色 {c}": "Color {c}",
   "派出的一次性子任务和工作流节点不给，只给用户在聊的对话": "Not given to dispatched one-off subtasks or workflow nodes, only to conversations you are chatting in",
   "用户在聊的对话（父对话、子对话、Chat 页）；派出的子任务和工作流节点不挂": "Conversations you are chatting in (parent, child, Chat page); not attached to dispatched subtasks or workflow nodes",
-  "把视频拖进对话输入框就能截帧：播放器里手动截、按画面变化 / 录屏 / 均匀自动截，选段、标注、去重、看前后变化，用 FFmpeg 做画面增强，发送时换成选好的帧图片；Agent 也能自己调工具从视频里截帧来看。原来是面板自带的视频截帧。": "Drop a video into the chat input to grab frames: capture manually in the player or automatically by scene change / screen recording / evenly, pick ranges, annotate, dedupe, compare before and after, enhance with FFmpeg, and send the chosen frame images instead; the Agent can also call a tool to grab frames from a video. Formerly the panel's built-in video frames."
+  "把视频拖进对话输入框就能截帧：播放器里手动截、按画面变化 / 录屏 / 均匀自动截，选段、标注、去重、看前后变化，用 FFmpeg 做画面增强，发送时换成选好的帧图片；Agent 也能自己调工具从视频里截帧来看。原来是面板自带的视频截帧。": "Drop a video into the chat input to grab frames: capture manually in the player or automatically by scene change / screen recording / evenly, pick ranges, annotate, dedupe, compare before and after, enhance with FFmpeg, and send the chosen frame images instead; the Agent can also call a tool to grab frames from a video. Formerly the panel's built-in video frames.",
+  "视频截帧": "Video frames",
+  "从本机视频里截出关键画面来看": "Grab key frames from a local video"
 }

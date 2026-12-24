@@ -16,7 +16,7 @@ import { ClientRegistry, ownerOf } from './clients.ts'
 import { ConvBook, convUrl } from './convs.ts'
 import { DotMemo } from './dot-route.ts'
 import { BridgeHost, type HostOptions } from './host.ts'
-import { JobBox, type BoxJob } from './jobs.ts'
+import { ImageJobBox, type BoxJob } from './jobs.ts'
 import { createService, type CallEnv } from './service.ts'
 import { gptImageTools } from './tools.ts'
 
@@ -71,7 +71,7 @@ export function createRuntime(o: RuntimeOptions) {
   const host = new BridgeHost(hostOpts)
   const convs = new ConvBook(o.dataDir)
   const clients = new ClientRegistry(o.dataDir)
-  const box = new JobBox(o.dataDir, () => o.onChange?.('jobs'))
+  const box = new ImageJobBox(o.dataDir, () => o.onChange?.('jobs'))
   const service = createService({
     host,
     convs,
@@ -164,7 +164,7 @@ export function createRuntime(o: RuntimeOptions) {
 
   const instructions = (c: EndpointClient) =>
     `你经 Agent 面板的 GPT 生图插件接入，身份「${c.name}」。用用户浏览器里已登录的 ChatGPT 网页生图、改图：` +
-    `先按技能 gpt-image（插件页可一键装进 Claude Code）把需求拆成需求单再调 gptimage_generate。` +
+    `先把需求拆成需求单再调 gptimage_generate：有技能 gpt-image 就照它做，没有就按参数说明逐项填，不要把用户的原话直接当画面。` +
     `工具最多等 45 秒，没出图返回任务号（state: running），再用 gptimage_status action=wait job=<任务号> 取结果。` +
     `你只能在自己开过的 ChatGPT 对话里发消息，结果也只回给你。`
 
@@ -232,8 +232,8 @@ export function createRuntime(o: RuntimeOptions) {
     if (handing || o.role !== 'standalone') return
     handing = true
     host.draining = true
-    o.log('面板要接管端口：做完手上的任务就退出', { running: box.running().length })
-    while (box.running().length) await new Promise((r) => setTimeout(r, 1000))
+    o.log('面板要接管端口：做完手上的任务就退出', { running: box.busy() })
+    while (box.busy()) await new Promise((r) => setTimeout(r, 1000))
     await host.idle()
     box.saveNow()
     clients.flush()

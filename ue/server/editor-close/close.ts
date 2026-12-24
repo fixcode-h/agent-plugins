@@ -51,7 +51,12 @@ async function close(p: UeProject, pid: number, force: boolean): Promise<CloseRe
   }
   // 后台编辑器正常关走 closeBackground（顺带取消启动中的那次）；强制结束和前台一样走下面的 taskkill /F
   if (card.kind === 'background' && !force) {
-    await closeBackground(p, 'user')
+    try {
+      await closeBackground(p, 'user')
+    } catch (e) {
+      // 有没保存的改动、或没回应：网页接着问要不要强制结束，原因写在里面
+      return { closed: false, reason: (e as Error).message }
+    }
     return alive(pid) ? { closed: false, reason: t('后台编辑器 15 秒内没有退出') } : { closed: true }
   }
   const win = process.platform === 'win32'

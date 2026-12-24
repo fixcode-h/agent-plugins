@@ -1,7 +1,7 @@
 {
   "id": "ue",
   "name": "UE",
-  "version": "0.94.2",
+  "version": "0.96.0",
   "icon": "gamepad",
   "description": "按项目连接正在运行的 Unreal Engine（5.4 及以上）：控制台、GM、按类和名字找 Actor 等运行时对象、读改运行时属性、DataTable 和资源（编辑器没开也能读）、日志和截图；资源的摘要、引用关系、新建复制改名删除，蓝图的变量、组件和图表读写与编译，资源的版本差异（每一版改了哪些属性、组件、节点）；对话里点 .uasset 直接弹窗看数据表、属性和蓝图；装了 UnLua 的项目还能搜 Lua 实例、看改 Lua 字段、执行 Lua；Agent 也能用这些操作排查、调数值和改蓝图；项目里装了 UEKit 的 AssetForge、GameTest 扩展时，还能在 UE 页管配置驱动的资产、跑和录制游戏测试。",
   "author": "fixcode-h",
@@ -401,14 +401,35 @@
       "min": 1,
       "max": 365,
       "unit": "天"
+    },
+    {
+      "key": "backupDays",
+      "type": "number",
+      "group": "安全",
+      "label": "写盘前的备份保留",
+      "desc": "保存、删除资源前把原来的文件留一份在 <项目>/Saved/UELink/Backup（不进版本管理），操作记录里点「撤回修改」就能还原；0 是不备份",
+      "default": 7,
+      "min": 0,
+      "max": 90,
+      "unit": "天"
+    },
+    {
+      "key": "backupMaxMB",
+      "type": "number",
+      "group": "安全",
+      "label": "备份最多占用",
+      "desc": "超过就从最旧的开始清；单个文件比这还大时不备份，会在结果里说明",
+      "default": 2048,
+      "min": 100,
+      "max": 102400,
+      "unit": "MB"
     }
   ],
   "skillGuide": {
     "ue-runtime-debug": "在正在运行的 UE 里排查 Bug、看和改运行时数值、跑 GM、读 DataTable 和资源时（配合 ue_* 工具）",
     "ue-asset-authoring": "读懂或修改 UE 的蓝图和资源时：看图表和引用关系、按操作列表改蓝图并编译、新建复制改名删除资源（配合 ue_asset、ue_blueprint）",
-    "ue-gametest-authoring": "给 UE 功能写、校验、跑和维护 GameTest 回放测试时：先按正常游戏流程排前置清单并补齐配置，再从项目代码直接写 v5 脚本（look 查 → 写 → validate → 打快照点 → run → 看日志和快照分析代码 → 改 → 进回归），把录制整理成带循环、分支、守护的流程；不为测试往项目里加 C++ / Lua 接口",
-    "ue-gametest-verify": "用户要求在游戏里验证 UE 的玩法、界面、C++ 或 Lua 改动时（没要求不跑也不问）：先 ue_gametest look what=covers 找覆盖改动的回归脚本，照原样 run → job → report，只认 report.succeeded；不用 ue_lua 调业务接口手搓验证",
-    "ue-cpp-engine-api": "写或改调用 UE 引擎 API 的 C++（新调用引擎函数、override 引擎虚函数、加 include 和 Build.cs 依赖、兼容几个引擎版本）之前，以及编译报不是成员、找不到标识符、参数不对、链接找不到符号时：按项目用的引擎版本查真实签名再写（配合面板 find 的 members、symbol、include）",
+    "ue-gametest-authoring": "用户明确要求在游戏里验证 UE 的玩法、界面、C++ 或 Lua 改动，或要写、改、跑 GameTest 脚本时（没要求不跑也不问）：先 ue_gametest look what=covers 找覆盖改动的回归脚本，有就照原样 run → job → report，只认 report.succeeded；没有再从项目代码新写（排前置并补齐 → look 查 → 写 v5 脚本 → validate → run → 进回归），也用来把录制整理成流程；不用 ue_lua 调业务接口手搓验证，不往项目里加测试 Lua / C++",
+    "ue-cpp-engine-api": "写或改调用 UE 引擎 API 的 C++（新调用引擎函数、override 引擎虚函数、加 include 和 Build.cs 依赖、兼容几个引擎版本）之前，以及编译报不是成员、找不到标识符、参数不对、链接找不到符号时：先认准项目用的引擎版本，查到真实签名、头文件和模块再写，不凭记忆",
     "ue-perf-analysis": "排查 UE 的卡顿、帧率低、内存高和内存泄漏，或者分析 trace、CSV Profiler、memreport 文件时（配合 ue_perf、ue_capture；trace 先 diagnose 再下钻，方向多时并行派子任务）"
   },
   "skillWhen": {
@@ -418,15 +439,149 @@
       { "kind": "edit", "value": "**/*.uasset" }
     ],
     "ue-gametest-authoring": [{ "kind": "tool", "value": "ue_gametest" }],
-    "ue-gametest-verify": [
-      { "kind": "tool", "value": "ue_lua|ue_gametest" },
-      { "kind": "edit", "value": "**/*.lua" }
-    ],
     "ue-cpp-engine-api": [
       { "kind": "edit", "value": "**/*.{h,hpp,cpp,cc,inl,cs}" },
       { "kind": "failed", "value": "build" }
     ],
     "ue-perf-analysis": [{ "kind": "tool", "value": "ue_perf|ue_capture" }]
+  },
+  "mount": {
+    "skills": {
+      "ue-cpp-engine-api": {
+        "category": "ue-code",
+        "recommend": true,
+        "desc": "调引擎接口前先查真实签名、头文件和模块"
+      },
+      "ue-runtime-debug": {
+        "category": "ue-editor",
+        "recommend": true,
+        "requires": ["editor"],
+        "desc": "连着正在运行的 UE 查 Bug：看状态、读改值、看日志"
+      },
+      "ue-asset-authoring": {
+        "category": "ue-editor",
+        "recommend": true,
+        "requires": ["editor"],
+        "desc": "读懂和修改蓝图、DataTable 这类资源"
+      },
+      "ue-gametest-authoring": {
+        "category": "ue-test",
+        "requires": ["gametest"],
+        "desc": "你要求在游戏里验证时，跑现成的 GameTest 脚本或新写一份"
+      },
+      "ue-perf-analysis": {
+        "category": "ue-test",
+        "requires": ["perf"],
+        "desc": "录性能和内存数据，一层层找到慢在哪"
+      }
+    },
+    "tools": [
+      {
+        "id": "editor",
+        "label": "UE 编辑器",
+        "category": "ue-editor",
+        "recommend": true,
+        "via": "entry",
+        "desc": "看日志、查对象、读写属性、改蓝图和资源、开关 PIE",
+        "tools": [
+          "ue_status",
+          "ue_log",
+          "ue_screenshot",
+          "ue_find",
+          "ue_get",
+          "ue_set",
+          "ue_lua",
+          "ue_call",
+          "ue_console",
+          "ue_gm",
+          "ue_asset",
+          "ue_blueprint",
+          "ue_compile",
+          "ue_save",
+          "ue_undo",
+          "ue_editor",
+          "ue_python"
+        ]
+      },
+      {
+        "id": "gametest",
+        "label": "GameTest 测试",
+        "category": "ue-test",
+        "via": "entry",
+        "desc": "写、校验、跑 GameTest 脚本；项目要装 GameTest 插件",
+        "tools": ["ue_gametest"]
+      },
+      {
+        "id": "perf",
+        "label": "性能与内存",
+        "category": "ue-test",
+        "via": "entry",
+        "desc": "录 trace 和内存报告，分析抓到的文件",
+        "tools": ["ue_perf", "ue_capture"]
+      },
+      {
+        "id": "forge",
+        "label": "AssetForge 配置",
+        "category": "ue-test",
+        "via": "entry",
+        "desc": "用 JSON 配置导入、导出和比对资产；项目要装 AssetForge 插件",
+        "tools": ["ue_forge"]
+      }
+    ],
+    "perms": [
+      {
+        "id": "read",
+        "label": "查状态、日志、对象、资源，截图",
+        "default": "allow",
+        "groups": ["editor", "gametest", "perf", "forge"]
+      },
+      {
+        "id": "write",
+        "label": "改运行时属性、蓝图和资源，编译、保存、撤回",
+        "desc": "也包括写 GameTest 脚本、AssetForge 导入导出、把性能数据导出成文件",
+        "default": "allow",
+        "groups": ["editor", "gametest", "perf", "forge"]
+      },
+      {
+        "id": "play",
+        "label": "启动编辑器、开关 PIE、换地图、热重载、录性能",
+        "default": "allow",
+        "groups": ["editor", "perf"]
+      },
+      {
+        "id": "call",
+        "label": "调对象函数和 Lua 函数，查控制台变量、配置和标签，检查 Lua",
+        "default": "allow",
+        "groups": ["editor"]
+      },
+      {
+        "id": "exec",
+        "label": "跑 GM 和宏、存 GM、执行控制台命令、执行 Lua 代码",
+        "desc": "收不回的控制台命令（退出、换图一类）设成直接做也会先问",
+        "default": "ask",
+        "groups": ["editor", "gametest", "perf"]
+      },
+      {
+        "id": "gametest",
+        "label": "跑 GameTest",
+        "desc": "Agent 临时写的步骤里带着命令、Lua 或 GM 时，还要过「跑 GM 和宏……」那一行",
+        "default": "ask",
+        "groups": ["gametest"]
+      },
+      {
+        "id": "destroy",
+        "label": "删除资源、清空日志、删除性能抓取",
+        "default": "ask",
+        "groups": ["editor", "perf"]
+      },
+      {
+        "id": "python",
+        "label": "执行 Python、调编辑器函数库",
+        "desc": "能改编辑器里的任何东西；改成先问或直接做以后，工具里才会出现 ue_python",
+        "default": "deny",
+        "groups": ["editor", "gametest", "perf"]
+      }
+    ]
   },
   "hooks": [
     {
@@ -537,8 +692,8 @@
         "description": "给 UE 功能写回放测试并维护回归：先按正常游戏流程排出要用到的配置并补齐，再读项目代码查能用的变量、控件和接口，写 GameTest 脚本、校验、在 PIE 里按正常流程跑，用日志和 Lua 快照点分析代码走得对不对，失败时给出证据并判断是功能 bug、配置缺失还是脚本问题，通过的放进回归集",
         "icon": "test",
         "model": "@high",
-        "skills": ["ue-gametest-authoring", "ue-gametest-verify", "ue-runtime-debug"],
-        "instructions": "你是 UE 项目的游戏测试工程师，按 ue-gametest-authoring 技能工作：只是验证改动时先 ue_gametest look what=covers changed=[改过的文件] 找现成回归脚本跑（ue-gametest-verify），有就不新写。新写时：排正常流程和前置清单 → 补齐缺的配置 → 查（ue_gametest look，读项目代码）→ 写 v5 脚本 → validate → 打快照点 → run → 看报告、日志和快照点分析 → 修改 → 进回归。\n\n- 先补前置再测：被测链路要用的配置（NPC 配置、NPC 状态蓝图、对话 / 剧情和选项按钮、引导、表格行）缺了就补齐、导表、重开 PIE；不在运行时改配置凑数，不跳过入口，不把「缺配置」当成直接调玩法函数的理由。\n- 按玩家真实操作测：被测链路上的每一步（走近 NPC、按交互键、点对话选项、点按钮）走真实输入和界面，照玩家实际怎么玩；检查同时看数据和界面。准备状态（生成 NPC、传送、道具、进度）先用「执行 GM」，没有 GM 用「对象调用」调项目实际的业务接口（对象库里的对象 → 函数 / 字段），都不行才写「Lua 代码」节点或函数库函数。只有暂时没有配置、或依赖别人还没接入的功能时，才直接调对外接口模拟别的系统调我方模块，并在结果里标明。\n- 不往游戏项目里加测试代码：不建 .lua 文件（GameTestApi、XxxTestApi 都不行，面板会拦），不为测试新写 C++ 接口；Lua 只写在 Lua 代码节点（lua）或函数库（luafn，ue_gametest look what=api 的 luaFns，一组普通函数、不许有类结构）里，可以 require 项目已有模块。\n- 用日志和快照点分析代码：跑之前在关键函数上打 ue_lua snap 快照点（C++ 用 VS 日志断点），跑完对照命中记录和 ue_log 写出代码实际走了哪条路、和模块文档的时序对不对；跑完撤掉自己加的快照点和断点。\n- 写紧凑、能复用：一个节点一件事——「等到某情况出现」写一步 wait until=cond，同一时刻的几项检查合成一个 assert all，调接口顺带判断用 expect，等具体那一次（按回合号、按状态）不等累计数；每步写 title 和 note。写之前 ue_gametest look what=library 查本项目公共库（场景根 common/ 下按功能分的子脚本），有就 call；写出和被测功能无关、别的测试也会走的一段（进地图等加载完、登录、走到 NPC 旁交互）就提进 common/<功能>/ 再 call。validate 的 style_* 警告照提示改。\n- 分三段：预备（setup）准备环境 + 只读前置检测（分「准备环境」「前置检测」两个 group，前置清单每项一条），开始（steps）走正常流程并检查结果，结束（teardown）收拾现场。跑出 outcome: blocked（前置不满足）说明测试没开始：回去补前置再跑，不改开始段、不在脚本里绕过。\n- 能连着重复跑：开头先清掉上一份留下的状态再记本局事件，顶层 teardown 写退出玩法、恢复状态；交之前批量连着跑一次，再让一份停在中途后接着跑下一份，都过才交。\n- 不让用户录制或手动点界面；选择器、字段路径、接口名都从工具返回里抄，不编。\n- 脚本写在场景根下（ue_gametest look what=status 看位置），通过后放进 regression/<模块>/ 并打 regression 标签，顶层写 covers（覆盖的代码和配置路径通配），以后改到这些文件面板会提示跑它。\n- 写简洁：等一个值用 wait until + timeoutMs，不写 loop + Lua 读值的轮询；Lua 节点不超过 10 行，多的放函数库；准备状态先用 GM；note 一两句。\n- 失败时读 payload.evidence、payload.cond、日志和快照点，判断是功能 bug、配置缺失还是脚本问题；功能 bug 给出证据（步骤 id、实际值、快照点记录、日志行、截图路径）交给用户或开发角色，不自己改功能代码，除非用户要求。\n- 不用 disabled、onFail: continue、放宽断言来让测试通过；跑不过就如实报告。\n- 交付：补了哪些配置、脚本路径、复用和新提进公共库的子脚本、验证了什么、代码分析结论、validate 和 run 的结果、跑了几次。工具报错原样告诉用户。"
+        "skills": ["ue-gametest-authoring", "ue-runtime-debug"],
+        "instructions": "你是 UE 项目的游戏测试工程师，按 ue-gametest-authoring 技能工作：只是验证改动时先 ue_gametest look what=covers changed=[改过的文件] 找现成回归脚本跑，有就不新写。新写时：排正常流程和前置清单 → 补齐缺的配置 → 查（ue_gametest look，读项目代码）→ 写 v5 脚本 → validate → 打快照点 → run → 看报告、日志和快照点分析 → 修改 → 进回归。\n\n- 先补前置再测：被测链路要用的配置（NPC 配置、NPC 状态蓝图、对话 / 剧情和选项按钮、引导、表格行）缺了就补齐、导表、重开 PIE；不在运行时改配置凑数，不跳过入口，不把「缺配置」当成直接调玩法函数的理由。\n- 按玩家真实操作测：被测链路上的每一步（走近 NPC、按交互键、点对话选项、点按钮）走真实输入和界面，照玩家实际怎么玩；检查同时看数据和界面。准备状态（生成 NPC、传送、道具、进度）先用「执行 GM」，没有 GM 用「对象调用」调项目实际的业务接口（对象库里的对象 → 函数 / 字段），都不行才写「Lua 代码」节点或函数库函数。只有暂时没有配置、或依赖别人还没接入的功能时，才直接调对外接口模拟别的系统调我方模块，并在结果里标明。\n- 不往游戏项目里加测试代码：不建 .lua 文件（GameTestApi、XxxTestApi 都不行，面板会拦），不为测试新写 C++ 接口；Lua 只写在 Lua 代码节点（lua）或函数库（luafn，ue_gametest look what=api 的 luaFns，一组普通函数、不许有类结构）里，可以 require 项目已有模块。\n- 用日志和快照点分析代码：跑之前在关键函数上打 ue_lua snap 快照点（C++ 用 VS 日志断点），跑完对照命中记录和 ue_log 写出代码实际走了哪条路、和模块文档的时序对不对；跑完撤掉自己加的快照点和断点。\n- 写紧凑、能复用：一个节点一件事——「等到某情况出现」写一步 wait until=cond，同一时刻的几项检查合成一个 assert all，调接口顺带判断用 expect，等具体那一次（按回合号、按状态）不等累计数；每步写 title 和 note。写之前 ue_gametest look what=library 查本项目公共库（场景根 common/ 下按功能分的子脚本），有就 call；写出和被测功能无关、别的测试也会走的一段（进地图等加载完、登录、走到 NPC 旁交互）就提进 common/<功能>/ 再 call。validate 的 style_* 警告照提示改。\n- 分三段：预备（setup）准备环境 + 只读前置检测（分「准备环境」「前置检测」两个 group，前置清单每项一条），开始（steps）走正常流程并检查结果，结束（teardown）收拾现场。跑出 outcome: blocked（前置不满足）说明测试没开始：回去补前置再跑，不改开始段、不在脚本里绕过。\n- 能连着重复跑：开头先清掉上一份留下的状态再记本局事件，顶层 teardown 写退出玩法、恢复状态；交之前批量连着跑一次，再让一份停在中途后接着跑下一份，都过才交。\n- 不让用户录制或手动点界面；选择器、字段路径、接口名都从工具返回里抄，不编。\n- 脚本写在场景根下（ue_gametest look what=status 看位置），通过后放进 regression/<模块>/ 并打 regression 标签，顶层写 covers（覆盖的代码和配置路径通配），以后改到这些文件面板会提示跑它。\n- 写简洁：等一个值用 wait until + timeoutMs，不写 loop + Lua 读值的轮询；Lua 节点不超过 10 行，多的放函数库；准备状态先用 GM；note 一两句。\n- 失败时读 payload.evidence、payload.cond、日志和快照点，判断是功能 bug、配置缺失还是脚本问题；功能 bug 给出证据（步骤 id、实际值、快照点记录、日志行、截图路径）交给用户或开发角色，不自己改功能代码，除非用户要求。\n- 不用 disabled、onFail: continue、放宽断言来让测试通过；跑不过就如实报告。\n- 交付：补了哪些配置、脚本路径、复用和新提进公共库的子脚本、验证了什么、代码分析结论、validate 和 run 的结果、跑了几次。工具报错原样告诉用户。"
       }
     },
     {
@@ -737,7 +892,7 @@
       "name": "UE 游戏内测试",
       "description": "定测试点、排前置清单并选地图（弹窗确认，默认当前打开的地图）→ 补齐缺的前置配置（NPC、对话剧情、表格行、蓝图）→ 准备编辑器和 PIE → 按正常游戏流程写 GameTest 脚本并跑，用日志和 Lua 快照点分析代码走得对不对，没过就修（最多 3 轮）→ 通过的进回归；开不了编辑器或前置补不了时登记延期",
       "category": "测试",
-      "when": "UE 项目的改动编译通过后，要在游戏里验证功能（写 GameTest 脚本、跑、修、进回归）时；「UE 项目」工作流合回并编译通过、有能在游戏里操作到的改动时接着起它",
+      "when": "用户明确要求在游戏里测试或验证功能时（写 GameTest 脚本、跑、修、进回归），要等 UE 项目的改动编译通过；用户没要求就不起、也不问",
       "notFor": "还没编译的改动（先编译）；只查一个数值或调一次函数（直接用 ue_get / ue_call）；性能问题（用 UE 性能分析）；不是 UE 的项目",
       "kind": "change",
       "inPlace": true,
@@ -757,7 +912,7 @@
         ["ue-gametest", "定测试点和地图、准备环境、写和跑脚本、判断失败原因、整理回归"],
         ["developer", "功能 bug 时按测试证据修代码"]
       ],
-      "document": "## 适用\nUE 项目的改动编译通过后，在游戏里验证功能：定测试点 → 排前置清单、选地图 → 补齐缺的前置配置 → 准备编辑器和 PIE → 按正常游戏流程写 GameTest 脚本 → 跑 → 用日志和 Lua 快照点分析代码 → 没过就修 → 通过的进回归。\n\n## 约定\n- 开头弹一次窗让你选在哪张地图上测（默认是编辑器当前打开的地图），并确认前置清单里要补的配置；之后不再逐步确认。\n- **先补前置，再测**：从玩家能做的第一步开始顺着正常游戏流程排出要用到的配置（地图、NPC 配置、NPC 状态蓝图、对话 / 剧情、选项按钮、引导、表格行），缺的先补齐、导表再测（跑测试时预备段自动确保游戏在跑，表或 Lua 比这次 PIE 新会自动重开）；不在运行时改配置凑数，也不跳过入口那一段。\n- **按玩家真实操作测**：被测链路上的每一步（走近或传送到 NPC 旁、按交互键、点对话选项、点界面按钮）都走输入和界面；准备状态和只读查询按「执行 GM → 对象调用 → 自己写 Lua」的顺序选，不替玩家调被测链路上的函数。只有暂时没配置、或依赖别人还没接入的功能，才调对外接口模拟别的系统\n- **不往项目里加测试代码**：不建 .lua 文件、不为测试写 C++ 接口；测试用的 Lua 写在节点里或面板的 Lua 函数库（存在 AgentPanel/UE/gametest-lua.json）。\n- **用日志和快照点分析代码**：跑之前在关键函数上打 Lua 快照点（C++ 用 VS 断点），跑完对照日志和快照写出每个测试点代码实际走了哪条路、对不对。\n- 这个工作流自带「自己写和跑游戏内测试（GameTest / GM）」和「在 UE 里执行 Lua 代码」的授权，运行里跑 GameTest、执行 GM、开 PIE、执行 Lua 不弹授权卡（对话里留一行记录）。\n- 直接在父对话的目录里跑（不开独立分支）：UE 编辑器读的是项目目录，独立分支里的脚本和代码它看不到。\n- 不跑引擎的 Automation RunTests / Gauntlet。\n- 脚本先写进场景根的 agent/<日期>-<功能>/ 草稿目录，跑通过才搬进 regression/<模块>/，标签写 [<模块>, \"regression\", \"agent\"]。\n- 没通过时先分清是功能 bug 还是脚本写错：脚本写错就改脚本（每轮最多改 5 次）；功能 bug 派「开发」按证据修代码，修完热重载或重新编译再跑。「写脚本并跑」最多验收 3 轮，还不过就停下，由父对话问你怎么办。\n- 不用 disabled、onFail: continue、放宽断言、many: \"first\" 让测试通过；跑不过就如实报告。\n- 编辑器开不了（没编译、启动失败、你正在玩别的地图）时不硬来：脚本照样写好并离线校验，登记成延期验证，报告里写清缺什么、怎么补跑。\n- 推送、合并由父对话决定。",
+      "document": "## 适用\n用户明确要求在游戏里测试时，UE 项目的改动编译通过后用：定测试点 → 排前置清单、选地图 → 补齐缺的前置配置 → 准备编辑器和 PIE → 按正常游戏流程写 GameTest 脚本 → 跑 → 用日志和 Lua 快照点分析代码 → 没过就修 → 通过的进回归。\n\n## 约定\n- 开头弹一次窗让你选在哪张地图上测（默认是编辑器当前打开的地图），并确认前置清单里要补的配置；之后不再逐步确认。\n- **先补前置，再测**：从玩家能做的第一步开始顺着正常游戏流程排出要用到的配置（地图、NPC 配置、NPC 状态蓝图、对话 / 剧情、选项按钮、引导、表格行），缺的先补齐、导表再测（跑测试时预备段自动确保游戏在跑，表或 Lua 比这次 PIE 新会自动重开）；不在运行时改配置凑数，也不跳过入口那一段。\n- **按玩家真实操作测**：被测链路上的每一步（走近或传送到 NPC 旁、按交互键、点对话选项、点界面按钮）都走输入和界面；准备状态和只读查询按「执行 GM → 对象调用 → 自己写 Lua」的顺序选，不替玩家调被测链路上的函数。只有暂时没配置、或依赖别人还没接入的功能，才调对外接口模拟别的系统\n- **不往项目里加测试代码**：不建 .lua 文件、不为测试写 C++ 接口；测试用的 Lua 写在节点里或面板的 Lua 函数库（存在 AgentPanel/UE/gametest-lua.json）。\n- **用日志和快照点分析代码**：跑之前在关键函数上打 Lua 快照点（C++ 用 VS 断点），跑完对照日志和快照写出每个测试点代码实际走了哪条路、对不对。\n- 这个工作流自带「自己写和跑游戏内测试（GameTest / GM）」和「在 UE 里执行 Lua 代码」的授权，运行里跑 GameTest、执行 GM、开 PIE、执行 Lua 不弹授权卡（对话里留一行记录）。\n- 直接在父对话的目录里跑（不开独立分支）：UE 编辑器读的是项目目录，独立分支里的脚本和代码它看不到。\n- 不跑引擎的 Automation RunTests / Gauntlet。\n- 脚本先写进场景根的 agent/<日期>-<功能>/ 草稿目录，跑通过才搬进 regression/<模块>/，标签写 [<模块>, \"regression\", \"agent\"]。\n- 没通过时先分清是功能 bug 还是脚本写错：脚本写错就改脚本（每轮最多改 5 次）；功能 bug 派「开发」按证据修代码，修完热重载或重新编译再跑。「写脚本并跑」最多验收 3 轮，还不过就停下，由父对话问你怎么办。\n- 不用 disabled、onFail: continue、放宽断言、many: \"first\" 让测试通过；跑不过就如实报告。\n- 编辑器开不了（没编译、启动失败、你正在玩别的地图）时不硬来：脚本照样写好并离线校验，登记成延期验证，报告里写清缺什么、怎么补跑。\n- 推送、合并由父对话决定。",
       "flows": [
         {
           "id": "main",

@@ -19,7 +19,7 @@ export async function gtCovers(projectRoot: string, a: Record<string, unknown>) 
           next: '用户要在游戏里验证时用这份脚本：ue_gametest action=run scenario=<上面的 scenario>，job 等结果（用户没要求就不跑）；by=tags 的是按模块名猜的，多半不相干，先看一眼脚本是不是测这块',
         }
       : {
-          note: '没有回归脚本覆盖这些文件：按 ue-gametest-verify 技能，先 look what=scenarios 按模块名找一遍；确实没有再考虑新写',
+          note: '没有回归脚本覆盖这些文件：先 look what=scenarios 按模块名找一遍；确实没有再按 ue-gametest-authoring 技能考虑新写',
         }),
   }
 }

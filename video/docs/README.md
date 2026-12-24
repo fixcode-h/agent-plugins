@@ -7,14 +7,14 @@
 - 源码：`web/index.tsx`, `web/src/components/video/`, `web/src/lib/video-api.ts`, `server/index.ts`, `server/video/`, `shared/video.ts`, `shared/video-tools.ts`
 - 入口：`web/index.tsx`、`server/index.ts`
 - 关键词：视频、截帧、FFmpeg、自动截帧、画面增强、标注、video_frames
-- 更新：2026-11-12
+- 更新：2026-12-24（截帧工具面板外的 Agent 也能用）
 
 ## 拆成插件后
 
 - 输入框认领视频走面板插件接口 6 的 `WebPlugin.attachmentIntakes`（`web/index.tsx`）：面板的附件条目只记 `intake: 'video:frames'` 和选好的 `picks`，卡片状态「n 帧 / 点击选帧」、发送前没选帧的提示都由插件给。下文里的 `videoHost`、`video: true`、`frames`、`withVideoFrames`、`useVideoIntake` 是拆之前面板里的名字，现在在面板分别是 `intakeHost`、`intake`、`picks`、`withIntakePicks`、`web/src/plugins/attachment-intake.tsx` 的 `useAttachmentIntake`。
 - 认领的扩展名不含 `ts`（`shared/video.ts` 的 `VIDEO_EXTS`）：以前按名字认，把 TypeScript 文件也当成了视频；真的 .ts 视频按浏览器给的 `video/` 类型照样认得出。
 - 接口从面板的 `/api/video/…` 挪到 `/api/plugins/video/api/video/…`（`web/src/lib/video-api.ts`）。
-- 给 Agent 的截帧工具 `video_frames` 是插件的 MCP 服务 `video`（`server/index.ts`），只在用户在聊的对话里给（`PluginRun.conversation`，和以前 `app: orch && !orch.helper` 一样）；以前收在面板 `more_tools` 里延后加载，现在直接列出。
+- 给 Agent 的截帧工具 `video_frames` 是插件的 MCP 服务 `video`（`server/index.ts`），只在用户在聊的对话里给（`PluginRun.conversation`，和以前 `app: orch && !orch.helper` 一样）；以前收在面板 `more_tools` 里延后加载，现在直接列出。面板外的 Agent 来问时（`run.origin`，插件接口 25、面板 ADR 0114）也给：工具写了 `external`（权限行 `read`，默认直接做）和 `readOnly`，存哪用面板给的 `ctx.outDir()`，旧面板没有它时照旧存对话的附件目录。
 - 数据还在面板数据目录原来的位置（`video/`、`video-frames/`），已经下载的 FFmpeg 和截帧记录接着用。
 - 在线演示不装插件，所以演示里没有视频截帧。
 - 类名一律带前缀 `vd:`（`web/index.css` 的 `prefix(vd)`）。

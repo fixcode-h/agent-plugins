@@ -85,6 +85,18 @@ UEToVS（VS 扩展）0.8.0 起在 VS 进程里开一条调试控制管道，用 
 - 「添加 UE 项目」只列面板里已经添加的项目。
 - 只有接入了的项目里的 Agent 对话会挂工具。聊天和设计模式的对话不挂。
 
+## 面板外的 Agent
+
+终端里的 Claude Code / Codex 在面板「设置 → Agent → 挂载到 Agent」里勾了「UE 编辑器」，也能用 `ue_*`（面板 ADR 0114，要开着面板）。GameTest（`ue_gametest`）、性能与内存（`ue_perf`、`ue_capture`）、AssetForge（`ue_forge`）是另外三组，默认不勾。代码都在 `server/external/`：
+
+- `decl.ts`：哪些工具对外，弹窗里怎么说。没写的不对外（VS 调试的 `ue_vs_*`：面板外用 UEToVS 自己的工具）。
+- `perms.ts`：每个动作归「外面能做什么」的哪一行（清单 `mount.perms`）。**加了工具动作要在这里登记**，没登记的按「先问」算，单测也会红；真发给 UE 之前在 `ops.ts` 的 `runOp` 里按操作再核对一次（`guard.ts`）。
+  - GameTest 的临时步骤（`run steps=…`、`step`）里带着控制台命令、Lua、GM、编辑器函数库的，除了「跑 GameTest」还要过「跑 GM 和宏……」「执行 Python……」那几行（`server/safety/gt-steps.ts` 认）。跑场景文件只问「跑 GameTest」：脚本里写了什么不逐步看。反过来，用控制台、GM 跑测试（`GameTest.Step`、`Automation RunTests`）也要过「跑 GameTest」，不跟着「执行控制台命令」放行（`server/safety/commands.ts` 的 `runsGameTest`）。
+  - 插件自己拼的命令（录性能的 `CsvProfile Start` 这类）带 `internalConsole`，不当成 Agent 要执行命令来问；到时间自动停的那次没人可问，漏了就停不下来。
+- `text.ts`：对外的说明和用法，从工具原文替换出来：原文改了措辞、替换的那句找不到了，单测会指出来。
+- `project.ts`：按目录认项目；`reminders.ts`：面板对话里靠钩子说的提醒，写进工具的返回。
+- `companions.ts`：挂载页上「一起用的工具」：UEToVS、EmmyLua 装没装、各 Agent 接没接、替用户写进 Agent 配置的条目（和它们自己的安装器写的一样）；Epic 的 Unreal MCP 只在接着时列出来提醒。只读文件和配置，不起进程、不探测端口。UEToVS 看 `%LOCALAPPDATA%\UEToVS\Mcp\uetovs-mcp.cmd`，EmmyLua 看 `~/.emmylua/mcp-plugin.json`。
+
 ## 资源和蓝图
 
 设计和实现进度见 [docs/asset-blueprint-design.md](docs/asset-blueprint-design.md)。
@@ -146,6 +158,8 @@ C++ 部分还没有在真实引擎（5.4 / 5.5 / 5.6）上编译和实测。面�
 ```bash
 npm run build -- ue && node ue/scripts/smoke.mjs
 ```
+
+面板外的 Agent 那条路另有一份 `scripts/smoke-external.mjs`：起真的面板和转接程序，UELink 2.28、2.29 各跑一遍（保存走假 P4；加 `--src` 直接跑源码，不用先构建）。
 
 资源和蓝图读写（桥接 1.2.0）新增的待验证点列在 [docs/asset-blueprint-design.md](docs/asset-blueprint-design.md) 的「要在真实引擎上验证的」。
 

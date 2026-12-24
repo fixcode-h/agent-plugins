@@ -8,6 +8,7 @@ import { columnChangeText, hasColumnEdit, renameSchemaColumns, type ColumnOpts }
 import type { PluginAction, PluginActionCtx as ActionCtx } from '../../sdk/server.ts'
 import type { TablesCheck } from './tables/check.ts'
 import { EnumScan, type ScanRun } from '../shared/table-enum-scan.ts'
+import { EDIT, READ } from './external.ts'
 
 /** 动作里说明给模型看的错误：面板把 message 原样交回 */
 class ActionError extends Error {}
@@ -120,6 +121,7 @@ export const tableActions: PluginAction[] = [
       '列出项目表格目录（项目设置 → 表格）里的配置表：相对路径、格式。改表格前先用它找文件。' +
       'name 按表名找（路径里含这几个字就算，不分大小写，空格隔开的几个词都要含），只看文件名、不读表格内容，很快。',
     level: 'read',
+    external: READ,
     useWhen: '改表格或查数据前先找到文件路径时；知道表名（或其中几个字）就写 name',
     input: z.object({
       projectId: PID,
@@ -150,6 +152,7 @@ export const tableActions: PluginAction[] = [
     description:
       '读一张配置表的表头和前几行数据（制表符分隔，行号从 1 数），以及这张表里各个类型名出现过的值。AI 分析表格风格时一张一张用它看，不要自己写脚本解析 xlsx。',
     level: 'read',
+    external: READ,
     useWhen: '要了解一张表的表头、写法和已有取值风格时（AI 分析表格、新增行之前）',
     input: z.object({ projectId: PID, path: z.string().min(1).describe('表格的路径（table.list 列出来的）') }),
     run: async (a, ctx) =>
@@ -163,6 +166,7 @@ export const tableActions: PluginAction[] = [
     description:
       '按字段名查一张配置表：返回字段列表、主键字段、匹配的行（Excel 行号 + 字段值）。表头按项目的表格结构识别，不用自己数第几行。读 xlsx 用它，不要自己写脚本解析。',
     level: 'read',
+    external: READ,
     useWhen: '按字段或主键查具体的行和值时',
     avoidWhen: '不知道是哪张表时先用 table.list 按表名找',
     input: TableQueryInput.extend({ projectId: PID }),
@@ -179,6 +183,7 @@ export const tableActions: PluginAction[] = [
       '列出一张配置表每一列的字段名、类型、是不是数组（分隔符）、枚举能填哪些值、引用哪张表的哪个字段、取值范围、正则、必填，' +
       '以及表头有几行、数据从第几行开始、主键字段。按项目的表格结构识别（和表格页、保存前检查同一份）。加行、改值之前先用它看该填什么。',
     level: 'read',
+    external: READ,
     useWhen: '改格子前确认这一列的类型、枚举、引用和取值范围，免得写进非法值',
     input: z.object({
       projectId: PID,
@@ -201,6 +206,7 @@ export const tableActions: PluginAction[] = [
       '列的改动先做，set / add 里的字段名按列改完之后的算（可以同一次加列再给这列填值）。' +
       '按项目的表格结构检查（类型、枚举、引用、范围、主键重复），有问题时不写并列出原因。改 xlsx 一律用它，不要用 openpyxl 之类整本重写。',
     level: 'write',
+    external: EDIT,
     useWhen: '用户明确要你直接改表格时（改值、增删行、增删改列都用它）',
     avoidWhen: '用户想先看差异再决定时用 table.propose',
     input: TableEditInput.extend({ projectId: PID }),
@@ -272,6 +278,7 @@ export const tableActions: PluginAction[] = [
     description:
       '按项目的表格结构把所有配置表查一遍（类型、枚举、引用、范围、主键重复），按文件和工作表列出前几处问题。',
     level: 'read',
+    external: READ,
     useWhen: '改完表格后核对有没有破坏类型、枚举、引用和主键',
     input: z.object({ projectId: PID }),
     run: async (a, ctx) => {

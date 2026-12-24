@@ -1,5 +1,5 @@
 // 假的 p4（单测用）：只认 doc-files 用到的几条命令，回的话照真的 p4 2025.1 抄。
-// 状态放在同目录的 state.json：{ root, down, depot: { 本地路径: 1 }, opened: { 本地路径: { action, change, from, to } }, calls: [] }
+// 状态放在同目录的 state.json：{ root, down, depot: { 本地路径: 1，或库里的内容（revert -a 靠它认改没改） }, opened: { 本地路径: { action, change, from, to } }, calls: [] }
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
@@ -103,6 +103,7 @@ if (verb === 'move') {
       } else if (verb === 'revert') {
         if (!o) err(`${f} - file(s) not opened on this client.`)
         else if (o.to) console.log(`${depotOf(f)}#1 - has been moved, not reverted`)
+        else if (flags.has('-a') && typeof depot[f] === 'string' && readFileSync(f, 'utf8') !== depot[f]) continue
         else {
           if (o.from) delete opened[o.from]
           delete opened[f]

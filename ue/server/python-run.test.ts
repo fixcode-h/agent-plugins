@@ -1,8 +1,9 @@
 // ue_python 的安全网：入口脚本包事务、事务标题和 UELink 的 asset.undo 对得上、改了哪些包。
-// 用法（在仓库根）：node --test ue/server/python-run.test.ts
+// 用法（在仓库根）：node scripts/test.mjs ue server/python-run.test.ts
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { newlyDirty, pythonTxId, pythonWrapper } from './python-run.ts'
+import { pythonTxId, pythonWrapper } from './python-run.ts'
+import { newlyDirty } from './safety/old-bridge.ts'
 
 test('事务 id 是 8 位小写十六进制（和 UELink FTx 一样）', () => {
   for (let i = 0; i < 20; i++) assert.match(pythonTxId(), /^[0-9a-f]{8}$/)

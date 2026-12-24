@@ -1,4 +1,4 @@
-import { info, liveCards } from './instances.ts'
+import { info, liveCards, type Card } from './instances.ts'
 import { runOp, type OpCtx } from './ops.ts'
 
 /**
@@ -14,8 +14,13 @@ interface Sel {
 }
 
 export async function selectionBrief(ctx: OpCtx) {
-  const card = (await liveCards(ctx.project.root)).find((c) => c.kind === 'editor')
-  if (!card) return undefined
+  const cards = (await liveCards(ctx.project.root)).filter((c) => c.kind === 'editor')
+  if (cards.length <= 1) return cards.length ? briefOf(ctx, cards[0]) : undefined
+  // 开着几个编辑器：按进程号分开给，混成一份就不知道选中的是哪边的
+  return Object.fromEntries(await Promise.all(cards.map(async (c) => [c.pid, await briefOf(ctx, c)] as const)))
+}
+
+async function briefOf(ctx: OpCtx, card: Card) {
   const inst = await info(card)
   if (!inst.ops?.includes('editor.selection')) return undefined
   try {

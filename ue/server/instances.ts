@@ -86,57 +86,100 @@ export async function bridgeVersionIn(root: string) {
   )
 }
 
-export class BridgeError extends Error {}
+export class BridgeError extends Error {
+  /**
+   * UE 明确回了失败时的整个回包（UELink 2.29 起失败也带已经做完的部分，如 asset.save 的 saved）。
+   * 没有它说明是没连上、超时、被中断：UE 那边做没做不知道
+   */
+  body?: Record<string, unknown>
+  /**
+   * 请求发出去了却没等到回复（超时、连不上、停在断点、回包读不懂）：写盘的操作可能已经做了，也可能过一会儿才做。
+   * 不能只看有没有 body：2.28 的作业单步失败只给一句原因、不带回包，那是 UE 明确说没做成
+   */
+  noReply?: boolean
+  constructor(message: string, body?: Record<string, unknown>) {
+    super(message)
+    this.body = body
+  }
+}
+
+const lost = (message: string) => Object.assign(new BridgeError(message), { noReply: true })
+
+export interface RpcOptions {
+  /** 会改东西的操作：过了时限 UE 就不再执行，超时的报错也不叫人直接重试（体检 RT-05 / P03：重试一次就改两遍） */
+  write?: boolean
+}
 
 /** 调桥接：POST /rpc，出错原样抛（面板硬规则：错误显示给用户，不悄悄重试） */
-export async function rpc(card: Card, op: string, args: Record<string, unknown> = {}, timeoutMs = 30000) {
+export async function rpc(
+  card: Card,
+  op: string,
+  args: Record<string, unknown> = {},
+  timeoutMs = 30000,
+  opts: RpcOptions = {},
+) {
   let res: Response
+  // 请求在 UE 的游戏线程上排队：面板等不到放弃了，排着的这条轮到时照样会执行。带上时限，过了就不做（UELink 2.29 起认，旧版忽略）
+  const expiresAt = opts.write ? Date.now() + timeoutMs : undefined
   try {
     res = await fetch(`http://127.0.0.1:${card.port}/rpc`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-AgentPanel-Token': card.token },
-      body: JSON.stringify({ op, args }),
+      body: JSON.stringify({ op, args, ...(expiresAt && { expiresAt }) }),
       signal: AbortSignal.timeout(timeoutMs),
     })
   } catch (e) {
     const err = e as Error
     // UE 停在 VS 断点时整个进程冻住：直接说停在哪、先 continue，别让 Agent 以为卡死了去重启（vs-debug/break-note.ts）
     const paused = card.project ? await vsBreakNote(rootOfCard(card.project), card.project) : undefined
-    if (paused) throw new BridgeError(paused)
+    if (paused) throw lost(paused)
     const timedOut = err.name === 'TimeoutError' || err.message === 'fetch failed'
     // 心跳分清是游戏线程卡住还是整个进程停住，告诉 Agent 该等还是该去继续调试器，别当成断开去重启（UELink 2.25）
     const alive = timedOut ? await probeAlive(card.alivePort) : undefined
+    const after = opts.write && timedOut ? `\n${maybeDone(card)}` : ''
     if (alive?.state === 'gameThread')
-      throw new BridgeError(
+      throw lost(
         t(
           'UE 进程 {pid} 的游戏线程卡住了（{s} 秒没走一帧，可能在加载、死循环或弹着对话框）：进程还在，不是断开，不要重启；等一会儿再调，或看 ue_log 最后几行在做什么',
           { pid: card.pid, s: Math.round(alive.tickAgoMs / 1000) },
-        ),
+        ) + after,
       )
     if (alive?.state === 'frozen')
-      throw new BridgeError(
+      throw lost(
         t('UE 进程 {pid} 整个停住了（连心跳都不回，多半停在调试器断点上）：在 VS / IDE 里继续运行后再调，不要重启', {
           pid: card.pid,
-        }),
+        }) + after,
       )
-    throw new BridgeError(
+    throw lost(
       // fetch failed：游戏线程卡住时排队的连接满了被拒绝，进程活着就和超时一样是在忙（见 info）
-      err.name === 'TimeoutError' || err.message === 'fetch failed'
+      (err.name === 'TimeoutError' || err.message === 'fetch failed'
         ? t('UE 进程 {pid} 在 {s} 秒内没有回应（可能卡在断点、加载或长帧里）', { pid: card.pid, s: timeoutMs / 1000 })
-        : t('连不上 UE 进程 {pid} 的桥接（端口 {port}）：{msg}', { pid: card.pid, port: card.port, msg: err.message }),
+        : t('连不上 UE 进程 {pid} 的桥接（端口 {port}）：{msg}', {
+            pid: card.pid,
+            port: card.port,
+            msg: err.message,
+          })) + after,
     )
   }
   const body = (await res.json().catch(() => null)) as
-    | ({ ok?: boolean; error?: string } & Record<string, unknown>)
-    | null
-  if (!body) throw new BridgeError(t('桥接回了无法解析的内容（HTTP {code}）', { code: res.status }))
+    ({ ok?: boolean; error?: string } & Record<string, unknown>) | null
+  if (!body) throw lost(t('桥接回了无法解析的内容（HTTP {code}）', { code: res.status }))
   if (!body.ok)
     throw new BridgeError(
       (await oldBridgeError(card, op, body.error)) ||
         body.error ||
         t('桥接返回失败（HTTP {code}）', { code: res.status }),
+      body,
     )
   return body
+}
+
+/** 改东西的请求没等到回复：做没做不知道，叫人直接重试会改两遍 */
+function maybeDone(card: Card) {
+  // 名片上的版本不低于 2.29 时，过了时限还没开始的 UE 不会再执行；已经开始的仍会做完
+  return olderVersion(card.bridge || '0.0.0', '2.29.0')
+    ? t('这次改动可能已经在 UE 里排上队、过一会儿照样会执行：不要直接重试，等它恢复后先读回来看改没改成')
+    : t('还没开始的不会再执行，已经开始的会做完：不要直接重试，等它恢复后先读回来看改没改成')
 }
 
 /** a 比 b 旧（按语义化版本比，2.0.0-beta.1 比 2.0.0 旧） */
@@ -243,24 +286,82 @@ export async function instances(root: string): Promise<Instance[]> {
   return Promise.all((await liveCards(root)).map(info))
 }
 
+/** 目标写的是具体进程（PID）还是一类进程（editor / game…）；不是 PID 回 undefined */
+export function pidOf(want: number | string | undefined): number | undefined {
+  if (typeof want === 'number') return want
+  return want && /^\d+$/.test(want) ? parseInt(want, 10) : undefined
+}
+
+const KIND_LABELS: Record<string, string> = {
+  editor: '编辑器',
+  game: '游戏进程',
+  server: '专用服务器',
+  background: '后台编辑器',
+}
+
+/** 同一种进程开着好几个、又没说是哪个（pickCard 的 strict）。只给 Agent 看，不翻译 */
+export class ManyCards extends BridgeError {
+  cards: Card[]
+  constructor(cards: Card[], note: (c: Card) => string = () => '') {
+    const kind = KIND_LABELS[cards[0].kind] ?? ` ${cards[0].kind} 进程`
+    super(
+      `开着 ${cards.length} 个${kind}：${cards.map((c) => `${c.pid}${note(c)}`).join('、')}。用 target={instance: ${cards[0].pid}} 指定一个。`,
+    )
+    this.cards = cards
+  }
+}
+
 /**
  * 选目标进程：target.instance 写了 PID 或类型就按它；没写用网页上选的；都没有按优先级取第一个。
- * excludeBackground：运行时操作不发给后台编辑器（它没有游戏世界）
+ * excludeBackground：运行时操作不发给后台编辑器（它没有游戏世界）。
+ * strict：没写 PID、这一种进程又不止一个时抛 ManyCards，不悄悄取进程号小的那个
  */
-export function pickCard(cards: Card[], target: Target | undefined, fallbackKind: string, excludeBackground = false) {
+export function pickCard(
+  cards: Card[],
+  target: Target | undefined,
+  fallbackKind: string,
+  excludeBackground = false,
+  strict = false,
+) {
   const list = excludeBackground ? cards.filter((c) => c.kind !== 'background') : cards
   const want = target?.instance
-  if (want !== undefined && want !== '') {
-    const n = typeof want === 'number' ? want : /^\d+$/.test(want) ? parseInt(want, 10) : NaN
-    const hit = Number.isFinite(n) ? list.find((c) => c.pid === n) : list.find((c) => c.kind === want)
-    if (!hit)
-      throw new BridgeError(
-        t('没有找到目标实例 {want}（在运行的：{list}）', {
-          want: String(want),
-          list: cards.map((c) => `${c.kind} ${c.pid}`).join('、') || t('无'),
-        }),
-      )
-    return hit
+  const pid = pidOf(want)
+  const named = want !== undefined && want !== ''
+  const hit = named
+    ? list.find((c) => (pid === undefined ? c.kind === want : c.pid === pid))
+    : (list.find((c) => c.kind === fallbackKind) ?? list[0])
+  if (named && !hit)
+    throw new BridgeError(
+      t('没有找到目标实例 {want}（在运行的：{list}）', {
+        want: String(want),
+        list: cards.map((c) => `${c.kind} ${c.pid}`).join('、') || t('无'),
+      }),
+    )
+  if (strict && hit && pid === undefined) {
+    const same = list.filter((c) => c.kind === hit.kind)
+    if (same.length > 1) throw new ManyCards(same)
   }
-  return list.find((c) => c.kind === fallbackKind) ?? list[0]
+  return hit
+}
+
+/** pickCard，报「开着好几个」时写上各自开着哪张地图、是不是在 PIE：光看进程号分不出是哪个 */
+export async function pickOne(
+  cards: Card[],
+  target: Target | undefined,
+  opts: { excludeBackground?: boolean; strict: boolean },
+): Promise<Card | undefined> {
+  try {
+    return pickCard(cards, target, 'editor', opts.excludeBackground, opts.strict)
+  } catch (e) {
+    if (!(e instanceof ManyCards)) throw e
+    const at = new Map(await Promise.all(e.cards.map(async (c) => [c.pid, await info(c)] as const)))
+    throw new ManyCards(e.cards, (c) => whereAt(at.get(c.pid)))
+  }
+}
+
+function whereAt(i: Instance | undefined) {
+  if (!i?.online) return '（没有回应）'
+  const map = (i.worlds.find((w) => w.type === 'Editor') ?? i.worlds[0])?.map
+  const said = [map && `地图 ${map}`, i.worlds.some((w) => w.type === 'PIE') && 'PIE 中'].filter(Boolean).join('，')
+  return said && `（${said}）`
 }

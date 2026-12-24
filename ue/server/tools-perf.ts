@@ -16,6 +16,7 @@ import { traceAgentQuery, traceDiagnose, traceSummary } from './perf/trace-agent
 import { traceCompare } from './perf/trace-compare.ts'
 import { out, str, TARGET, tool } from './toolkit.ts'
 import { t } from './util.ts'
+import { ask } from './ask.ts'
 import { withGrant } from './confirm-grants.ts'
 
 /**
@@ -150,9 +151,7 @@ export const PERF_DEFS = [
           return out(await recordTrace(ctx, a))
         case 'wait': {
           const id = str(a.id)
-          return out(
-            await waitCapture(ctx, id ? (await getCapture(ctx.project, id)).id : '', Number(a.timeoutMs) || 30000),
-          )
+          return out(await waitCapture(ctx, id ? (await getCapture(ctx.project, id)).id : '', Number(a.timeoutMs) || 0))
         }
         case 'status':
           return out(await captureStatus(ctx))
@@ -247,14 +246,13 @@ export const PERF_DEFS = [
         case 'delete': {
           const cap = await getCapture(p, str(a.id))
           // 删文件不能撤回：不管权限设成什么都先问
-          if (!ctx.confirm) throw new BridgeError(t('这一步要你确认，但这次调用不在对话里，没法弹出确认卡片'))
-          const r = await ctx.confirm(
+          await ask(
+            ctx,
             withGrant('perf-delete', {
               title: cap.imported ? t('Agent 要取消登记一份导入的抓取') : t('Agent 要删除一份抓取文件'),
               detail: `${cap.label ? `${cap.label}\n` : ''}${cap.file}\n${Math.round(cap.size / 1024)} KB`,
             }),
           )
-          if (!r.allow) throw new BridgeError(t('你拒绝了：{msg}', { msg: r.message || cap.file }))
           return out(await deleteCapture(p, cap.id))
         }
         default:

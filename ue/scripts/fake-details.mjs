@@ -2,7 +2,8 @@
 // 本机看细节面板效果用；冒烟测试只碰 Health 那几个，不受影响。props / get / set（含 array 数组按钮、Stats.MaxHP、Items[2] 路径）照桥接 1.5.0 的协议回
 const p = (name, type, value, o = {}) => ({ name, type, value, edit: true, readOnly: false, ...o })
 
-export function makeDetails(HERO) {
+/** more：再加几个对象（对象路径 → 属性表） */
+export function makeDetails(HERO, more = {}) {
   const IA = '/Game/Input/IA_LookAround.IA_LookAround'
   const ROOT = `${HERO}.CapsuleComponent`
   const objs = {
@@ -84,6 +85,7 @@ export function makeDetails(HERO) {
         p('bHiddenInGame', 'bool', true, { category: 'Rendering', displayName: 'Hidden in Game' }),
       ],
     },
+    ...more,
   }
   // Actor 本身：前面接冒烟测试用的 Health 那几个（值从 state.hero 取），后面是照 Pawn 造的
   const heroExtra = [
@@ -188,6 +190,7 @@ export function makeDetails(HERO) {
   }
 
   return {
+    objs,
     has: (path) => path === HERO || !!objs[path],
     props(a, hero) {
       const o = objOf(a.path, hero)

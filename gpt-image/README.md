@@ -21,7 +21,7 @@ UI 设计在图片来源里选哪个就走哪个；面板的本机 ComfyUI、Cod
    出错时调 `gptimage_status` 查原因。进度实时显示在工具那一行，图片默认存到对话目录的 `images/`，卡片上直接看缩略图。
 4. 自带两个技能：`gpt-image`（需求单、提示词规范、照参考图出图，带 `tools/imgtool.py` 裁图对比量色查接缝）和
    `material-from-reference`（照参考图做可平铺材质，带贴图烘焙、打分和 Blender 预览脚本）。面板里的对话按需自动带上；
-   要在面板外直接用 Claude Code，在插件页「自带技能」里一键装进 `~/.claude/skills`。
+   离开生图工具用不了，不单独安装：面板外的 Agent 要用，在面板「设置 → Agent → 挂载到 Agent」勾上「GPT 出图」那一组，工具和技能一起带过去。
 
 ## 面板外的 Agent
 
@@ -34,6 +34,9 @@ UI 设计在图片来源里选哪个就走哪个；面板的本机 ComfyUI、Cod
 4. 面板没开时，接入程序自己拉起独立主机（同一套代码，`server/standalone/main.ts`），扩展连它；面板后开时请它交接端口：它不再接新任务，手上的做完就退出，面板接过来。
    没有任务、没人调用 10 分钟后独立主机自己退出，日志在 `host/host.log`。
 5. 主机重启（面板重启、交接）时扩展手上还在跑的单张任务按原任务号续接，不重发。
+6. 转接（stdio ↔ HTTP）和任务箱用的是面板共用的那一份（面板插件接口 25 的 `server/plugins/mcp-endpoint/stdio`、`job-box`，面板 ADR 0114），
+   这里只管主机在哪、怎么拉起来。调用送到主机以后断在半路的：查状态、等结果的自动接着来；出图、改图的不重做，
+   回一句「不确定做没做成，先 `gptimage_status action=jobs` 看」，免得同一张画两遍。
 
 ```
 外部 Agent ──stdio── gpt-image-mcp.mjs ──HTTP /mcp（凭据 + 工作目录）──┐
