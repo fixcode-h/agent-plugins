@@ -7,6 +7,7 @@ import path from 'node:path'
 import { before, beforeEach, test } from 'node:test'
 import type { HookInput, PluginServerContext } from '../../../../sdk/server.ts'
 import { setCtx } from '../../util.ts'
+import { noteRunKind } from '../gt-parent.ts'
 import { clearCoversCache, findCovers } from './find.ts'
 import { calledFns, coversAfterEdit, coversBeforeAsk, coversBeforeEnd, coversBeforeLua } from './hooks.ts'
 import { notePass, resetCoversState, reviewOf } from './state.ts'
@@ -100,6 +101,29 @@ test('父对话：改到覆盖文件提醒交给子对话跑，不拦收尾', as
   const first = await coversAfterEdit(edit, find, true)
   assert.match(first?.context ?? '', /你是父对话也不在这里跑：用户要跑时交给子对话/)
   assert.equal(coversBeforeEnd(input({ task: parent, event: 'turn.beforeEnd' }), true), undefined)
+})
+
+test('全能对话：自己跑不交给子对话；默认只让回复里提一句、不拦；开了询问收尾前问一次（用户 2026-12-24）', async () => {
+  const find = (_: HookInput, files: string[]) => findCovers(root, scen, files)
+  const solo = { id: 's1', title: '', parent: true }
+  noteRunKind({ taskId: 's1', kind: 'parent', parentMode: 'solo' })
+  const edit = input({
+    task: solo,
+    tool: { kind: 'edit', name: 'Edit', input: { file_path: 'Content/Script/ClinkGlasses/A.lua' } },
+  })
+  const off = (await coversAfterEdit(edit, find))?.context ?? ''
+  assert.match(off, /用户这一轮没要你在游戏里验证，就不要跑/)
+  assert.doesNotMatch(off, /子对话/)
+  const run = input({
+    event: 'tool.before',
+    task: solo,
+    tool: { kind: 'any', name: 'mcp__ue__ue_gametest', input: { action: 'run', scenario: 'a.json' } },
+  })
+  assert.equal(coversBeforeAsk(run), undefined, '用户要求了就能跑')
+  const end = input({ task: solo, event: 'turn.beforeEnd' })
+  assert.equal(coversBeforeEnd(end), undefined, '默认不拦收尾')
+  assert.match(coversBeforeEnd(end, true)?.reason ?? '', /弹卡问用户要不要跑.*编译过了再调/)
+  assert.equal(coversBeforeEnd(end, true), undefined, '只问一次')
 })
 
 test('子对话：评审没修完不让跑 GameTest、不问；评审修完 submit_merge 前问一次（用户 2026-12-05）', async () => {

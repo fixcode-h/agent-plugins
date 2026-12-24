@@ -26,7 +26,7 @@ import { UE_SUMMARY } from './tool-guides.ts'
 import { c, setCtx, t } from './util.ts'
 import { TEST_LUA_HOOKS, testLuaDeny } from './uekit/gt-luafn/guard.ts'
 import { COVERS_HOOKS, coversHook } from './uekit/gt-covers/wire.ts'
-import { PARENT_HINT, isParentRun, noteRunKind } from './uekit/gt-parent.ts'
+import { PARENT_HINT, isParentRun, noteRunKind, soloNote } from './uekit/gt-parent.ts'
 import { COORDINATOR_HINT, collapsedIn, collapses, withDeferral } from './coordinator.ts'
 import { detectUe, enableRegisteredOnce, ueReady } from './capability.ts'
 import { engineFacts } from './engine-facts.ts'
@@ -145,6 +145,8 @@ const activate: ActivateServer = async (ctx) => {
               project,
               run.dryRun,
             ),
+        // 续接的会话不重发开头说明：老的全能对话要更正一次「GameTest 交给子对话」（uekit/gt-parent.ts）
+        turnNote: run.dryRun ? undefined : soloNote(run),
         notices: run.resume ? undefined : await bridgeNotice(project.root),
       }
     },

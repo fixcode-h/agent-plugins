@@ -136,7 +136,7 @@ function askText(input: HookInput, then: string, ask: boolean): string | undefin
   const head = isChildTask(input.task, input.review) ? '评审已经做完、意见也处理完了。' : ''
   return (
     `${head}改过的 ${files} 有回归脚本覆盖：${list}。跑不跑由用户定：现在调用一次这条 ue_gametest action=run，工具会弹卡问用户要不要跑——` +
-    `用户同意就 job 等结果，report.succeeded 为 true 才算通过，没过就修好再跑；用户不同意（工具返回「用户没同意」）就不跑，在回复里写一句有这份脚本没跑，${then}。` +
+    `还在等编译结果就先收尾等它，编译过了再调；用户同意就 job 等结果，report.succeeded 为 true 才算通过，没过就修好再跑；用户不同意（工具返回「用户没同意」）就不跑，在回复里写一句有这份脚本没跑，${then}。` +
     '编辑器没开、跑不了也照实写明（只提醒这一次）'
   )
 }
