@@ -82,6 +82,17 @@ test('按参数看才分得清的：命令内容、批量写法、没写 action�
     ['ue_call', { path: '/Game/L.L:PersistentLevel.A', function: 'Jump' }, 'call'],
     ['ue_call', { path: '/x', function: 'ExecuteConsoleCommand', args: { Command: 'quit' } }, 'exec'],
     ['ue_call', { path: '/x', function: 'ExecuteConsoleCommand', args: { Command: 'py import os' } }, 'python'],
+    // 换个写法调函数库：拿类的默认对象、编辑器子系统的对象、Lua 里的 UE.<类>
+    [
+      'ue_call',
+      { path: '/Script/PythonScriptPlugin.Default__PythonScriptLibrary', function: 'ExecutePythonCommand' },
+      'python',
+    ],
+    ['ue_call', { path: '/script/Engine.default__KismetSystemLibrary', function: 'LaunchURL' }, 'python'],
+    ['ue_call', { path: '/Engine/Transient.X:EditorAssetSubsystem_0', function: 'DeleteAsset' }, 'destroy'],
+    ['ue_lua', { action: 'call', lua: 'UE.UPythonScriptLibrary.ExecutePythonCommand', args: ['x'] }, 'python'],
+    ['ue_lua', { action: 'call', lua: 'UE.UEditorAssetLibrary["DeleteAsset"]' }, 'destroy'],
+    ['ue_gm', { action: 'call', def: { obj: 'Lib', function: 'ExecutePythonCommandEx' } }, 'python'],
     ['ue_call', {}, 'read'],
     ['ue_get', { retry: 'uelink-1' }, 'read'],
     ['ue_console', { command: 'stat fps' }, 'exec'],
@@ -137,7 +148,37 @@ test('第二道：真发给 UE 之前按操作再问一次，内部命令、面�
   await runOp(agent({ origin: undefined }), 'console', { command: 'stat fps' })
   assert.equal(seen.length, n)
   assert.equal(opPerm('asset.delete', { path: '/Game/A', dryRun: true }), undefined)
+  // 自定义 GM、宏里的一步：参数上只看得到 GM 的名字
+  const step = (fn: string) => opPerm('gt.step', { step: { action: 'obj.call', function: fn }, objects: {} })
+  assert.deepEqual(['ExecutePythonCommand', 'DeleteAsset', 'AddItem'].map(step), ['python', 'destroy', undefined])
   assert.equal(opPerm('get', { path: '/x', prop: 'y' }), undefined)
+})
+
+test('只有「跑不跑这条命令」带命令原文：别的确认开头窗口里写着同一个资源也要单独问', async () => {
+  const p = await fakeProject()
+  const ue = await fakeUe(p, {
+    reply: (op) =>
+      op === 'info'
+        ? { ok: true, ops: [], worlds: [] }
+        : op === 'asset.dirty'
+          ? { ok: true, items: [{ package: '/Game/A', othersEdited: true }] }
+          : { ok: true },
+  })
+  const seen: PluginConfirm[] = []
+  const agent: OpCtx = {
+    project: { ...p, perms: { ...p.perms, struct: 'allow' } },
+    actor: { kind: 'agent', taskId: 's1' } as OpCtx['actor'],
+    confirm: async (r) => (seen.push(r), { allow: !!r.perm, message: '用户没有同意' }),
+    origin: { kind: 'external', cli: 'codex', cliName: 'Codex' },
+  }
+  await assert.rejects(runOp(agent, 'console', { command: 'stat fps | quit' }))
+  assert.deepEqual([seen.at(-1)?.perm, seen.at(-1)?.command], [undefined, 'stat fps | quit'])
+  // 删的资源里有用户手动改了没保存的
+  await assert.rejects(runOp(agent, 'asset.delete', { path: '/Game/A' }))
+  const last = seen.at(-1)!
+  assert.match(last.detail ?? '', /^\/Game\/A\n/)
+  assert.deepEqual([last.perm, last.command], [undefined, undefined])
+  assert.ok(!ue.calls.some((x) => x.op === 'asset.delete' || x.op === 'console'))
 })
 
 test('确认卡归的权限行都在清单里', () => {

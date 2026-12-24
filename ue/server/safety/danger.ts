@@ -38,6 +38,13 @@ export function commandParts(command: string): string[] {
     .filter(Boolean)
 }
 
+/** 真正要跑的那条：引号包着整条、开头多个空格都照样会执行；defer 是排到这一帧末尾再跑后面那条 */
+const bare = (part: string) =>
+  part
+    .replace(/^(?:["'\s]+|defer(?=[\s"']))+/i, '')
+    .replace(/["']+$/, '')
+    .trim()
+
 /** 命中的那条规则；configured 是设置里的单子（逗号或换行分隔，空的用默认） */
 export function matchDanger(command: string, configured: string): string | undefined {
   const rules = [
@@ -48,8 +55,7 @@ export function matchDanger(command: string, configured: string): string | undef
       .filter(Boolean),
   ]
   for (const part of commandParts(command)) {
-    // 引号包着整条命令、开头多个空格都照样会执行
-    const cmd = part.replace(/^["']+|["']+$/g, '').trim()
+    const cmd = bare(part)
     const hit = rules.find((p) => wildcard(cmd, p) || wildcard(cmd.split(' ')[0], p))
     if (hit) return hit
   }
@@ -58,7 +64,7 @@ export function matchDanger(command: string, configured: string): string | undef
 
 /** 控制台里跑 Python（py、pyexec）：和 ue_python 一样能做任何事，按 Python 的权限走 */
 export const runsPython = (command: string) =>
-  commandParts(command).some((p) => /^["']?(py|pyexec|python)(\s|$)/i.test(p))
+  commandParts(command).some((p) => /^(py|pyexec|python)(\s|$)/i.test(bare(p)))
 
 /** 名字一样就算：退出编辑器 / 游戏、换掉当前关卡的引擎函数 */
 const DANGER_FUNCTIONS = [
@@ -81,7 +87,14 @@ export const COMMAND_FUNCTIONS = [
   'executeconsolecommandwithoutput',
 ]
 
-/** 函数名统一成上面两张表的写法；Lua 里是一整条路径（UE.UKismetSystemLibrary.ExecuteConsoleCommand），只看最后一段 */
+/**
+ * 换一个函数照样是执行 Python、删资源的（引擎自带的 PythonScriptLibrary、EditorAssetLibrary / EditorAssetSubsystem）：
+ * 拿到这些类的对象、或者在 Lua 里经 UE.<类> 都调得到，不只 ue_call 的 class 那一种写法。只列引擎自带的名字
+ */
+const PYTHON_FUNCTIONS = ['executepythoncommand', 'executepythoncommandex', 'executepythonscript']
+const DELETE_FUNCTIONS = ['deleteasset', 'deleteloadedasset', 'deleteloadedassets', 'deletedirectory']
+
+/** 函数名统一成上面几张表的写法；Lua 里是一整条路径（UE.UKismetSystemLibrary.ExecuteConsoleCommand），只看最后一段 */
 const fnKey = (fn: unknown) =>
   String(fn ?? '')
     .split(/[.:]/)
@@ -93,6 +106,13 @@ const fnKey = (fn: unknown) =>
 /** 调这个函数会在控制台里跑的命令；不是这类函数回 undefined */
 export const commandOf = (fn: unknown, args: unknown): string | undefined =>
   COMMAND_FUNCTIONS.includes(fnKey(fn)) ? commandArg(args) : undefined
+
+/** 只看函数名就知道等于执行 Python、删资源的；别的回 undefined */
+export function functionDoes(fn: unknown): 'python' | 'destroy' | undefined {
+  const key = fnKey(fn)
+  if (PYTHON_FUNCTIONS.includes(key)) return 'python'
+  return DELETE_FUNCTIONS.includes(key) ? 'destroy' : undefined
+}
 
 const obj = (v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
 

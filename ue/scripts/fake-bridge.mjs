@@ -29,6 +29,43 @@ function writeCard(root, fields) {
   return file
 }
 
+/** 数据表（对话里点 .uasset 的查看窗口、资源分区的表格）；bp 是记事务和脏包的地方 */
+function tableOps(ITEMS, bp) {
+  return {
+    datatable: (a) => {
+      if (a.path !== '/Game/DT_Items.DT_Items') throw new Error(`找不到数据表 ${a.path}`)
+      const f = String(a.filter ?? '').toLowerCase()
+      const rows = Object.entries(ITEMS).filter(([n, v]) => !f || (n + JSON.stringify(v)).toLowerCase().includes(f))
+      return {
+        struct: 'FItemRow',
+        columns: [
+          { name: 'Name', type: 'FText', complex: false },
+          { name: 'Price', type: 'int32', complex: false },
+          { name: 'Icon', type: 'TSoftObjectPtr<UTexture2D>', complex: false },
+          { name: 'Tags', type: 'TArray<FName>', complex: true },
+        ],
+        rows: rows.map(([name, values]) => ({ name, values })),
+        total: rows.length,
+        dirty: false,
+      }
+    },
+    'datatable.row': (a) => {
+      if (!ITEMS[a.row]) throw new Error(`找不到行 ${a.row}`)
+      return { props: Object.entries(ITEMS[a.row]).map(([name, value]) => ({ name, type: typeof value, value })) }
+    },
+    // 只有改一个格子：多行、按条件挑行的不模拟
+    'datatable.set': (a) => {
+      if (!ITEMS[a.row]) throw new Error(`DT_Items 里没有行 ${a.row}`)
+      const prev = ITEMS[a.row][a.column]
+      ITEMS[a.row][a.column] = a.value
+      const tx = `tx${bp.tx.length + 1}`
+      bp.tx.push({ id: tx, undo: () => (ITEMS[a.row][a.column] = prev) })
+      bp.dirty.add(a.path.split('.')[0])
+      return { prev, value: a.value, tx }
+    },
+  }
+}
+
 /**
  * extraOps：再挂几个操作（截图脚本给 AssetForge 之类的扩展用）；extensions：名片和 /info 里报的扩展（UEKit 的 AssetForge、GameTest）；
  * bridge：名片上的桥接版本（默认 1.0.0，冒烟测试按它测旧桥接的提示；看 trace 视图要 1.5.0 以上，Lua 那层按 2.9.0 的接口）；
@@ -620,38 +657,7 @@ export async function startFakeBridge(
       ],
       total: 3,
     }),
-    // 数据表（对话里点 .uasset 的查看窗口、资源分区的表格）
-    datatable: (a) => {
-      if (a.path !== '/Game/DT_Items.DT_Items') throw new Error(`找不到数据表 ${a.path}`)
-      const f = String(a.filter ?? '').toLowerCase()
-      const rows = Object.entries(ITEMS).filter(([n, v]) => !f || (n + JSON.stringify(v)).toLowerCase().includes(f))
-      return {
-        struct: 'FItemRow',
-        columns: [
-          { name: 'Name', type: 'FText', complex: false },
-          { name: 'Price', type: 'int32', complex: false },
-          { name: 'Icon', type: 'TSoftObjectPtr<UTexture2D>', complex: false },
-          { name: 'Tags', type: 'TArray<FName>', complex: true },
-        ],
-        rows: rows.map(([name, values]) => ({ name, values })),
-        total: rows.length,
-        dirty: false,
-      }
-    },
-    'datatable.row': (a) => {
-      if (!ITEMS[a.row]) throw new Error(`找不到行 ${a.row}`)
-      return { props: Object.entries(ITEMS[a.row]).map(([name, value]) => ({ name, type: typeof value, value })) }
-    },
-    // 只有改一个格子：多行、按条件挑行的不模拟
-    'datatable.set': (a) => {
-      if (!ITEMS[a.row]) throw new Error(`DT_Items 里没有行 ${a.row}`)
-      const prev = ITEMS[a.row][a.column]
-      ITEMS[a.row][a.column] = a.value
-      const tx = `tx${state.bp.tx.length + 1}`
-      state.bp.tx.push({ id: tx, undo: () => (ITEMS[a.row][a.column] = prev) })
-      state.bp.dirty.add(packageOf(a.path))
-      return { prev, value: a.value, tx }
-    },
+    ...tableOps(ITEMS, state.bp),
     // ----- 资源通用层和蓝图（只模拟参数、事务 id 和脏包；真正的图表和编译只有引擎里有） -----
     'asset.describe': (a) => ({
       path: a.path,

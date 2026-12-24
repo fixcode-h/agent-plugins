@@ -2,7 +2,7 @@ import { kindOf } from '../op-kind.ts'
 import { kindOf as gmKind } from '../gm-custom/adhoc.ts'
 import { parseLuaPath } from '../luapath.ts'
 import { isBatch } from '../batch/select-filter.ts'
-import { commandOf, commandsIn, gmCommand, runsPython } from '../safety/danger.ts'
+import { commandOf, commandsIn, functionDoes, gmCommand, runsPython } from '../safety/danger.ts'
 
 /**
  * 面板外的 Agent 调 ue_* 时归「外面能做什么」的哪一行（清单 mount.perms 的 id，面板 ADR 0114）。两道：
@@ -63,11 +63,19 @@ function rawLuaObject(o: unknown): boolean {
 
 const isObj = (v: unknown): v is Args => !!v && typeof v === 'object' && !Array.isArray(v)
 
-/** 调一个函数：带控制台命令的看命令，别的是 call */
+/** 调一个函数：等于执行 Python、删资源的按那两行，带控制台命令的看命令，别的是 call */
 const calling = (fn: unknown, args: unknown): UePerm => {
+  const does = functionDoes(fn)
+  if (does) return does
   const cmd = commandOf(fn, args)
   return cmd === undefined ? 'call' : command(cmd)
 }
+
+/**
+ * C++ 类的默认对象（/Script/某模块.Default__某个库）：对着它调函数，就是换个写法调函数库的静态函数，
+ * 不能因为写的是 path 不是 class 就按「调对象函数」放过去
+ */
+const isClassDefault = (path: unknown) => /\/Script\/.*Default__/i.test(String(path ?? ''))
 
 function luaCall(a: Args): UePerm {
   const keys = parseLuaPath(String(a.lua ?? ''))
@@ -83,7 +91,8 @@ function gmCall(a: Args): UePerm {
 }
 
 /** 编辑器函数库的静态函数什么都能做，和执行 Python 同一行；对象上的函数是 call */
-const ueCall = (a: Args): UePerm => (a.class || (!a.path && a.query) ? 'python' : calling(a.function, a.args))
+const ueCall = (a: Args): UePerm =>
+  a.class || (!a.path && a.query) || isClassDefault(a.path) ? 'python' : calling(a.function, a.args)
 
 const all = (perm: Rule, ...actions: string[]) => Object.fromEntries(actions.map((x) => [x, perm]))
 
@@ -182,6 +191,14 @@ export function uePerm(tool: string, args: Args): Perm {
   return Object.hasOwn(r.actions, action) ? say(r.actions[action]) : 'exec'
 }
 
+/** 自定义 GM、宏展开出来的函数调用，等于执行 Python、删资源的 */
+function calledIn(op: string, args: Args): UePerm | undefined {
+  if (op === 'call') return isClassDefault(args.path) ? 'python' : functionDoes(args.function)
+  if (op === 'lua.call') return functionDoes(Array.isArray(args.keys) ? args.keys.at(-1) : '')
+  if (op === 'gt.step') return functionDoes((isObj(args.step) ? args.step : args).function)
+  return undefined
+}
+
 /**
  * 这次操作单看自己该归哪一行；不用另外问的回 undefined。只认收不回、或者等于执行任意东西的几种：
  * 别的开头已经按参数问过。lua.exec 不在这里，safety/perms.ts 的 lua-exec 那张确认管着，批准过的片段照旧不问
@@ -190,6 +207,8 @@ export function opPerm(op: string, args: Args): UePerm | undefined {
   const kind = kindOf(op, args)
   if (kind === 'python') return 'python'
   if (kind === 'delete') return 'destroy'
+  const does = calledIn(op, args)
+  if (does) return does
   const commands = commandsIn(op, args)
   if (commands.length) return commands.some(runsPython) ? 'python' : 'exec'
   if (op === 'lua.gm') return 'exec'

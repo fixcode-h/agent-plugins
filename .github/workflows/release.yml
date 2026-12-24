@@ -35,6 +35,9 @@ jobs:
         run: npm run build
       - name: UE 冒烟测试（假的桥接，不需要 UE）
         run: node ue/scripts/smoke.mjs
+      # 起真的面板（.panel 的源码）和转接程序，当一回面板外的 Claude Code、Codex；UELink 2.28、2.29 各一遍
+      - name: UE 冒烟测试（面板外的 Agent 用 ue_*）
+        run: node ue/scripts/smoke-external.mjs
       - name: UE 性能抓取解析器测试（CSV、memreport）
         run: node ue/scripts/perf-test.mjs
       # 自动找每个插件里的 *.test.ts（scripts/test.mjs），加了测试不用改这里

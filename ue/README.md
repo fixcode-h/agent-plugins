@@ -156,7 +156,7 @@ C++ 部分还没有在真实引擎（5.4 / 5.5 / 5.6）上编译和实测。面�
 npm run build -- ue && node ue/scripts/smoke.mjs
 ```
 
-面板外的 Agent 那条路另有一份 `scripts/smoke-external.mjs`：起真的面板和转接程序，UELink 2.28、2.29 各跑一遍（加 `--src` 直接跑源码，不用先构建；加 `--slow` 再测超过 45 秒的调用）。
+面板外的 Agent 那条路另有一份 `scripts/smoke-external.mjs`：起真的面板和转接程序，UELink 2.28、2.29 各跑一遍（保存走假 P4；加 `--src` 直接跑源码，不用先构建）。
 
 资源和蓝图读写（桥接 1.2.0）新增的待验证点列在 [docs/asset-blueprint-design.md](docs/asset-blueprint-design.md) 的「要在真实引擎上验证的」。
 

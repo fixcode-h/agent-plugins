@@ -31,6 +31,11 @@ test('危险命令：竖线串起来的、引号包着的都认，设置删短�
   assert.equal(matchDanger('open Town', ''), 'open *')
   assert.equal(matchDanger('open Town', 'quit'), undefined)
   assert.ok(runsPython('stat fps | py import unreal'))
+  // defer 把后面那条排到这一帧末尾再跑，跑的还是那一条
+  assert.equal(matchDanger('defer quit', 'nothing'), 'quit')
+  assert.equal(matchDanger('Defer "debug crash"', 'nothing'), 'debug crash*')
+  assert.ok(runsPython('defer defer py import unreal'))
+  assert.equal(matchDanger('deferred.Enable 1', ''), undefined)
   assert.ok(!runsPython('pylon.Enable 1'))
 })
 

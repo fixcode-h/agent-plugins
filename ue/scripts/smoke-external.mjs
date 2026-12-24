@@ -329,7 +329,11 @@ async function luaCovered(cli, root) {
     writeFileSync(path.join(root, rel), text)
   }
   put('Plugins/GameTest/GameTest.uplugin', JSON.stringify({ VersionName: '1.0.0', Modules: [] }))
-  put('docs/GameTest/regression/碰杯.json', JSON.stringify({ covers: ['Content/Script/Clink/**'], steps: [] }))
+  // P4 项目的文档根在项目外面（面板接入时建好的 ProjectDoc/docs）
+  put(
+    '../ProjectDoc/docs/GameTest/regression/碰杯.json',
+    JSON.stringify({ covers: ['Content/Script/Clink/**'], steps: [] }),
+  )
   put('Content/Script/Clink/Clink.lua', '-- v1\n')
   // 继承来的 GIT_DIR 会让下面几条落到别的仓库上
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')))
@@ -378,7 +382,8 @@ async function twoEditors(cli, one, root, version) {
 }
 
 async function runVersion(version, cli) {
-  const root = path.join(tmp, `Game${version.replace('.', '')}`)
+  // 各放各的上级目录：项目外面的文档目录（ProjectDoc）不能共用
+  const root = path.join(tmp, version, `Game${version.replace('.', '')}`)
   mkdirSync(path.join(root, 'Content'), { recursive: true })
   mkdirSync(path.join(root, 'Saved', 'Logs'), { recursive: true })
   mkdirSync(path.join(root, 'Plugins', 'UELink'), { recursive: true })

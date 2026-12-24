@@ -120,6 +120,8 @@ async function guardDanger(ctx: OpCtx, op: string, args: Record<string, unknown>
     dangerGrant(hit.rule, {
       title: t('Agent 要执行危险命令'),
       detail: `${hit.what}\n${t('匹配规则：{rule}', { rule: hit.rule })}`,
+      // 面板外：开头的窗口里已经写着同一条命令、用户点了同意的，不再问第二遍
+      command: hit.what,
     }),
   )
 }
